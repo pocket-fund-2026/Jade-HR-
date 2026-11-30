@@ -552,6 +552,57 @@ def attendance_report(
     return out
 
 
+def attendance_final_counts(daily: list[dict]) -> dict:
+    """Day counts for the Attendance Final Sheet, from the very rows the payslip uses (payroll.py's
+    compute_daily_attendance): Present (including weekly offs worked), Week off, PL (every leave type except comp-off),
+    Holiday, Comp-off taken, Half day (WFH days are paid half, so they sit here too), Absent and the late-coming
+    deduction in days."""
+    c = {"present": 0, "weekoff": 0, "pl": 0, "holiday": 0, "comp_off": 0, "half_day": 0, "absent": 0, "deductions": 0.0}
+    for d in daily or []:
+        st = d.get("status")
+        if st == "present":
+            c["present"] += 1
+        elif st == "weekoff":
+            c["weekoff"] += 1
+        elif st == "holiday":
+            c["holiday"] += 1
+        elif st == "absent":
+            c["absent"] += 1
+        elif st == "leave":
+            c["comp_off" if d.get("leave_type") == "comp_off" else "pl"] += 1
+        elif st in ("half_day", "wfh"):
+            c["half_day"] += 1
+        c["deductions"] += float(d.get("lop_days") or 0)
+    c["deductions"] = round(c["deductions"], 2)
+    return c
+
+
+@router.get("/attendance-final")
+def attendance_final_sheet(
+    year: int = Query(...),
+    month: int = Query(..., ge=1, le=12),
+    user: dict = Depends(require_permission("attendance.restricted_reports")),
+):
+    """Attendance Final Sheet: one row per active employee with the day counts and the paid days (Total attendance) the
+    payslip uses.  Same engine and same pay-period as the payslip and the Attendance Sheet."""
+    with ContextThreadPoolExecutor(max_workers=3) as pool:
+        employees_future = pool.submit(lambda: supabase.table("hr_employees").select("*").eq("is_active", True).execute().data)
+        profiles_future = pool.submit(_fetch_all_compliance_profiles)
+        holidays_future = pool.submit(_fetch_holidays)
+        employees, profiles, holidays = employees_future.result(), profiles_future.result(), holidays_future.result()
+    summaries = _all_summaries_for_month(employees, profiles, holidays, year, month, keep_daily=True)
+    rows = []
+    for sm in summaries:
+        counts = attendance_final_counts(sm.get("daily"))
+        rows.append({
+            "employee_code": sm["employee_code"], "name": sm["name"], "location": sm.get("location"),
+            "department": sm.get("department"), **counts, "total_attendance": float(sm.get("paid_days") or 0),
+        })
+    rows.sort(key=lambda r: (r["name"] or "").lower())
+    start, end = pay_period_bounds(year, month)
+    return {"year": year, "month": month, "period_start": start.isoformat(), "period_end": end.isoformat(), "rows": rows}
+
+
 MAX_ATTENDANCE_RANGE_DAYS = 366
 
 

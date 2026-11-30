@@ -112,6 +112,7 @@ const HrTasksReport = lazyWithReload(() => import("./pages/admin/HrTasksReport.j
 const FullAndFinalReport = lazyWithReload(() => import("./pages/admin/reports/FullAndFinalReport.jsx"));
 const AccountsJvReport = lazyWithReload(() => import("./pages/admin/reports/AccountsJvReport.jsx"));
 const BankTransferReport = lazyWithReload(() => import("./pages/admin/reports/BankTransferReport.jsx"));
+const AttendanceFinalReport = lazyWithReload(() => import("./pages/admin/reports/AttendanceFinalReport.jsx"));
 const HeadCountReport = lazyWithReload(() => import("./pages/admin/reports/HeadCountReport.jsx"));
 const PfReport = lazyWithReload(() => import("./pages/admin/reports/PfReport.jsx"));
 const EsicReport = lazyWithReload(() => import("./pages/admin/reports/EsicReport.jsx"));
@@ -289,6 +290,7 @@ export default function App() {
             <Route path="reports/gratuity" element={<RequirePermission anyOf={["payroll.view"]}><GratuityReport /></RequirePermission>} />
             <Route path="reports/leave-ledger" element={<RequirePermission anyOf={["leave.manage", "payroll.view"]}><LeaveLedgerReport /></RequirePermission>} />
             <Route path="reports/lumpsum" element={<RequirePermission anyOf={["payroll.view"]}><LumpsumReport /></RequirePermission>} />
+            <Route path="reports/attendance-final" element={<RequirePermission anyOf={["attendance.restricted_reports"]}><AttendanceFinalReport /></RequirePermission>} />
             <Route path="reports/attendance" element={<RequirePermission anyOf={["attendance.restricted_reports"]}><AttendanceReport /></RequirePermission>} />
             <Route path="reports/punctuality" element={<RequirePermission anyOf={["attendance.restricted_reports"]}><PunctualityReport /></RequirePermission>} />
             <Route path="reports/late-night-safety" element={<RequirePermission anyOf={["attendance.restricted_reports"]}><LateNightSafetyReport /></RequirePermission>} />

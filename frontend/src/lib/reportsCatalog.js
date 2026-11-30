@@ -23,6 +23,7 @@ export const REPORT_CATEGORIES = [
     title: "MIS",
     items: [
       { to: "/admin/reports/bank-transfer", label: "Bank Transfer — Salary", desc: "Net salary by bank account, for the monthly payment file", icon: Landmark, permission: "payroll.view" },
+      { to: "/admin/reports/attendance-final", label: "Attendance Final Sheet", desc: "Present, week off, PL, holiday, comp-off, half day, deductions, absent and total paid days for every employee", icon: CheckSquare, permission: "attendance.restricted_reports" },
       { to: "/admin/reports/head-count", label: "Head Count", desc: "Active employees by location, department, category", icon: Users, permission: ["payroll.view", "employees.view"] },
       { to: "/admin/reports/ctc-as-per-salary", label: "CTC As Per Salary", desc: "Each employee's latest Salary Structure CTC snapshot", icon: Wallet, permission: "payroll.view" },
       { to: "/admin/reports/ctc-as-per-payslip", label: "CTC As Per Payslip", desc: "Actual cost for a selected period, from real payslip figures", icon: Wallet, permission: "payroll.view" },
