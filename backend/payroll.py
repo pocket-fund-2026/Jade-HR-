@@ -304,6 +304,9 @@ def holiday_applies_to_all_staff(employee_location: str | None) -> bool:
 # apply from the Nov 2026 pay cycle (23 Oct onward). Earlier, already-paid
 # cycles keep exactly the figures they were paid with.
 ATTENDANCE_FIXES_EFFECTIVE = date(2026, 10, 23)
+# A single punch is not a day worked (HR, 30 Nov 2026): from this cycle on, a past day with one punch and no approved
+# dispute is loss of pay, exactly as the Attendance Sheet already counts it. Earlier (paid) cycles are untouched.
+SINGLE_PUNCH_LOP_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 DISPUTE_FULL_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 
 
@@ -1074,6 +1077,29 @@ def compute_daily_attendance(
                     "last_out": last_out.isoformat(), "hours_worked": round(hours_worked, 2), "ot_hours": round(ot_hours, 2),
                     "last_out_next_day": True,
                 })
+        if d >= SINGLE_PUNCH_LOP_EFFECTIVE and d < today and row["first_in"] == row["last_out"]:
+            # One punch (no clock-out, no overnight tail): the day is not worked. Same status ladder as a day with no
+            # punches at all, so a weekly off / closed holiday stays paid and anything else is loss of pay. The
+            # punch stays visible; an approved dispute never reaches this branch (overrides are handled first).
+            if is_closed_holiday:
+                lop_status = "holiday"
+            elif d.weekday() == weekly_off_day:
+                lop_status = "weekoff"
+            elif holiday_all_staff and holidays.get(d, {}).get("day_type") == "open_till_4pm":
+                lop_status = "half_day"
+            else:
+                lop_status = "absent"
+            lop_row = {
+                "date": d.isoformat(), "first_in": row["first_in"], "last_out": None, "hours_worked": 0.0, "ot_hours": 0.0,
+                "status": lop_status, "late": False, "single_punch": True,
+            }
+            if lop_status in ("holiday", "half_day"):
+                lop_row["holiday_description"] = holidays[d]["description"]
+                if lop_status == "half_day":
+                    lop_row["half_day_holiday"] = True
+            rows.append(lop_row)
+            d += timedelta(days=1)
+            continue
         row["extra_hours"] = _extra_hours_after_shift(d, first_in, last_out, time_slot, ot_eligible)
         fixes_on = d >= ATTENDANCE_FIXES_EFFECTIVE
         if fixes_on:
