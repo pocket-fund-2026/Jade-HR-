@@ -1,15 +1,26 @@
 from routers import reports
 
 
-def test_counts_cover_every_column_and_leave_goes_to_pl_except_comp_off():
-    daily = [
-        {"status": "present"}, {"status": "present", "worked_on_weekly_off": True}, {"status": "weekoff"}, {"status": "holiday"},
-        {"status": "leave", "leave_type": "paid"}, {"status": "leave", "leave_type": "compassionate"}, {"status": "leave", "leave_type": "comp_off"},
-        {"status": "half_day"}, {"status": "wfh"}, {"status": "absent"}, {"status": "absent", "single_punch": True},
-        {"status": "present", "lop_days": 0.25}, {"status": "present", "lop_days": 0.5},
-    ]
+def test_present_is_net_of_late_deductions_and_columns_add_up():
+    daily = (
+        [{"status": "present"}] * 4
+        + [{"status": "present", "lop_days": 0.25}, {"status": "present", "lop_days": 0.5}]
+        + [{"status": "weekoff"}, {"status": "holiday"}, {"status": "leave", "leave_type": "paid"}, {"status": "leave", "leave_type": "comp_off"},
+           {"status": "half_day"}, {"status": "wfh"}, {"status": "absent"}, {"status": "leave", "leave_type": "unpaid"}]
+    )
     c = reports.attendance_final_counts(daily)
-    assert c == {"present": 4, "weekoff": 1, "pl": 2, "holiday": 1, "comp_off": 1, "half_day": 2, "absent": 2, "deductions": 0.75}
+    assert c["present"] == 5.25 and c["deductions"] == 0.75        # 6 present days, 0.75 taken off
+    assert (c["weekoff"], c["holiday"], c["pl"], c["comp_off"], c["half_day"], c["absent"]) == (1, 1, 1, 1, 2, 2)
+    # Total = Present + Week off + Holiday + PL + Comp-off + half of the half days
+    assert c["present"] + c["weekoff"] + c["holiday"] + c["pl"] + c["comp_off"] + 0.5 * c["half_day"] == 5.25 + 1 + 1 + 1 + 1 + 1
+
+
+def test_a_day_paid_from_a_loaded_sheet_uses_its_credit():
+    c = reports.attendance_final_counts([
+        {"status": "present", "register_credit": 0.75}, {"status": "present", "register_credit": 1.0},
+        {"status": "weekoff", "register_credit": 0.0}, {"status": "absent", "register_credit": 0.0},
+    ])
+    assert c["present"] == 1.75 and c["deductions"] == 0.25 and c["weekoff"] == 0.0 and c["absent"] == 1
 
 
 def test_empty_days_are_zero():

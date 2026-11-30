@@ -553,27 +553,38 @@ def attendance_report(
 
 
 def attendance_final_counts(daily: list[dict]) -> dict:
-    """Day counts for the Attendance Final Sheet, from the very rows the payslip uses (payroll.py's
-    compute_daily_attendance): Present (including weekly offs worked), Week off, PL (every leave type except comp-off),
-    Holiday, Comp-off taken, Half day (WFH days are paid half, so they sit here too), Absent and the late-coming
-    deduction in days."""
-    c = {"present": 0, "weekoff": 0, "pl": 0, "holiday": 0, "comp_off": 0, "half_day": 0, "absent": 0, "deductions": 0.0}
+    """Day columns for the Attendance Final Sheet, built so they add up to Total attendance (the payslip's paid days):
+
+        Total = Present + Week off + Holiday + PL + Comp-off + ½ × Half day
+
+    Present is shown AFTER the late-coming deduction (Present 6 with 0.5 deducted shows 5.5), and Deductions shows what
+    was taken off.  For a day paid from a loaded attendance sheet the day's credit is used, so a day credited 0.75
+    shows 0.75 present and 0.25 deducted.  Half day counts the half days (WFH days are paid half, so they sit here);
+    Absent counts absent days and unpaid leave.  PL holds every PAID leave type except comp-off."""
+    c = {"present": 0.0, "weekoff": 0.0, "pl": 0.0, "holiday": 0.0, "comp_off": 0.0, "half_day": 0, "absent": 0, "deductions": 0.0}
     for d in daily or []:
         st = d.get("status")
-        if st == "present":
-            c["present"] += 1
-        elif st == "weekoff":
-            c["weekoff"] += 1
-        elif st == "holiday":
-            c["holiday"] += 1
+        credit = d.get("register_credit")
+        if st in ("present", "weekoff", "holiday", "leave"):
+            if credit is not None:
+                paid = max(0.0, min(1.0, float(credit)))
+                cut = round(1.0 - paid, 2) if st in ("present", "holiday", "leave") else 0.0
+            elif st == "leave" and d.get("leave_type") == "unpaid":
+                paid, cut = 0.0, 0.0
+                c["absent"] += 1
+                continue
+            else:
+                cut = round(float(d.get("lop_days") or 0), 2) if st == "present" else 0.0
+                paid = 1.0 - cut
+            key = "present" if st == "present" else st if st in ("weekoff", "holiday") else ("comp_off" if d.get("leave_type") == "comp_off" else "pl")
+            c[key] += paid
+            c["deductions"] += cut
         elif st == "absent":
             c["absent"] += 1
-        elif st == "leave":
-            c["comp_off" if d.get("leave_type") == "comp_off" else "pl"] += 1
         elif st in ("half_day", "wfh"):
             c["half_day"] += 1
-        c["deductions"] += float(d.get("lop_days") or 0)
-    c["deductions"] = round(c["deductions"], 2)
+    for k in ("present", "weekoff", "pl", "holiday", "comp_off", "deductions"):
+        c[k] = round(c[k], 2)
     return c
 
 

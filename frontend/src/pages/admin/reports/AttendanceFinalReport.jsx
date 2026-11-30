@@ -9,7 +9,7 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 const FIELD = "rounded-sm border border-ink/15 bg-paper px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
 // Columns in the order HR asked for them.
 const COLS = [
-  ["present", "Present days"], ["weekoff", "Week off"], ["pl", "PL"], ["holiday", "Holiday"], ["comp_off", "Comp-off taken"],
+  ["present", "Present days (after deductions)"], ["weekoff", "Week off"], ["pl", "PL"], ["holiday", "Holiday"], ["comp_off", "Comp-off taken"],
   ["half_day", "Half day"], ["deductions", "Deductions (days)"], ["absent", "Absent days"], ["total_attendance", "Total attendance (paid days)"],
 ];
 const fmt = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toString());
@@ -118,8 +118,9 @@ export default function AttendanceFinalReport() {
         </table>
       </div>
       <p className="mt-3 text-xs text-ink/60 max-w-3xl">
-        PL holds every leave type except comp-off. Half day includes work-from-home days, which are paid half. Deductions are the late-coming deductions in days.
-        Present includes weekly offs worked.
+        Total attendance = Present + Week off + Holiday + PL + Comp-off + half of the Half days. Present is already after the late-coming deduction, so
+        Present 6 with 0.5 deducted shows 5.5, and Deductions shows the 0.5. PL holds every paid leave type except comp-off. Half day counts half days and
+        work-from-home days, which are paid half. Absent counts absent days and unpaid leave. Present includes weekly offs worked.
       </p>
     </div>
   );
