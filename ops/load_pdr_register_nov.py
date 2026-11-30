@@ -1,0 +1,142 @@
+"""Load the Pedder Road (PDR) attendance sheet for 23 Oct - 22 Nov 2026 into hr_attendance_register,
+so the sheet defines each person's days exactly as Accounts/HR calculated them (same mechanism as the Sept sheets, sql/074).
+
+  python ops/load_pdr_register_nov.py              # DRY RUN: parse, match to employees, print per-person summary, write nothing
+  python ops/load_pdr_register_nov.py --apply      # upsert the rows (employee_id,date) into hr_attendance_register
+
+Needs xlrd (pip install xlrd). Employees are matched by employee_code; people not in jade-hr are reported and
+SKIPPED (never auto-created). Credit = the numeric value in the sheet's last row of each block (1, 0.75, 0.5...);
+a text note there (Com Off..., PL...) is kept as the remark with credit 0, as in the Sept load.
+"""
+import datetime as dt
+import os
+import re
+import sys
+
+import xlrd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHEET = os.path.join(HERE, "pdr_nov", "Nov_Attendence_PDR.xls")
+START = dt.date(2026, 10, 23)
+# Blank credit row in the sheet and no decision yet on how to pay them: left out until Accounts confirms.
+HOLD = {"14631", "14835", "14840", "14848"}
+
+
+def hhmm(v):
+    """Cell -> 'HH:MM' for clock times (text 'HH:MM', 'HH;MM' typo, or an Excel day fraction); else None."""
+    if isinstance(v, float) and 0 <= v < 1:
+        m = round(v * 1440)
+        return f"{m // 60:02d}:{m % 60:02d}"
+    m = re.fullmatch(r"\s*(\d{1,2})[:;](\d{2})\s*", str(v))
+    return f"{int(m[1]):02d}:{m[2]}" if m else None
+
+
+def hours(v):
+    t = hhmm(v)
+    return round(int(t[:2]) + int(t[3:]) / 60, 2) if t and v != "" else 0.0
+
+
+def parse():
+    s = xlrd.open_workbook(SHEET).sheet_by_index(0)
+    hdr_row = next(r for r in range(s.nrows) if str(s.cell_value(r, 0)).strip() == "Days")
+    hcols = [c for c in range(s.ncols) if str(s.cell_value(hdr_row, c)).strip() and c >= 2]
+    assert len(hcols) == 31, f"expected 31 day columns, found {len(hcols)}"
+    dates = {c: START + dt.timedelta(days=i) for i, c in enumerate(hcols)}
+
+    def day_of(c):  # data sometimes sits one column right of its header (merged cells): use the nearest header at/left of it
+        left = [h for h in hcols if h <= c]
+        return left[-1] if left else None
+
+    def rowvals(r):
+        """day-header column -> list of non-empty cell values that belong to that day (header col first, then spacer-col spill-over)."""
+        out = {}
+        for c in range(2, s.ncols):
+            v = s.cell_value(r, c)
+            if v == "" or (isinstance(v, str) and not v.strip()):
+                continue
+            h = day_of(c)
+            if h is not None:
+                out.setdefault(h, []).append(v)
+        return out, []
+
+    people, problems = [], []
+    for r0 in range(s.nrows):
+        label = [str(x).strip() for x in s.row_values(r0)]
+        if "Employee:" not in label:
+            continue
+        m = next(re.match(r"(\d+)\s*:\s*(.+)", x) for x in label if re.match(r"\d+\s*:", x))
+        code, name = m[1], m[2].strip()
+        R = {k: rowvals(r0 + i) for k, i in dict(st=1, in1=2, out1=3, in2=4, out2=5, dur=6, ot=9, cr=11).items()}
+        rows = []
+        for h, d in dates.items():
+            g = lambda k: (R[k][0].get(h) or [""])[0]
+            status = str(g("st")).strip() or "A"
+            cands = R["cr"][0].get(h, [])
+            nums = [x for x in cands if isinstance(x, float) and 0 <= x <= 1]  # 11.0 etc. are typos for 1.0
+            texts = [str(x).strip() for x in cands if not isinstance(x, float)]
+            credit = max(nums) if nums else 0.0
+            note = " ".join(texts)
+            if any(isinstance(x, float) and x > 1 for x in cands):
+                problems.append((code, "credit typo", d.isoformat(), cands))
+            intime = g("in1")
+            fin = hhmm(intime)
+            lout = hhmm(g("out2")) or hhmm(g("out1"))
+            if lout is None and fin is None and str(intime).strip():
+                note = (note + " " + str(intime).strip()).strip()  # e.g. 'C Off', 'PL', 'PDR'
+            code_sc = "P" if status in ("½P", "1.0") else status
+            rows.append(dict(date=d.isoformat(), shift_code=code_sc, first_in=fin, last_out=lout, work_hours=hours(g("dur")),
+                             ot_hours=hours(g("ot")), credit=credit, remark=note, sheet_status=status))
+        people.append(dict(code=code, name=name, rows=rows))
+    return people, problems
+
+
+def main():
+    apply = "--apply" in sys.argv
+    people, problems = parse()
+    sys.path.insert(0, os.path.join(HERE, "..", "backend"))
+    from database import supabase  # same client (and HA routing) the app uses
+
+    emps = {}
+    page = 0
+    while True:
+        r = supabase.table("hr_employees").select("id,employee_code,first_name,last_name,is_active,location").range(page * 1000, page * 1000 + 999).execute().data
+        for e in r:
+            emps[str(e["employee_code"])] = e
+        if len(r) < 1000:
+            break
+        page += 1
+
+    batch, skipped = [], []
+    print(f"{'code':6} {'name':14} {'paid days':>9} {'P':>3} {'1/2':>4} {'WO':>3} {'A':>3}  note")
+    for p in people:
+        e = emps.get(p["code"])
+        paid = sum(x["credit"] for x in p["rows"])
+        c = lambda t: sum(1 for x in p["rows"] if x["sheet_status"] == t)
+        flag = "" if e else "NOT IN JADE-HR - skipped"
+        if e and not e["is_active"]:
+            flag = "inactive in jade-hr (loaded anyway)"
+        print(f"{p['code']:6} {p['name'][:14]:14} {paid:9.2f} {c('P'):3} {c('½P'):4} {c('WO') + c('WOP'):3} {c('A'):3}  {flag}")
+        if p["code"] in HOLD:
+            print(f"       -> {p['code']} held back (blank credit in sheet); not loaded")
+            continue
+        if not e:
+            skipped.append(p["code"])
+            continue
+        for x in p["rows"]:
+            batch.append({"employee_id": e["id"], "date": x["date"], "shift_code": x["shift_code"], "first_in": x["first_in"], "last_out": x["last_out"],
+                          "work_hours": x["work_hours"], "ot_hours": x["ot_hours"], "credit": x["credit"], "late_count": None,
+                          "remark": x["remark"], "source": "sheet"})
+    if problems:
+        print("\nCells to double-check (sheet typos resolved automatically):")
+        for x in problems: print("  ", x)
+    print(f"\n{len(batch)} rows for {len(batch) // 31} employees; skipped: {skipped or 'none'}")
+    if not apply:
+        print("DRY RUN - nothing written. Re-run with --apply to load.")
+        return
+    for i in range(0, len(batch), 200):
+        supabase.table("hr_attendance_register").upsert(batch[i:i + 200], on_conflict="employee_id,date").execute()
+    print("APPLIED", len(batch), "rows")
+
+
+if __name__ == "__main__":
+    main()
