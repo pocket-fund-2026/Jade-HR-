@@ -19,8 +19,10 @@ def test_a_day_paid_from_a_loaded_sheet_uses_its_credit():
     c = reports.attendance_final_counts([
         {"status": "present", "register_credit": 0.75}, {"status": "present", "register_credit": 1.0},
         {"status": "weekoff", "register_credit": 0.0}, {"status": "absent", "register_credit": 0.0},
+        {"status": "absent", "register_credit": 1.0}, {"status": "absent", "register_credit": 0.5},
     ])
-    assert c["present"] == 1.75 and c["deductions"] == 0.25 and c["weekoff"] == 0.0 and c["absent"] == 1
+    # the sheet pays two days the machine calls absent: 1 and 0.5 count as present, the 0.5 shortfall as a deduction
+    assert c["present"] == 3.25 and c["deductions"] == 0.75 and c["weekoff"] == 0.0 and c["absent"] == 1
 
 
 def test_empty_days_are_zero():

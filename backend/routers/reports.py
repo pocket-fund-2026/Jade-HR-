@@ -580,7 +580,14 @@ def attendance_final_counts(daily: list[dict]) -> dict:
             c[key] += paid
             c["deductions"] += cut
         elif st == "absent":
-            c["absent"] += 1
+            credit_a = float(credit) if credit is not None else 0.0
+            if credit_a > 0:
+                # A day a loaded attendance sheet pays although the machine label says absent: the credit is paid attendance
+                paid = min(1.0, credit_a)
+                c["present"] += paid
+                c["deductions"] += round(1.0 - paid, 2)
+            else:
+                c["absent"] += 1
         elif st in ("half_day", "wfh"):
             c["half_day"] += 1
     for k in ("present", "weekoff", "pl", "holiday", "comp_off", "deductions"):
