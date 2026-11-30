@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
+import AvailabilityDates, { datesSummary } from "../../components/AvailabilityDates.jsx";
 import EmptyState from "../../components/EmptyState.jsx";
 import CareersNav from "../../components/CareersNav.jsx";
 import api from "../../lib/api.js";
@@ -9,7 +10,7 @@ import { formatDateTime } from "../../lib/careers.js";
 const INPUT = "w-full rounded-sm border border-ink/15 bg-paper px-4.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500";
 const LABEL = "text-[11px] font-semibold text-ink/50";
 const DAYS = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]];
-const BLANK = { name: "", email: "", slot_min: 30, buffer_min: 15, min_notice_hours: 12, max_days_ahead: 14, per_day: 2, active: true, days: {} };
+const BLANK = { name: "", email: "", slot_min: 30, buffer_min: 15, min_notice_hours: 12, max_days_ahead: 14, per_day: 2, active: true, days: {}, extra_dates: [], blocked_dates: [] };
 
 // windows[] <-> per-day editor state: { 1: { on: true, w: [["10:00","13:00"],["14:00","18:00"]] }, ... }
 const toDays = (windows = []) => { const d = {}; for (const w of windows) { (d[w.dow] ||= { on: true, w: [] }).w.push([w.start, w.end]); } return d; };
@@ -97,6 +98,7 @@ export default function CareersSlots() {
             <label className="block"><span className={LABEL}>Look ahead (days)</span><input type="number" min="1" max="60" value={edit.max_days_ahead} onChange={set("max_days_ahead")} className={`${INPUT} mt-1`} /></label>
             <label className="block"><span className={LABEL}>Offer per day</span><select value={edit.per_day} onChange={set("per_day")} className={`${INPUT} mt-1`}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           </div>
+          <AvailabilityDates extra={edit.extra_dates || []} blocked={edit.blocked_dates || []} onChange={(d) => setEdit({ ...edit, ...d })} />
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Active (used for suggestions)</label>
           {err && <p className="text-xs text-rust-500">{err}</p>}
           <div className="flex gap-2">
@@ -116,6 +118,7 @@ export default function CareersSlots() {
             {!r.active && <p className="text-xs text-rust-500 mt-1">Paused: not offered to candidates. Edit and tick "Active" to use these slots.</p>}
             {!r.email && linkedEmail(r) && <p className="text-xs text-rust-500 mt-1">Not linked to {linkedEmail(r)}: picking {r.name} on a candidate won't find these slots. Edit and save to link it.</p>}
             <p className="text-sm text-ink/80 mt-2">{summary(r)}</p>
+            {datesSummary(r) && <p className="text-xs text-ink/70 mt-1">{datesSummary(r)}</p>}
             <p className="text-[11px] text-ink/50 mt-1 font-nums">{r.slot_min}-min slots, {r.buffer_min}-min gap, {r.min_notice_hours}h notice, {r.max_days_ahead} days ahead, up to {r.per_day}/day</p>
             <button type="button" onClick={() => check(r)} className="mt-3 text-xs font-semibold text-jade-700 hover:underline">Preview next free times</button>
             {preview[r.id]?.slots && <ul className="mt-1 text-xs text-ink/80 font-nums">{preview[r.id].slots.map((s) => <li key={s}>{formatDateTime(s)}</li>)}</ul>}

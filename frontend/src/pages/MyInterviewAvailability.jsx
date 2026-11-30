@@ -1,3 +1,4 @@
+import AvailabilityDates from "../components/AvailabilityDates.jsx";
 import { useEffect, useState } from "react";
 
 import api from "../lib/api.js";
@@ -71,6 +72,7 @@ export default function MyInterviewAvailability() {
           <label className="block"><span className={LABEL}>Notice needed (hours)</span><input type="number" min="0" max="168" value={f.min_notice_hours} onChange={set("min_notice_hours")} className={`${INPUT} mt-1`} /></label>
           <label className="block"><span className={LABEL}>Days ahead</span><input type="number" min="1" max="60" value={f.max_days_ahead} onChange={set("max_days_ahead")} className={`${INPUT} mt-1`} /></label>
         </div>
+        <AvailabilityDates extra={f.extra_dates || []} blocked={f.blocked_dates || []} onChange={(d) => setF({ ...f, ...d })} />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Currently taking interviews</label>
         <div className="flex gap-3 items-center">
           <button type="submit" disabled={saving} className="px-4 py-2 rounded-sm text-sm font-semibold bg-jade-600 text-white hover:bg-jade-700 disabled:opacity-40">{saving ? "Saving…" : "Save my availability"}</button>

@@ -12,6 +12,51 @@ import { APPLICANT_STATUSES, VERDICT_LABEL, downloadCsv, formatDateTime } from "
 import { formatFullDate } from "../../lib/format.js";
 
 const SELECT_CLS = "rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500";
+// Extra filters work on the rows already loaded (department, source, city, applied dates, interview stage, ...).
+// All live in the URL, so a filtered list can be bookmarked or shared.
+const EXTRA_KEYS = ["dept", "source", "city", "from", "to", "iv", "asg", "rating", "reloc", "work", "stage", "sort"];
+const WEBSITE = "Careers site";
+const sourceOf = (a) => (a.source || "").trim() || WEBSITE;
+const cityOf = (a) => { const c = (a.city || "").trim(); return c ? c.charAt(0).toUpperCase() + c.slice(1).toLowerCase() : ""; };
+// created_at is UTC "YYYY-MM-DD HH:MM:SS"; filter on the IST calendar date.
+const appliedIst = (a) => { const t = Date.parse(`${String(a.created_at || "").replace(" ", "T")}Z`); return Number.isNaN(t) ? "" : new Date(t + 330 * 60000).toISOString().slice(0, 10); };
+const IV_STAGES = [
+  ["upcoming", "Interview coming up"],
+  ["offered", "Times offered, not picked yet"],
+  ["any", "Interviewed or scheduled"],
+  ["completed", "Interview completed"],
+  ["noshow", "Missed an interview (no-show)"],
+  ["none", "No interview yet"],
+];
+function matchesExtra(a, f) {
+  if (f.dept && (a.job_department || "") !== f.dept) return false;
+  if (f.source && sourceOf(a) !== f.source) return false;
+  if (f.city && cityOf(a) !== f.city) return false;
+  if (f.from || f.to) { const d = appliedIst(a); if (!d || (f.from && d < f.from) || (f.to && d > f.to)) return false; }
+  if (f.iv === "upcoming" && !a.next_interview_at) return false;
+  if (f.iv === "offered" && !(a.open_offers > 0)) return false;
+  if (f.iv === "any" && !(a.interview_count > 0)) return false;
+  if (f.iv === "completed" && !(a.completed_interviews > 0)) return false;
+  if (f.iv === "noshow" && !(a.noshow_interviews > 0)) return false;
+  if (f.iv === "none" && (a.interview_count > 0 || a.open_offers > 0)) return false;
+  if (f.asg === "yes" && !(a.has_submission > 0)) return false;
+  if (f.asg === "no" && a.has_submission > 0) return false;
+  if (f.rating && !(Number(a.avg_rating) >= Number(f.rating))) return false;
+  if (f.reloc === "yes" && (a.willing_to_relocate || "") !== "Yes") return false;
+  if (f.reloc === "no" && (a.willing_to_relocate || "") === "Yes") return false;
+  if (f.work && (a.work_preference || "") !== f.work) return false;
+  if (f.stage && (a.study_stage || "") !== f.stage) return false;
+  return true;
+}
+const SORTS = {
+  newest: (x, y) => String(y.created_at).localeCompare(String(x.created_at)),
+  oldest: (x, y) => String(x.created_at).localeCompare(String(y.created_at)),
+  rating: (x, y) => (Number(y.avg_rating) || 0) - (Number(x.avg_rating) || 0),
+  interview: (x, y) => String(x.next_interview_at || "9999").localeCompare(String(y.next_interview_at || "9999")),
+  name: (x, y) => String(x.full_name || "").localeCompare(String(y.full_name || "")),
+};
+const uniq = (list) => [...new Set(list.filter(Boolean))].sort((x, y) => x.localeCompare(y));
+
 const BULK_ACTIONS = [
   { status: "Shortlisted", label: "Shortlist" },
   { status: "Rejected", label: "Reject" },
@@ -61,6 +106,7 @@ export default function CareersApplicants() {
     setSelected(new Set());
     load();
   }, [jobId, status, verdict, search, flag]);
+  useEffect(() => { setSelected(new Set()); }, [extraKey]);
 
   // Debounce the search box into the URL.
   useEffect(() => {
@@ -69,13 +115,29 @@ export default function CareersApplicants() {
     return () => clearTimeout(t);
   }, [searchDraft]);
 
-  const autoRejected = applications.filter((a) => a.status === "Auto-Rejected");
-  const rejected = applications.filter((a) => a.status === "Rejected");
-  const active = applications.filter((a) => a.status !== "Auto-Rejected" && a.status !== "Rejected");
+  const extra = Object.fromEntries(EXTRA_KEYS.map((k) => [k, searchParams.get(k) || ""]));
+  const extraKey = EXTRA_KEYS.map((k) => extra[k]).join("|");
+  const extraCount = EXTRA_KEYS.filter((k) => k !== "sort" && extra[k]).length;
+  // Dropdown choices come from the applicants actually loaded, so every option has at least one match.
+  const choices = useMemo(() => ({
+    dept: uniq(applications.map((a) => a.job_department)),
+    source: uniq(applications.map(sourceOf)),
+    city: uniq(applications.map(cityOf)),
+    work: uniq(applications.map((a) => a.work_preference)),
+    stage: uniq(applications.map((a) => a.study_stage)),
+  }), [applications]);
+  const filtered = useMemo(() => {
+    const rows = applications.filter((a) => matchesExtra(a, extra));
+    return SORTS[extra.sort] ? [...rows].sort(SORTS[extra.sort]) : rows;
+  }, [applications, extraKey]);
+  const autoRejected = filtered.filter((a) => a.status === "Auto-Rejected");
+  const rejected = filtered.filter((a) => a.status === "Rejected");
+  const active = filtered.filter((a) => a.status !== "Auto-Rejected" && a.status !== "Rejected");
   const visible = useMemo(
-    () => (status ? applications : view === "auto" ? autoRejected : view === "rejected" ? rejected : active),
-    [applications, status, view]
+    () => (status ? filtered : view === "auto" ? autoRejected : view === "rejected" ? rejected : active),
+    [filtered, status, view]
   );
+  const clearAll = () => { setSearchDraft(""); const next = new URLSearchParams(); if (searchParams.get("view")) next.set("view", searchParams.get("view")); setSearchParams(next); };
 
   function updateFilter(key, value) {
     const next = new URLSearchParams(searchParams);
@@ -208,6 +270,74 @@ export default function CareersApplicants() {
         </select>
       </div>
 
+      <div className="flex gap-3 mb-3 flex-wrap items-end">
+        <select aria-label="Filter by department" value={extra.dept} onChange={(e) => updateFilter("dept", e.target.value)} className={SELECT_CLS}>
+          <option value="">All departments</option>
+          {choices.dept.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <select aria-label="Filter by interview stage" value={extra.iv} onChange={(e) => updateFilter("iv", e.target.value)} className={SELECT_CLS}>
+          <option value="">Any interview stage</option>
+          {IV_STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <select aria-label="Filter by source" value={extra.source} onChange={(e) => updateFilter("source", e.target.value)} className={SELECT_CLS}>
+          <option value="">All sources</option>
+          {choices.source.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <select aria-label="Filter by city" value={extra.city} onChange={(e) => updateFilter("city", e.target.value)} className={SELECT_CLS}>
+          <option value="">All cities</option>
+          {choices.city.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <select aria-label="Filter by assignment" value={extra.asg} onChange={(e) => updateFilter("asg", e.target.value)} className={SELECT_CLS}>
+          <option value="">Assignment: any</option>
+          <option value="yes">Assignment submitted</option>
+          <option value="no">No assignment yet</option>
+        </select>
+        <select aria-label="Filter by interview rating" value={extra.rating} onChange={(e) => updateFilter("rating", e.target.value)} className={SELECT_CLS}>
+          <option value="">Any rating</option>
+          <option value="4">Rated 4+ ★</option>
+          <option value="3">Rated 3+ ★</option>
+        </select>
+        <select aria-label="Filter by relocation" value={extra.reloc} onChange={(e) => updateFilter("reloc", e.target.value)} className={SELECT_CLS}>
+          <option value="">Relocation: any</option>
+          <option value="yes">Will relocate to Mumbai</option>
+          <option value="no">Not stated / no</option>
+        </select>
+        {choices.work.length > 0 && (
+          <select aria-label="Filter by work preference" value={extra.work} onChange={(e) => updateFilter("work", e.target.value)} className={SELECT_CLS}>
+            <option value="">Work mode: any</option>
+            {choices.work.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        )}
+        {choices.stage.length > 0 && (
+          <select aria-label="Filter by study stage" value={extra.stage} onChange={(e) => updateFilter("stage", e.target.value)} className={SELECT_CLS}>
+            <option value="">Study stage: any</option>
+            {choices.stage.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        )}
+      </div>
+      <div className="flex gap-3 mb-4 flex-wrap items-end">
+        <label className="flex flex-col text-[11px] font-semibold text-ink/50">Applied from
+          <input type="date" value={extra.from} max={extra.to || undefined} onChange={(e) => updateFilter("from", e.target.value)} className={`${SELECT_CLS} mt-1`} />
+        </label>
+        <label className="flex flex-col text-[11px] font-semibold text-ink/50">Applied to
+          <input type="date" value={extra.to} min={extra.from || undefined} onChange={(e) => updateFilter("to", e.target.value)} className={`${SELECT_CLS} mt-1`} />
+        </label>
+        <label className="flex flex-col text-[11px] font-semibold text-ink/50">Sort by
+          <select value={extra.sort} onChange={(e) => updateFilter("sort", e.target.value)} className={`${SELECT_CLS} mt-1`}>
+            <option value="">Screening result, then newest</option>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="rating">Highest interview rating</option>
+            <option value="interview">Next interview soonest</option>
+            <option value="name">Name A–Z</option>
+          </select>
+        </label>
+        <p className="text-xs text-ink/60 pb-2.5 font-nums">
+          Showing {visible.length} applicant{visible.length === 1 ? "" : "s"}
+          {(extraCount || jobId || status || verdict || flag || search) ? <> · <button type="button" onClick={clearAll} className="text-jade-700 font-semibold hover:underline">Clear all filters ({extraCount + [jobId, status, verdict, flag, search].filter(Boolean).length})</button></> : null}
+        </p>
+      </div>
+
       {selected.size > 0 && (
         <div className="flex items-center gap-2 flex-wrap mb-4 px-4 py-2.5 bg-ink text-manila rounded-sm text-sm">
           <span className="font-semibold mr-2">{selected.size} selected</span>
@@ -257,7 +387,7 @@ export default function CareersApplicants() {
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={8}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
             ) : visible.length === 0 ? (
-              <tr><td colSpan={8}><EmptyState title="No applicants match these filters" action={jobId || status || verdict || search ? { label: "Clear filters", onClick: () => { setSearchDraft(""); setSearchParams(new URLSearchParams()); } } : { label: "View job postings", to: "/admin/careers" }}>{jobId || status || verdict || search ? "Try widening the search or removing a filter." : "Applications appear here once someone applies on the Careers site."}</EmptyState></td></tr>
+              <tr><td colSpan={8}><EmptyState title="No applicants match these filters" action={jobId || status || verdict || search || extraCount ? { label: "Clear filters", onClick: clearAll } : { label: "View job postings", to: "/admin/careers" }}>{jobId || status || verdict || search || extraCount ? "Try widening the search or removing a filter." : "Applications appear here once someone applies on the Careers site."}</EmptyState></td></tr>
             ) : (
               visible.map((a) => (
                 <tr
