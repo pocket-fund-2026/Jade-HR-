@@ -18,11 +18,12 @@ def test_present_is_net_of_late_deductions_and_columns_add_up():
 def test_a_day_paid_from_a_loaded_sheet_uses_its_credit():
     c = reports.attendance_final_counts([
         {"status": "present", "register_credit": 0.75}, {"status": "present", "register_credit": 1.0},
-        {"status": "weekoff", "register_credit": 0.0}, {"status": "absent", "register_credit": 0.0},
+        {"status": "weekoff", "register_credit": 1.0}, {"status": "absent", "register_credit": 0.0},
         {"status": "absent", "register_credit": 1.0}, {"status": "absent", "register_credit": 0.5},
     ])
+    assert reports.attendance_final_counts([{"status": "weekoff", "register_credit": 0.0}])["absent"] == 1  # unearned weekly off is unpaid
     # the sheet pays two days the machine calls absent: 1 and 0.5 count as present, the 0.5 shortfall as a deduction
-    assert c["present"] == 3.25 and c["deductions"] == 0.75 and c["weekoff"] == 0.0 and c["absent"] == 1
+    assert c["present"] == 3.25 and c["deductions"] == 0.75 and c["weekoff"] == 1.0 and c["absent"] == 1
 
 
 def test_empty_days_are_zero():

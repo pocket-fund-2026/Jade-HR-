@@ -565,6 +565,9 @@ def attendance_final_counts(daily: list[dict]) -> dict:
     for d in daily or []:
         st = d.get("status")
         credit = d.get("register_credit")
+        if st == "weekoff" and credit is not None and float(credit) <= 0:
+            c["absent"] += 1        # a weekly off a loaded sheet does not pay (not earned) is an unpaid day
+            continue
         if st in ("present", "weekoff", "holiday", "leave"):
             if credit is not None:
                 paid = max(0.0, min(1.0, float(credit)))
