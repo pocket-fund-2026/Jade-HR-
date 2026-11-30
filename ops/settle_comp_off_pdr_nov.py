@@ -6,7 +6,7 @@
 Reading of the notes (as in the sheet):
   * a note on an ABSENT day that the sheet pays ('Com Off Taken Of 25th Oct', 'Com Off Need To Use Of 31st') = that day
     was taken as comp-off against the day named in the note -> credit the named day, book the leave, mark used;
-  * a note on a WORKED day ('Com Off Need To Use Of 27th') = comp-off earned and still to be used -> credit only.
+  * a note on any other day without the sheet's 'C' mark = comp-off earned and still to be used -> credit only.
 A note without a month takes the day inside the 23 Oct - 22 Nov cycle (23-31 = Oct, 1-22 = Nov).
 """
 import datetime as dt, json, os, re, sys, urllib.request
@@ -44,7 +44,8 @@ for p in people:
         e = earned_date(note, r["date"])
         if e is None:
             skipped.append((p["code"], r["date"], note, "no date in note")); continue
-        taken = r["date"] if (r["sheet_status"] == "A" and r["credit"] == 1.0) else None
+        # taken = a paid absent day, or a day the sheet itself marks 'C' / 'C Off' in the first-punch cell
+        taken = r["date"] if ((r["sheet_status"] == "A" and r["credit"] == 1.0) or re.search(r"\bC( Off)?$", note.strip())) else None
         key = (p["code"], e)
         if key in seen:
             skipped.append((p["code"], r["date"], note, f"credit of {e} already used by another day")); continue
