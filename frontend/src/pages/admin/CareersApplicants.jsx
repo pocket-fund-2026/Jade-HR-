@@ -11,7 +11,6 @@ import api from "../../lib/api.js";
 import { APPLICANT_STATUSES, VERDICT_LABEL, downloadCsv, formatDateTime } from "../../lib/careers.js";
 import { formatFullDate } from "../../lib/format.js";
 
-const SELECT_CLS = "rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500";
 // Extra filters work on the rows already loaded (department, source, city, applied dates, interview stage, ...).
 // All live in the URL, so a filtered list can be bookmarked or shared.
 const EXTRA_KEYS = ["dept", "source", "city", "from", "to", "iv", "asg", "rating", "reloc", "work", "stage", "sort"];
@@ -62,6 +61,21 @@ const BULK_ACTIONS = [
   { status: "Rejected", label: "Reject" },
   { status: "New", label: "Restore to New" },
 ];
+
+const FLABEL = "block text-[11px] font-semibold text-ink/50 mb-1";
+const FIELD = "w-full rounded-sm border border-ink/15 bg-paper px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500";
+const FLAGS = [["any", "Flagged (duplicate or recruiter)"], ["duplicate", "Duplicate CVs"], ["refer", "Referred to recruiter"], ["suggested", "Possible duplicates"], ["none", "No flags"]];
+function Pick({ label, value, onChange, all, options }) {
+  return (
+    <label className="block">
+      <span className={FLABEL}>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={`${FIELD} ${value ? "border-jade-600 bg-jade-600/5" : ""}`}>
+        <option value="">{all}</option>
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </label>
+  );
+}
 
 export default function CareersApplicants() {
   const navigate = useNavigate();
@@ -138,6 +152,19 @@ export default function CareersApplicants() {
     [filtered, status, view]
   );
   const clearAll = () => { setSearchDraft(""); const next = new URLSearchParams(); if (searchParams.get("view")) next.set("view", searchParams.get("view")); setSearchParams(next); };
+  const MORE_KEYS = ["source", "city", "asg", "rating", "reloc", "work", "stage", "from", "to"];
+  const moreCount = MORE_KEYS.filter((k) => extra[k]).length + (verdict ? 1 : 0) + (flag ? 1 : 0);
+  const [showMore, setShowMore] = useState(moreCount > 0);
+  const nameOf = (list, v) => (list.find(([k]) => k === v) || [v, v])[1];
+  const fmtD = (d) => (d ? formatFullDate(d) : "");
+  const chips = [
+    ["q", "Search", search], ["job_id", "Job", jobId && (jobs.find((j) => String(j.id) === jobId)?.title || jobId)], ["status", "Status", status],
+    ["dept", "Department", extra.dept], ["iv", "Interview", extra.iv && nameOf(IV_STAGES, extra.iv)], ["source", "Source", extra.source], ["city", "City", extra.city],
+    ["verdict", "Screening", verdict && (VERDICT_LABEL[verdict] || verdict)], ["flag", "Flags", flag && nameOf(FLAGS, flag)],
+    ["asg", "Assignment", extra.asg && (extra.asg === "yes" ? "Submitted" : "Not submitted")], ["rating", "Rating", extra.rating && `${extra.rating} ★+`],
+    ["reloc", "Relocate", extra.reloc && (extra.reloc === "yes" ? "Yes" : "No / not stated")], ["work", "Work mode", extra.work], ["stage", "Study stage", extra.stage],
+    ["from", "From", fmtD(extra.from)], ["to", "To", fmtD(extra.to)],
+  ].filter(([, , v]) => v).map(([key, label, value]) => ({ key, label, value }));
 
   function updateFilter(key, value) {
     const next = new URLSearchParams(searchParams);
@@ -236,106 +263,59 @@ export default function CareersApplicants() {
         </p>
       )}
 
-      <div className="flex gap-4 mb-4 flex-wrap">
-        <label className="relative">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/40" />
-          <input
-            type="search"
-            aria-label="Search applicants"
-            value={searchDraft}
-            onChange={(e) => setSearchDraft(e.target.value)}
-            placeholder="Name, email, phone, city, college"
-            className={`${SELECT_CLS} pl-8 w-72`}
-          />
-        </label>
-        <select aria-label="Filter by job" value={jobId} onChange={(e) => updateFilter("job_id", e.target.value)} className={SELECT_CLS}>
-          <option value="">All jobs</option>
-          {jobs.map((j) => <option key={j.id} value={j.id}>{j.title}{j.is_active ? "" : " (closed)"}</option>)}
-        </select>
-        <select aria-label="Filter by status" value={status} onChange={(e) => updateFilter("status", e.target.value)} className={SELECT_CLS}>
-          <option value="">All statuses</option>
-          {APPLICANT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <select value={flag} onChange={(e) => updateFilter("flag", e.target.value)} className={SELECT_CLS} aria-label="Flags">
-          <option value="">Any flag</option>
-          <option value="any">Flagged (duplicate or recruiter)</option>
-          <option value="duplicate">Duplicate CVs</option>
-          <option value="refer">Referred to recruiter</option>
-          <option value="suggested">Possible duplicates (to check)</option>
-          <option value="none">No flags</option>
-        </select>
-        <select value={verdict} onChange={(e) => updateFilter("verdict", e.target.value)} className={SELECT_CLS}>
-          <option value="">Any screening result</option>
-          {Object.entries(VERDICT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+      <div className="bg-paper rounded-sm shadow-card p-4 mb-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <label className="relative lg:col-span-2">
+            <span className={FLABEL}>Search</span>
+            <Search size={14} className="absolute left-3 bottom-[11px] text-ink/40" />
+            <input type="search" aria-label="Search applicants" value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} placeholder="Name, email, phone, city, college" className={`${FIELD} pl-8`} />
+          </label>
+          <Pick label="Job" value={jobId} onChange={(v) => updateFilter("job_id", v)} all="All jobs" options={jobs.map((j) => [String(j.id), `${j.title}${j.is_active ? "" : " (closed)"}`])} />
+          <Pick label="Status" value={status} onChange={(v) => updateFilter("status", v)} all="All statuses" options={APPLICANT_STATUSES.map((x) => [x, x])} />
+          <Pick label="Department" value={extra.dept} onChange={(v) => updateFilter("dept", v)} all="All departments" options={choices.dept.map((x) => [x, x])} />
+          <Pick label="Interview stage" value={extra.iv} onChange={(v) => updateFilter("iv", v)} all="Any stage" options={IV_STAGES} />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
+          <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} className="text-xs font-semibold text-jade-700 hover:underline">
+            {showMore ? "Hide more filters" : "More filters"}{moreCount ? ` (${moreCount} on)` : ""}
+          </button>
+          <label className="flex items-center gap-2 text-xs text-ink/60">Sort
+            <select value={extra.sort} onChange={(e) => updateFilter("sort", e.target.value)} className={`${FIELD} !w-auto !mt-0`}>
+              <option value="">Best fit first</option>
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="rating">Highest interview rating</option>
+              <option value="interview">Next interview soonest</option>
+              <option value="name">Name A–Z</option>
+            </select>
+          </label>
+        </div>
+        {showMore && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3 pt-3 border-t border-ink/10">
+            <Pick label="Source" value={extra.source} onChange={(v) => updateFilter("source", v)} all="All sources" options={choices.source.map((x) => [x, x])} />
+            <Pick label="City" value={extra.city} onChange={(v) => updateFilter("city", v)} all="All cities" options={choices.city.map((x) => [x, x])} />
+            <Pick label="Screening result" value={verdict} onChange={(v) => updateFilter("verdict", v)} all="Any result" options={Object.entries(VERDICT_LABEL)} />
+            <Pick label="Flags" value={flag} onChange={(v) => updateFilter("flag", v)} all="Any" options={FLAGS} />
+            <Pick label="Assignment" value={extra.asg} onChange={(v) => updateFilter("asg", v)} all="Any" options={[["yes", "Submitted"], ["no", "Not submitted"]]} />
+            <Pick label="Interview rating" value={extra.rating} onChange={(v) => updateFilter("rating", v)} all="Any" options={[["4", "4 ★ and above"], ["3", "3 ★ and above"]]} />
+            <Pick label="Relocate to Mumbai" value={extra.reloc} onChange={(v) => updateFilter("reloc", v)} all="Any" options={[["yes", "Yes"], ["no", "No / not stated"]]} />
+            <Pick label="Work mode" value={extra.work} onChange={(v) => updateFilter("work", v)} all="Any" options={choices.work.map((x) => [x, x])} />
+            <Pick label="Study stage" value={extra.stage} onChange={(v) => updateFilter("stage", v)} all="Any" options={choices.stage.map((x) => [x, x])} />
+            <label className="block"><span className={FLABEL}>Applied from</span><input type="date" value={extra.from} max={extra.to || undefined} onChange={(e) => updateFilter("from", e.target.value)} className={FIELD} /></label>
+            <label className="block"><span className={FLABEL}>Applied to</span><input type="date" value={extra.to} min={extra.from || undefined} onChange={(e) => updateFilter("to", e.target.value)} className={FIELD} /></label>
+          </div>
+        )}
       </div>
 
-      <div className="flex gap-3 mb-3 flex-wrap items-end">
-        <select aria-label="Filter by department" value={extra.dept} onChange={(e) => updateFilter("dept", e.target.value)} className={SELECT_CLS}>
-          <option value="">All departments</option>
-          {choices.dept.map((d) => <option key={d} value={d}>{d}</option>)}
-        </select>
-        <select aria-label="Filter by interview stage" value={extra.iv} onChange={(e) => updateFilter("iv", e.target.value)} className={SELECT_CLS}>
-          <option value="">Any interview stage</option>
-          {IV_STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-        <select aria-label="Filter by source" value={extra.source} onChange={(e) => updateFilter("source", e.target.value)} className={SELECT_CLS}>
-          <option value="">All sources</option>
-          {choices.source.map((d) => <option key={d} value={d}>{d}</option>)}
-        </select>
-        <select aria-label="Filter by city" value={extra.city} onChange={(e) => updateFilter("city", e.target.value)} className={SELECT_CLS}>
-          <option value="">All cities</option>
-          {choices.city.map((d) => <option key={d} value={d}>{d}</option>)}
-        </select>
-        <select aria-label="Filter by assignment" value={extra.asg} onChange={(e) => updateFilter("asg", e.target.value)} className={SELECT_CLS}>
-          <option value="">Assignment: any</option>
-          <option value="yes">Assignment submitted</option>
-          <option value="no">No assignment yet</option>
-        </select>
-        <select aria-label="Filter by interview rating" value={extra.rating} onChange={(e) => updateFilter("rating", e.target.value)} className={SELECT_CLS}>
-          <option value="">Any rating</option>
-          <option value="4">Rated 4+ ★</option>
-          <option value="3">Rated 3+ ★</option>
-        </select>
-        <select aria-label="Filter by relocation" value={extra.reloc} onChange={(e) => updateFilter("reloc", e.target.value)} className={SELECT_CLS}>
-          <option value="">Relocation: any</option>
-          <option value="yes">Will relocate to Mumbai</option>
-          <option value="no">Not stated / no</option>
-        </select>
-        {choices.work.length > 0 && (
-          <select aria-label="Filter by work preference" value={extra.work} onChange={(e) => updateFilter("work", e.target.value)} className={SELECT_CLS}>
-            <option value="">Work mode: any</option>
-            {choices.work.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-        )}
-        {choices.stage.length > 0 && (
-          <select aria-label="Filter by study stage" value={extra.stage} onChange={(e) => updateFilter("stage", e.target.value)} className={SELECT_CLS}>
-            <option value="">Study stage: any</option>
-            {choices.stage.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-        )}
-      </div>
-      <div className="flex gap-3 mb-4 flex-wrap items-end">
-        <label className="flex flex-col text-[11px] font-semibold text-ink/50">Applied from
-          <input type="date" value={extra.from} max={extra.to || undefined} onChange={(e) => updateFilter("from", e.target.value)} className={`${SELECT_CLS} mt-1`} />
-        </label>
-        <label className="flex flex-col text-[11px] font-semibold text-ink/50">Applied to
-          <input type="date" value={extra.to} min={extra.from || undefined} onChange={(e) => updateFilter("to", e.target.value)} className={`${SELECT_CLS} mt-1`} />
-        </label>
-        <label className="flex flex-col text-[11px] font-semibold text-ink/50">Sort by
-          <select value={extra.sort} onChange={(e) => updateFilter("sort", e.target.value)} className={`${SELECT_CLS} mt-1`}>
-            <option value="">Screening result, then newest</option>
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="rating">Highest interview rating</option>
-            <option value="interview">Next interview soonest</option>
-            <option value="name">Name A–Z</option>
-          </select>
-        </label>
-        <p className="text-xs text-ink/60 pb-2.5 font-nums">
-          Showing {visible.length} applicant{visible.length === 1 ? "" : "s"}
-          {(extraCount || jobId || status || verdict || flag || search) ? <> · <button type="button" onClick={clearAll} className="text-jade-700 font-semibold hover:underline">Clear all filters ({extraCount + [jobId, status, verdict, flag, search].filter(Boolean).length})</button></> : null}
-        </p>
+      <div className="flex flex-wrap items-center gap-2 mb-4 text-xs">
+        <span className="text-ink/70 font-nums mr-1">Showing <strong className="text-ink">{visible.length}</strong> applicant{visible.length === 1 ? "" : "s"}</span>
+        {chips.map((c) => (
+          <span key={c.key} className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full bg-jade-600/10 text-ink">
+            <span className="text-ink/55">{c.label}:</span> {c.value}
+            <button type="button" onClick={() => (c.key === "q" ? (setSearchDraft(""), updateFilter("q", "")) : updateFilter(c.key, ""))} aria-label={`Remove ${c.label} filter`} className="w-4 h-4 leading-none rounded-full text-ink/50 hover:text-ink hover:bg-ink/10">×</button>
+          </span>
+        ))}
+        {chips.length > 1 && <button type="button" onClick={clearAll} className="text-jade-700 font-semibold hover:underline ml-1">Clear all</button>}
       </div>
 
       {selected.size > 0 && (
