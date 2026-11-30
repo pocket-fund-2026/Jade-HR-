@@ -11,6 +11,7 @@ from database import maybe_single_data, supabase
 from paging import ContextThreadPoolExecutor, fetch_all_paged
 from models import SalaryHoldUpdate
 from payroll import (
+    DISPUTE_FULL_DAY_EFFECTIVE,
     FLEXIBLE_TIME_SLOT, WEEKOFF_LOOKBACK_DAYS, compute_attendance_for_range, compute_monthly_summary,
     fy_label_for_month, pay_period_bounds,
 )
@@ -167,6 +168,24 @@ def _register_override(r: dict) -> dict:
     }
 
 
+def _layer_register(existing: dict | None, d: date, reg_override: dict) -> dict:
+    """The imported register is authoritative for its days, with one exception: from the Nov 2026 cycle an
+    APPROVED dispute lifts that day to a full paid day (the policy for approved disputes) and its times show."""
+    if (
+        existing and existing.get("from_dispute") and existing.get("status_override") == "present"
+        and d >= DISPUTE_FULL_DAY_EFFECTIVE
+    ):
+        reg = dict(reg_override["register"])
+        reg["credit"] = max(reg["credit"], 1.0)
+        out = {**reg_override, "register": reg, "status_override": "present", "from_dispute": True}
+        if existing.get("first_in"):
+            out["first_in"] = existing["first_in"]
+        if existing.get("last_out"):
+            out["last_out"] = existing["last_out"]
+        return out
+    return reg_override
+
+
 def _fetch_register_rows(start: date, end: date, employee_id: str | None = None) -> list[dict]:
     """Paged: Supabase caps a single response at 1000 rows, and a full
     register is ~89 employees x 31 days = 2759 rows."""
@@ -202,7 +221,9 @@ def _fetch_all_overrides_by_employee_range(start: date, end: date) -> dict[str, 
             "note": r.get("note") or "",
         }
     for r in _fetch_register_rows(start, end):
-        by_employee.setdefault(r["employee_id"], {})[date.fromisoformat(r["date"])] = _register_override(r)
+        d_ = date.fromisoformat(r["date"])
+        emp_days = by_employee.setdefault(r["employee_id"], {})
+        emp_days[d_] = _layer_register(emp_days.get(d_), d_, _register_override(r))
     return by_employee
 
 
@@ -231,7 +252,8 @@ def _fetch_overrides(employee_id: str, year: int, month: int) -> dict[date, dict
         for r in resp.data
     }
     for r in _fetch_register_rows(start, end, employee_id):
-        out[date.fromisoformat(r["date"])] = _register_override(r)
+        d_ = date.fromisoformat(r["date"])
+        out[d_] = _layer_register(out.get(d_), d_, _register_override(r))
     return out
 
 
@@ -260,7 +282,8 @@ def _fetch_overrides_range(employee_id: str, start: date, end: date) -> dict[dat
         for r in resp.data
     }
     for r in _fetch_register_rows(start, end, employee_id):
-        out[date.fromisoformat(r["date"])] = _register_override(r)
+        d_ = date.fromisoformat(r["date"])
+        out[d_] = _layer_register(out.get(d_), d_, _register_override(r))
     return out
 
 
@@ -279,7 +302,9 @@ def _fetch_all_overrides_by_employee(year: int, month: int, calendar_month: bool
             "note": r.get("note") or "",
         }
     for r in _fetch_register_rows(start, end):
-        by_employee.setdefault(r["employee_id"], {})[date.fromisoformat(r["date"])] = _register_override(r)
+        d_ = date.fromisoformat(r["date"])
+        emp_days = by_employee.setdefault(r["employee_id"], {})
+        emp_days[d_] = _layer_register(emp_days.get(d_), d_, _register_override(r))
     return by_employee
 
 
