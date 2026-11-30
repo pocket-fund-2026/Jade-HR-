@@ -552,6 +552,7 @@ def _apply_override(
             "register_credit": reg["credit"],
             "register_late_count": reg["late_count"] or 0,
             "register_shift": reg["shift_code"],
+            **({"leave_type": reg["leave_type"]} if reg.get("leave_type") else {}),
         }
     status = override["status_override"]
     first_in, last_out = override.get("first_in"), override.get("last_out")

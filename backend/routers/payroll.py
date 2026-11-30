@@ -156,7 +156,7 @@ def _register_override(r: dict) -> dict:
     """An hr_attendance_register row, shaped like an override (see
     payroll._apply_override's `register` branch)."""
     shift = r["shift_code"]
-    status = {"P": "present", "WOP": "present", "WO": "weekoff", "H": "holiday"}.get(shift, "absent")
+    status = {"P": "present", "WOP": "present", "WO": "weekoff", "H": "holiday", "PL": "leave", "CO": "leave"}.get(shift, "absent")
     return {
         "status_override": status,
         "first_in": _parse_time(r["first_in"]),
@@ -164,6 +164,8 @@ def _register_override(r: dict) -> dict:
         "register": {
             "credit": float(r["credit"]), "late_count": r["late_count"], "shift_code": shift,
             "work_hours": float(r["work_hours"]), "ot_hours": float(r["ot_hours"]),
+            # PL / CO days show as that leave (still paid by the register credit; balances live in the ledgers)
+            "leave_type": {"PL": "paid", "CO": "comp_off"}.get(shift),
         },
     }
 

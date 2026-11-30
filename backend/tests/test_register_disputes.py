@@ -31,3 +31,13 @@ def test_paid_cycles_before_nov_keep_the_sheet_exactly():
 
 def test_full_credit_is_never_reduced():
     assert pr._layer_register(_dispute(), date(2026, 11, 5), _reg(1.0, "P"))["register"]["credit"] == 1.0
+
+
+def test_register_pl_and_comp_off_days_show_as_leave_not_absent():
+    row = {"shift_code": "PL", "first_in": None, "last_out": None, "credit": 1, "late_count": None, "work_hours": 0, "ot_hours": 0}
+    o = pr._register_override(row)
+    assert o["status_override"] == "leave" and o["register"]["leave_type"] == "paid"
+    o = pr._register_override({**row, "shift_code": "CO"})
+    assert o["status_override"] == "leave" and o["register"]["leave_type"] == "comp_off"
+    assert pr._register_override({**row, "shift_code": "H"})["status_override"] == "holiday"
+    assert pr._register_override({**row, "shift_code": "A"})["status_override"] == "absent"

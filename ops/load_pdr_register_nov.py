@@ -18,6 +18,7 @@ import xlrd
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHEET = os.path.join(HERE, "pdr_nov", "Nov_Attendence_PDR.xls")
 START = dt.date(2026, 10, 23)
+DIWALI_HOLIDAYS = {dt.date(2026, 11, 8), dt.date(2026, 11, 9), dt.date(2026, 11, 10)}
 # Blank credit row in the sheet and no decision yet on how to pay them: left out until Accounts confirms.
 HOLD = set()  # the four blank-credit people are loaded as the sheet has them (0 credit); their punches show
 
@@ -102,6 +103,19 @@ def parse():
             if status not in ("P", "A", "WO", "WOP", "½P", "H"):
                 status = "A"  # stray cell in the status row (e.g. '1'): the report's own totals count these as absent
             code_sc = "P" if status == "½P" else status
+            if status == "A" and credit > 0:
+                # The machine's 'A' on a day the sheet pays. Show what the day really was, so the payslip counts agree
+                # with the paid days: worked (times in and out), PL, comp-off, or the Diwali holiday.
+                if fin and lout and fin != lout:
+                    code_sc = "P"
+                elif re.search(r"\bPL\b|sett?e?led", note, re.I) and not re.search(r"com\s*off|comm\s*of", note, re.I):
+                    code_sc = "PL"
+                elif re.search(r"com\s*off|comm\s*of|\bC( Off)?$", note.strip(), re.I):
+                    code_sc = "CO"
+                elif str(intime).strip() == "L":
+                    code_sc = "PL"
+                elif d in DIWALI_HOLIDAYS:
+                    code_sc = "H"
             rows.append(dict(date=d.isoformat(), shift_code=code_sc, first_in=fin, last_out=lout, work_hours=hours(g("dur")),
                              ot_hours=hours(g("ot")), credit=credit, remark=note, sheet_status=status))
         people.append(dict(code=code, name=name, rows=rows))
