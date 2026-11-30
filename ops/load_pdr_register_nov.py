@@ -23,12 +23,15 @@ HOLD = set()  # the four blank-credit people are loaded as the sheet has them (0
 
 
 def hhmm(v):
-    """Cell -> 'HH:MM' for clock times (text 'HH:MM', 'HH;MM' typo, or an Excel day fraction); else None."""
+    """Cell -> 'HH:MM' for clock times: Excel day fraction, 'HH:MM', 'HH;MM' typo, 'HH:MM:SS', next-day forms such as
+    '25:15:00' (= 01:15) or '12/31/99 1:45'. Flags like 'Next Day' / 'C' / 'PDR' are not times -> None."""
     if isinstance(v, float) and 0 <= v < 1:
         m = round(v * 1440)
         return f"{m // 60:02d}:{m % 60:02d}"
-    m = re.fullmatch(r"\s*(\d{1,2})[:;](\d{2})\s*", str(v))
-    return f"{int(m[1]):02d}:{m[2]}" if m else None
+    m = re.search(r"(?<![\d:])(\d{1,2})[:;](\d{2})(?::\d{2})?(?!\d)", str(v))
+    if not m or int(m[1]) >= 48 or int(m[2]) > 59:
+        return None
+    return f"{int(m[1]) % 24:02d}:{m[2]}"
 
 
 def hours(v):
@@ -85,7 +88,9 @@ def parse():
             lout = punches[-1] if len(punches) > 1 else None
             if not punches and str(intime).strip():
                 note = (note + " " + str(intime).strip()).strip()  # e.g. 'C Off', 'PL', 'PDR'
-            code_sc = "P" if status in ("½P", "1.0") else status
+            if status not in ("P", "A", "WO", "WOP", "½P", "H"):
+                status = "A"  # stray cell in the status row (e.g. '1'): the report's own totals count these as absent
+            code_sc = "P" if status == "½P" else status
             rows.append(dict(date=d.isoformat(), shift_code=code_sc, first_in=fin, last_out=lout, work_hours=hours(g("dur")),
                              ot_hours=hours(g("ot")), credit=credit, remark=note, sheet_status=status))
         people.append(dict(code=code, name=name, rows=rows))
