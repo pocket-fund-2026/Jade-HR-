@@ -14,3 +14,9 @@ def test_settle_route_is_accounts_only():
     route = next(r for r in comp_off.router.routes if getattr(r, "path", "") == "/api/comp-off/settle")
     deps = [d.call.__name__ for d in route.dependant.dependencies]
     assert "require_accounts" in deps
+
+
+def test_unsettle_is_accounts_only_and_dry_run_by_default():
+    route = next(r for r in comp_off.router.routes if getattr(r, "path", "") == "/api/comp-off/unsettle")
+    assert "require_accounts" in [d.call.__name__ for d in route.dependant.dependencies]
+    assert comp_off.CompOffUnsettle(items=[]).dry_run is True

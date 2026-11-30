@@ -103,7 +103,9 @@ def parse():
             if status not in ("P", "A", "WO", "WOP", "½P", "H"):
                 status = "A"  # stray cell in the status row (e.g. '1'): the report's own totals count these as absent
             code_sc = "P" if status == "½P" else status
-            if credit > 0 and re.search(r"com\s*off|comm\s*of|\bC( Off)?$", note.strip(), re.I) and not (fin and lout and fin != lout):
+            # Comp-off cannot sit on a weekly off (policy, even for retail). Khushnum's Saturday 7 Nov is a temporary exception.
+            co_on_weekly_off = status == "WO" and not (code == "14484" and d == dt.date(2026, 11, 7))
+            if credit > 0 and re.search(r"com\s*off|comm\s*of|\bC( Off)?$", note.strip(), re.I) and not (fin and lout and fin != lout) and not co_on_weekly_off:
                 # A comp-off note on a day with no worked time: the day is comp-off leave, whatever the machine label
                 # says (an 'A', or a 'WO' such as Khushnum's Saturday 7 Nov), so it shows as Comp-off, not a weekly off.
                 code_sc = "CO"

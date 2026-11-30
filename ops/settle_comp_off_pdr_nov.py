@@ -45,7 +45,7 @@ for p in people:
         if e is None:
             skipped.append((p["code"], r["date"], note, "no date in note")); continue
         # Every comp-off note marks a day taken as comp-off leave (a day with worked times would not carry one)
-        taken = r["date"] if r["shift_code"] == "CO" else None
+        taken = r["date"] if r["shift_code"] == "CO" else None  # a note on a weekly off is not a comp-off day: credit only
         key = (p["code"], e)
         if key in seen:
             skipped.append((p["code"], r["date"], note, f"credit of {e} already used by another day")); continue

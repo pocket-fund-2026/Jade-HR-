@@ -386,3 +386,49 @@ def settle_comp_off(body: CompOffSettle, user: dict = Depends(require_accounts))
                 pass
         out.append(result)
     return {"dry_run": body.dry_run, "items": len(out), "results": out}
+
+
+class CompOffUnsettleItem(BaseModel):
+    employee_code: str
+    taken_date: date
+
+
+class CompOffUnsettle(BaseModel):
+    items: list[CompOffUnsettleItem] = Field(max_length=100)
+    dry_run: bool = True
+
+
+@router.post("/unsettle")
+def unsettle_comp_off(body: CompOffUnsettle, user: dict = Depends(require_accounts)):
+    """Accounts-only reversal of a comp-off leave booked by /settle (e.g. one that sat on a weekly off, which the
+    rules do not allow): the credit goes back to available and the leave record is removed.  Dry-run by default."""
+    emps = {
+        str(e["employee_code"]): e["id"]
+        for e in (supabase.table("hr_employees").select("id,employee_code").in_("employee_code", sorted({i.employee_code for i in body.items})).execute().data or [])
+    }
+    out = []
+    for it in body.items:
+        eid = emps.get(it.employee_code)
+        if not eid:
+            out.append({"employee_code": it.employee_code, "taken": it.taken_date.isoformat(), "result": "unknown employee, skipped"})
+            continue
+        leaves = (supabase.table("hr_leave_requests").select("id,status").eq("employee_id", eid).eq("leave_type", "comp_off")
+                  .eq("start_date", it.taken_date.isoformat()).execute().data) or []
+        if not leaves:
+            out.append({"employee_code": it.employee_code, "taken": it.taken_date.isoformat(), "result": "no comp-off leave on that day, nothing to undo"})
+            continue
+        freed = 0
+        for lv in leaves:
+            rows = supabase.table("hr_comp_off_ledger").select("id").eq("used_in_leave_request_id", lv["id"]).execute().data or []
+            if not body.dry_run:
+                for r in rows:
+                    supabase.table("hr_comp_off_ledger").update({"status": "available", "used_in_leave_request_id": None}).eq("id", r["id"]).execute()
+                supabase.table("hr_leave_requests").delete().eq("id", lv["id"]).execute()
+                try:
+                    record_step("comp_off", lv["id"], "unsettled", user, employee_id=eid,
+                                basis={"taken": it.taken_date.isoformat()}, note="Comp-off cannot sit on a weekly off or holiday")
+                except Exception:
+                    pass
+            freed += len(rows)
+        out.append({"employee_code": it.employee_code, "taken": it.taken_date.isoformat(), "result": f"leave removed, {freed} credit(s) available again"})
+    return {"dry_run": body.dry_run, "results": out}
