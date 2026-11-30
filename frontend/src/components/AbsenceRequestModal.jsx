@@ -10,13 +10,9 @@ import RequestSheet, {
   dayCount, inputCls, isoDate, shiftDays,
 } from "./RequestSheet.jsx";
 
-// Absences may only be reported for the CURRENT pay cycle (HR rule): today or a
-// backdated day within it, never a future date or a closed cycle. Pay cycles
-// run the 23rd of the prior month to the 22nd.
+// Backdating is open (HR request 27 Nov 2026): any past date, no future dates.
 function dateBounds() {
-  const now = new Date();
-  const start = now.getDate() >= 23 ? new Date(now.getFullYear(), now.getMonth(), 23) : new Date(now.getFullYear(), now.getMonth() - 1, 23);
-  return { min: isoDate(start), max: isoDate(now) };
+  return { min: undefined, max: isoDate(new Date()) };
 }
 
 export default function AbsenceRequestModal({ onClose, onSubmitted }) {

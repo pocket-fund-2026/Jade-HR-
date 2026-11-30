@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import EmptyState from "../../components/EmptyState.jsx";
 import CareersNav from "../../components/CareersNav.jsx";
 import StatCard from "../../components/StatCard.jsx";
+import CareersNoShow from "../../components/CareersNoShow.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { formatDateTime, utcToDate } from "../../lib/careers.js";
@@ -84,12 +85,15 @@ export default function CareersDashboard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    setError("");
+  const load = () =>
     api
       .get("/api/careers/stats", { params: { days } })
       .then(({ data }) => setData(data))
       .catch(() => setError("Could not load hiring stats from the careers service."));
+
+  useEffect(() => {
+    setError("");
+    load();
   }, [days]);
 
   const weekly = (data?.weekly || []).map((w) => ({
@@ -213,6 +217,7 @@ export default function CareersDashboard() {
                     <li key={i.id} className="py-2">
                       <Link to={`/admin/careers/applicants/${i.application_id}`} className="text-sm text-ink font-medium hover:underline">{i.full_name}</Link>
                       <p className="text-xs text-ink/60">{i.round} · {formatDateTime(i.scheduled_at)}{i.interviewer ? ` · ${i.interviewer}` : ""}</p>
+                      <CareersNoShow interview={i} name={i.full_name} phone={i.phone} onDone={load} />
                     </li>
                   ))}
                 </ul>

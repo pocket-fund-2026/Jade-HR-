@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import EmptyState from "../../components/EmptyState.jsx";
 import CareersNav from "../../components/CareersNav.jsx";
+import { isValidPhone } from "../../lib/careers.js";
 import api from "../../lib/api.js";
 
 const INPUT = "w-full border border-ink/15 rounded-sm px-2 py-1.5 text-sm bg-paper";
@@ -20,6 +21,7 @@ export default function CareersInbox() {
   const [agent, setAgent] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [pickJob, setPickJob] = useState("");
+  const [pickPhone, setPickPhone] = useState("");
 
   const load = () => api.get("/api/careers/inbox", { params: { q, matched: matched ? "1" : "" } }).then(({ data }) => setData(data));
   const loadAgent = () => api.get("/api/careers/agent/status").then(({ data }) => setAgent(data)).catch(() => {});
@@ -27,14 +29,14 @@ export default function CareersInbox() {
   useEffect(() => { loadAgent(); api.get("/api/careers/jobs").then(({ data }) => setJobs(data.filter((j) => j.is_active))).catch(() => {}); }, []);
   const runAgent = async () => { setNote("Agent reading the inbox…"); try { const { data } = await api.post("/api/careers/agent/run", {}); setNote(`Agent done: ${data.created || 0} applicant(s) filed, ${data.review || 0} need a look.`); } catch { setNote("Agent run failed"); } await load(); loadAgent(); };
   const addApplicant = async () => {
-    try { const { data } = await api.post(`/api/careers/inbox/${open.id}/create-applicant`, { job_id: Number(pickJob) }); setNote(data.existing ? "Already an applicant for that role." : "Added to Careers as a new applicant."); await load(); await select(open.id); }
+    try { const { data } = await api.post(`/api/careers/inbox/${open.id}/create-applicant`, { job_id: Number(pickJob), phone: pickPhone.trim() }); setNote(data.existing ? "Already an applicant for that role." : "Added to Careers as a new applicant."); await load(); await select(open.id); }
     catch (e) { setNote(e?.response?.data?.detail || "Could not add"); }
   };
   const dismiss = async () => { await api.post(`/api/careers/inbox/${open.id}/dismiss`, {}); setNote("Marked as handled."); await load(); await select(open.id); loadAgent(); };
   const info = (m) => { try { return m.agent_json ? JSON.parse(m.agent_json) : null; } catch { return null; } };
   const tag = (m) => (m.created_application_id ? ["Filed by agent", "text-jade-700"] : m.agent_status === "review" ? ["Needs review", "text-ochre-700"] : m.agent_category === "vendor" ? ["Vendor", "text-ink/50"] : m.agent_category === "bulk" ? ["Automated", "text-ink/50"] : null);
   const shown = (data?.messages || []).filter((m) => filter === "all" ? true : filter === "review" ? m.agent_status === "review" && !m.application_id : filter === "filed" ? !!m.created_application_id : !!m.application_id);
-  const select = async (id) => { const { data } = await api.get(`/api/careers/inbox/${id}`); setOpen(data); setReply(""); setNote(""); };
+  const select = async (id) => { const { data } = await api.get(`/api/careers/inbox/${id}`); setOpen(data); setReply(""); setNote(""); setPickPhone(""); };
   const sync = async () => { setNote("Checking mailbox…"); await api.post("/api/careers/inbox/sync", {}); await load(); setNote(""); };
   const send = async () => {
     setSending(true);
@@ -111,7 +113,8 @@ export default function CareersInbox() {
                         <option value="">File under which role…</option>
                         {jobs.map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}
                       </select>
-                      <button type="button" disabled={!pickJob} onClick={addApplicant} className="px-2.5 py-1 rounded-sm font-semibold bg-jade-600 text-white hover:bg-jade-700 disabled:opacity-40">Add as applicant</button>
+                      <input aria-label="Candidate phone number (required)" required type="tel" value={pickPhone} onChange={(e) => setPickPhone(e.target.value)} placeholder={info(open)?.phone || "Phone (required)"} className="border border-ink/15 rounded-sm px-2 py-1 bg-paper w-40" />
+                      <button type="button" disabled={!pickJob || !isValidPhone(pickPhone || info(open)?.phone)} onClick={addApplicant} className="px-2.5 py-1 rounded-sm font-semibold bg-jade-600 text-white hover:bg-jade-700 disabled:opacity-40">Add as applicant</button>
                       <button type="button" onClick={dismiss} className="px-2.5 py-1 rounded-sm text-ink/70 hover:text-ink">Not a candidate</button>
                     </div>
                   )}

@@ -2,7 +2,8 @@ import { Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import api from "../lib/api.js";
-import { INTERVIEW_MODES, INTERVIEW_STATUSES, RECOMMENDATIONS, formatDateTime, utcToDate } from "../lib/careers.js";
+import { INTERVIEW_MODES, INTERVIEW_STATUSES, RECOMMENDATIONS, formatDateTime, interviewMissedWindow, utcToDate } from "../lib/careers.js";
+import CareersNoShow from "./CareersNoShow.jsx";
 import StampBadge from "./StampBadge.jsx";
 
 const INPUT = "w-full rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500";
@@ -89,6 +90,7 @@ function Stars({ value, onChange }) {
 
 const EMPTY = { round: "", scheduled_at: "", interviewer: "", mode: "In person", location: "", duration_min: 30, interviewer_email: "", send_emails: 1 };
 
+const STEP = "pt-3 border-t border-ink/10 text-[11px] font-semibold uppercase tracking-wider text-ink/45";
 function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full = false }) {
   const [f, setF] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -96,6 +98,9 @@ function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full 
   const [avail, setAvail] = useState(null);
   const [checking, setChecking] = useState(false);
   const interviewers = useInterviewers();
+  const [manual, setManual] = useState(!!initial.id); // editing an existing interview starts on the exact date/time
+  const [manualWho, setManualWho] = useState(!!initial.id && !!initial.interviewer && !initial.interviewer_email);
+  const [hasSlots, setHasSlots] = useState(false);
   const nextFree = async () => { try { const [first] = await suggestTimes(f.interviewer_email, f.duration_min, 1); setF({ ...f, scheduled_at: first }); setAvail(null); } catch (e) { setAvail({ bad: true, text: e?.response?.data?.detail || "Could not find a free time" }); } };
   const checkAvail = async () => {
     setChecking(true);
@@ -106,9 +111,10 @@ function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full 
     } catch (e) { setAvail({ bad: true, text: e?.response?.data?.detail || "Could not check" }); } finally { setChecking(false); }
   };
 
+  const needsTime = !full && !f.scheduled_at; // a new interview must have a time; editing can save feedback without one
   const submit = async (e) => {
     e.preventDefault();
-    if (!f.round.trim()) return;
+    if (!f.round.trim() || needsTime) return;
     setSaving(true);
     try {
       await onSubmit(f);
@@ -119,10 +125,10 @@ function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full 
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <div className="grid grid-cols-2 gap-4">
-        <label className="block col-span-2">
+      <div className="space-y-3">
+        <label className="block">
           <span className={LABEL}>Round</span>
-          <input value={f.round} onChange={set("round")} required placeholder="e.g. Round 1 – HR screen" className={`${INPUT} mt-1`} list="careers-rounds" />
+          <input value={f.round} onChange={set("round")} required placeholder="e.g. Round 1 – HR" className={`${INPUT} mt-1`} list="careers-rounds" />
           <datalist id="careers-rounds">
             <option value="Phone screen" />
             <option value="Round 1 – HR" />
@@ -132,11 +138,53 @@ function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full 
             <option value="Final – Founders" />
           </datalist>
         </label>
-        <InterviewerSelect list={interviewers} email={f.interviewer_email} onPick={(r) => setF({ ...f, interviewer: r.name, interviewer_email: r.email || "", duration_min: r.slot_min })} />
-        <label className="block">
-          <span className={LABEL}>Date & time <button type="button" onClick={nextFree} className="ml-1 normal-case tracking-normal font-semibold text-jade-700 hover:underline">Next free time</button></span>
-          <input type="datetime-local" value={f.scheduled_at || ""} onChange={set("scheduled_at")} className={`${INPUT} mt-1`} />
-        </label>
+
+        <p className={STEP}>1 · Interviewer</p>
+        <InterviewerSelect list={interviewers} email={f.interviewer_email} onPick={(r) => { setF({ ...f, interviewer: r.name, interviewer_email: r.email || "", duration_min: r.slot_min, scheduled_at: "" }); setManual(false); setAvail(null); }} />
+        {(!interviewers.length || !f.interviewer_email || manualWho) ? (
+          <>
+            <label className="block"><span className={LABEL}>Interviewer name(s)</span><input value={f.interviewer || ""} onChange={set("interviewer")} className={`${INPUT} mt-1`} /></label>
+            <label className="block"><span className={LABEL}>Interviewer email (gets the invite)</span><input type="email" value={f.interviewer_email || ""} onChange={set("interviewer_email")} className={`${INPUT} mt-1`} /></label>
+          </>
+        ) : (
+          <p className="text-xs text-ink/60 -mt-1">Invite goes to {f.interviewer_email}. <button type="button" onClick={() => setManualWho(true)} className="text-jade-700 font-semibold hover:underline">Edit</button></p>
+        )}
+
+        <p className={STEP}>2 · When</p>
+        <div hidden={manual}><SlotPicker email={f.interviewer_email} name={f.interviewer} value={f.scheduled_at} onLoaded={setHasSlots} onPick={(slot, dur) => { setF({ ...f, scheduled_at: slot, duration_min: dur || f.duration_min }); setAvail(null); }} /></div>
+        {!manual && hasSlots && (
+          <div className={`rounded-sm px-3 py-2 text-sm ${f.scheduled_at ? "bg-jade-600/10 text-ink" : "bg-ink/5 text-ink/60"}`}>
+            {f.scheduled_at ? <>Selected: <strong className="font-nums">{formatDateTime(f.scheduled_at)}</strong> · {f.duration_min} min</> : "Pick a day, then a time."}
+          </div>
+        )}
+        {(manual || !hasSlots) ? (
+          <>
+            <label className="block">
+              <span className={LABEL}>Date</span>
+              <input type="date" aria-label="Interview date" value={(f.scheduled_at || "").slice(0, 10)} onChange={(e) => setF({ ...f, scheduled_at: e.target.value ? `${e.target.value}T${(f.scheduled_at || "").slice(11, 16) || "11:00"}` : "" })} className={`${INPUT} mt-1`} />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className={LABEL}>Time (IST)</span>
+                <input type="time" aria-label="Interview time" step="300" value={(f.scheduled_at || "").slice(11, 16)} onChange={(e) => setF({ ...f, scheduled_at: e.target.value ? `${(f.scheduled_at || "").slice(0, 10) || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)}T${e.target.value}` : f.scheduled_at })} className={`${INPUT} mt-1`} />
+              </label>
+              <label className="block">
+                <span className={LABEL}>Duration (min)</span>
+                <input type="number" min="10" max="480" step="5" value={f.duration_min || 30} onChange={set("duration_min")} className={`${INPUT} mt-1`} />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              {f.interviewer_email && <button type="button" onClick={nextFree} className="font-semibold text-jade-700 hover:underline">Fill next free time</button>}
+              <button type="button" disabled={!f.scheduled_at || checking} onClick={checkAvail} className="font-semibold text-jade-700 hover:underline disabled:opacity-40">{checking ? "Checking…" : "Check interviewer is free"}</button>
+              {hasSlots && <button type="button" onClick={() => { setManual(false); setF({ ...f, scheduled_at: "" }); }} className="text-ink/60 hover:text-ink hover:underline">Back to open slots</button>}
+            </div>
+            {avail && <p className={`text-xs ${avail.bad ? "text-rust-500" : "text-jade-700"}`}>{avail.text}</p>}
+          </>
+        ) : (
+          <button type="button" onClick={() => { setManual(true); setF({ ...f, scheduled_at: "" }); }} className="text-xs text-ink/60 hover:text-ink hover:underline">None of these work? Enter a different date & time</button>
+        )}
+
+        <p className={STEP}>3 · Where</p>
         <label className="block">
           <span className={LABEL}>Mode</span>
           <select value={f.mode || ""} onChange={set("mode")} className={`${INPUT} mt-1`}>
@@ -144,29 +192,13 @@ function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full 
           </select>
         </label>
         <label className="block">
-          <span className={LABEL}>Interviewer(s)</span>
-          <input value={f.interviewer || ""} onChange={set("interviewer")} className={`${INPUT} mt-1`} />
+          <span className={LABEL}>{f.mode === "Video call" ? "Meeting link (optional)" : f.mode === "Phone" ? "Phone number / note" : "Venue"}</span>
+          <input value={f.location || ""} onChange={set("location")} placeholder={f.mode === "Video call" ? "Leave blank: a Google Meet link is created" : f.mode === "Phone" ? "Who calls whom" : "e.g. Madhu Estate studio"} className={`${INPUT} mt-1`} />
         </label>
-        <label className="block">
-          <span className={LABEL}>Location / link</span>
-          <input value={f.location || ""} onChange={set("location")} placeholder="Meet link or venue" className={`${INPUT} mt-1`} />
-        </label>
-        <label className="block">
-          <span className={LABEL}>Duration (min)</span>
-          <input type="number" min="10" max="480" step="5" value={f.duration_min || 30} onChange={set("duration_min")} className={`${INPUT} mt-1`} />
-        </label>
-        <label className="block">
-          <span className={LABEL}>Interviewer email (cc’d)</span>
-          <input type="email" value={f.interviewer_email || ""} onChange={set("interviewer_email")} className={`${INPUT} mt-1`} />
-        </label>
-        <div className="col-span-2 text-[11px] text-ink/60 -mt-1">
-          The candidate and the interviewer both get the invite and reminders from careers@. Video calls get a Google Meet link automatically when the location is left blank.
-          <button type="button" disabled={!f.scheduled_at || checking} onClick={checkAvail} className="ml-2 font-semibold text-jade-700 hover:underline disabled:opacity-40">{checking ? "Checking…" : "Check interviewer availability"}</button>
-          {avail && <p className={`mt-1 ${avail.bad ? "text-rust-500" : "text-jade-700"}`}>{avail.text}</p>}
-        </div>
-        <label className="col-span-2 flex items-center gap-2 text-xs text-ink/80">
-          <input type="checkbox" checked={f.send_emails !== 0} onChange={(e) => setF({ ...f, send_emails: e.target.checked ? 1 : 0 })} />
-          Email the candidate from careers@jadecouture.com (invite, reminders at 24h and 2h, reschedule/cancel notices)
+
+        <label className="flex items-start gap-2 text-xs text-ink/80 pt-1">
+          <input type="checkbox" className="mt-0.5" checked={f.send_emails !== 0} onChange={(e) => setF({ ...f, send_emails: e.target.checked ? 1 : 0 })} />
+          <span>Email the invite from careers@ to the candidate and interviewer (plus reminders 24h and 2h before)</span>
         </label>
       </div>
       {full && (
@@ -197,7 +229,7 @@ function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full 
         </>
       )}
       <div className="flex gap-2">
-        <button type="submit" disabled={saving || !f.round.trim()} className="px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold bg-jade-600 text-white hover:bg-jade-700 disabled:opacity-40">
+        <button type="submit" disabled={saving || !f.round.trim() || needsTime} title={needsTime ? "Pick a time first" : undefined} className="px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold bg-jade-600 text-white hover:bg-jade-700 disabled:opacity-40">
           {saving ? "Saving…" : submitLabel}
         </button>
         {onCancel && <button type="button" onClick={onCancel} className="px-3 py-1.5 rounded-sm text-xs text-ink/70 hover:text-ink">Cancel</button>}
@@ -331,7 +363,7 @@ export function EmailsCard({ emails = [], onChange }) {
   );
 }
 
-export function InterviewsCard({ applicationId, interviews, onChange }) {
+export function InterviewsCard({ applicationId, interviews, onChange, candidate = {} }) {
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
@@ -381,6 +413,9 @@ export function InterviewsCard({ applicationId, interviews, onChange }) {
                 </p>
               )}
               {i.feedback && <p className="text-xs text-ink/75 mt-1.5 whitespace-pre-wrap">{i.feedback}</p>}
+              {(i.status === "No-show" || (i.status === "Scheduled" && interviewMissedWindow(i.scheduled_at))) && (
+                <CareersNoShow interview={i} name={candidate.full_name} phone={candidate.phone} noShow={i.status === "No-show"} onDone={onChange} />
+              )}
               <div className="flex gap-4 mt-2 text-xs">
                 <button type="button" onClick={() => setEditingId(i.id)} className="text-jade-700 font-semibold hover:underline">
                   {i.status === "Scheduled" ? "Add feedback / edit" : "Edit"}
@@ -413,20 +448,71 @@ function useInterviewers() {
   useEffect(() => {
     Promise.all([
       api.get("/api/careers/interviewers").then(({ data }) => data).catch(() => []),
-      api.get("/api/careers/availability").then(({ data }) => data.filter((x) => x.active)).catch(() => []),
-    ]).then(([people, avail]) => {
+      api.get("/api/careers/availability").then(({ data }) => data).catch(() => []),
+    ]).then(([people, all]) => {
+      const avail = all.filter((x) => x.active);
       const byEmail = new Map(avail.filter((x) => x.email).map((x) => [x.email.toLowerCase(), x]));
+      const paused = new Set(all.filter((x) => !x.active && x.email).map((x) => x.email.toLowerCase()));
       const merged = people.map((p) => {
         const v = byEmail.get(p.email);
-        return { id: `e:${p.id}`, name: p.name, email: p.email, slot_min: v?.slot_min || 30, has_availability: !!v, note: [p.designation, p.reason].filter(Boolean).join(", ") };
+        return { id: `e:${p.id}`, name: p.name, email: p.email, slot_min: v?.slot_min || 30, has_availability: !!v, paused: !v && paused.has(p.email), note: [p.designation, p.reason].filter(Boolean).join(", ") };
       });
       const seen = new Set(merged.map((m) => m.email));
-      for (const v of avail) if (!v.email || !seen.has(v.email.toLowerCase())) merged.push({ id: `a:${v.id}`, name: v.name, email: v.email || "", slot_min: v.slot_min, has_availability: true, note: v.email ? "" : "shared default" });
+      const names = new Set(merged.map((m) => m.name.trim().toLowerCase()));
+      // A shared default (no email) is listed once; an unlinked row named after a listed interviewer is not a second person.
+      for (const v of avail) if (v.email ? !seen.has(v.email.toLowerCase()) : !names.has(v.name.trim().toLowerCase())) merged.push({ id: `a:${v.id}`, name: v.name, email: v.email || "", slot_min: v.slot_min, has_availability: true, note: v.email ? "" : "shared default" });
       setList(merged);
     });
   }, []);
   return list;
 }
+// The chosen interviewer's own open slots (Careers -> Interview Slots), as day + time buttons: pick one and press
+// Schedule. Booked interviews, the gap between them and blocked dates are already left out by the server.
+function SlotPicker({ email, name, value, onPick, onLoaded }) {
+  const [state, setState] = useState(() => ({ loading: !!email }));
+  const [day, setDay] = useState("");
+  useEffect(() => {
+    onLoaded(false);
+    if (!email) { setState({ loading: false }); return undefined; }
+    let live = true;
+    setState({ loading: true });
+    api.get("/api/careers/availability/open", { params: { email } })
+      .then(({ data }) => {
+        if (!live) return;
+        const days = Object.keys(data.by_day || {}).sort();
+        setState({ data }); onLoaded(days.length > 0);
+        setDay(days.includes((value || "").slice(0, 10)) ? value.slice(0, 10) : days[0] || "");
+      })
+      .catch((e) => live && setState({ error: e?.response?.data?.detail || "No interview slots are set up for this interviewer." }));
+    return () => { live = false; };
+  }, [email]);
+  if (!email) return <p className="text-xs text-ink/60">Pick the interviewer to see their open slots.</p>;
+  if (state.loading) return <p className="text-xs text-ink/60">Loading {name || email}'s open slots…</p>;
+  if (state.error) return <p className="text-xs text-ochre-700">{state.error} Enter the date and time below.</p>;
+  const byDay = state.data?.by_day || {};
+  const days = Object.keys(byDay).sort();
+  if (!days.length) return <p className="text-xs text-ochre-700">{name || email} has no open slots coming up. Enter the date and time below, or add dates under Careers → Interview Slots.</p>;
+  const dayLabel = (d) => { const t = new Date(`${d}T00:00:00Z`); return { dow: t.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }), dm: t.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) }; };
+  const t12 = (hm) => { const [h, m] = hm.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; };
+  return (
+    <div>
+      <span className={LABEL}>{state.data.interviewer}'s open slots (IST)</span>
+      <div className="grid grid-cols-4 gap-1.5 mt-1.5">
+        {days.map((d) => { const l = dayLabel(d); const on = d === day; return (
+          <button key={d} type="button" onClick={() => setDay(d)} aria-pressed={on} className={`py-1.5 rounded-sm border text-center leading-tight ${on ? "border-jade-600 bg-jade-600 text-white" : "border-ink/15 bg-paper hover:border-jade-600"}`}>
+            <span className="block text-[10px] uppercase tracking-wider opacity-80">{l.dow}</span><span className="block text-sm font-semibold font-nums whitespace-nowrap">{l.dm}</span>
+          </button>
+        ); })}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5 mt-2">
+        {(byDay[day] || []).map((slot) => { const on = slot === value; return (
+          <button key={slot} type="button" onClick={() => onPick(slot, state.data?.slot_min)} aria-pressed={on} className={`py-1.5 rounded-sm border text-sm font-nums whitespace-nowrap ${on ? "border-jade-600 bg-jade-600 text-white font-semibold" : "border-ink/15 bg-paper hover:border-jade-600"}`}>{t12(slot.slice(11, 16))}</button>
+        ); })}
+      </div>
+    </div>
+  );
+}
+
 function InterviewerSelect({ list, email, onPick }) {
   if (!list.length) return null;
   const cur = list.find((x) => x.email && x.email.toLowerCase() === (email || "").toLowerCase());
@@ -435,7 +521,7 @@ function InterviewerSelect({ list, email, onPick }) {
       <span className={LABEL}>Interviewer (reporting managers & store managers)</span>
       <select value={cur ? cur.id : ""} onChange={(e) => { const r = list.find((x) => x.id === e.target.value); if (r) onPick(r); }} className={`${INPUT} mt-1`}>
         <option value="">Choose, or type below…</option>
-        {list.map((x) => <option key={x.id} value={x.id}>{x.name}{x.note ? ` - ${x.note}` : ""}{x.has_availability ? "" : " (no slots set up yet)"}</option>)}
+        {list.map((x) => <option key={x.id} value={x.id}>{x.name}{x.note ? ` - ${x.note}` : ""}{x.has_availability ? "" : x.paused ? " (slots paused)" : " (no slots set up yet)"}</option>)}
       </select>
     </label>
   );

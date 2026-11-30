@@ -37,3 +37,17 @@ export function downloadCsv(filename, rows) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// Phone is mandatory for every applicant. Digits only, 10-13 long (matches jade-careers server/phone.js).
+export const isValidPhone = (p) => { const n = String(p || "").replace(/\D/g, "").length; return n >= 10 && n <= 13; };
+
+// wa.me link for a candidate; bare 10-digit numbers are treated as Indian (+91).
+export function whatsappLink(phone, text) {
+  let d = String(phone || "").replace(/\D/g, "");
+  if (d.length === 10) d = `91${d}`;
+  if (d.length === 11 && d.startsWith("0")) d = `91${d.slice(1)}`;
+  return `https://wa.me/${d}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+}
+
+// Interview times are IST wall-clock strings (YYYY-MM-DDTHH:MM). True once 30 minutes past the start.
+export const interviewMissedWindow = (ist) => !!ist && new Date(`${String(ist).slice(0, 16)}:00+05:30`).getTime() < Date.now() - 30 * 60 * 1000;

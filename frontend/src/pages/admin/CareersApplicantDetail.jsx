@@ -11,7 +11,7 @@ import { DispatchCard, FlagsCard, Round2Card } from "../../components/CareersRec
 import RejectDialog from "../../components/RejectDialog.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
-import { APPLICANT_STATUSES, CAREERS_SITE_URL, VERDICT_LABEL } from "../../lib/careers.js";
+import { APPLICANT_STATUSES, CAREERS_SITE_URL, VERDICT_LABEL, isValidPhone } from "../../lib/careers.js";
 import { formatFullDate } from "../../lib/format.js";
 
 const STATUS_OPTIONS = APPLICANT_STATUSES;
@@ -170,7 +170,18 @@ export default function CareersApplicantDetail() {
 
       <div className="bg-paper rounded-sm shadow-card p-6 grid grid-cols-2 gap-5 mb-5">
         <Field label="Email" value={a.email} />
-        <Field label="Phone" value={a.phone} />
+        <div>
+          <p className="text-[11px] font-semibold text-ink/50">Phone <span className="text-rust-500">*</span></p>
+          <p className="text-sm text-ink mt-0.5">
+            {isValidPhone(a.phone) ? a.phone : <span className="text-rust-500 font-semibold">Missing</span>}{" "}
+            <button type="button" className="text-xs text-jade-700 font-semibold hover:underline" onClick={async () => {
+              const v = window.prompt("Candidate phone number (required)", a.phone || "");
+              if (v === null) return;
+              if (!isValidPhone(v)) { window.alert("Enter a valid phone number (10 or more digits)."); return; }
+              try { await api.patch(`/api/careers/applications/${id}/contact`, { phone: v.trim() }); await load(); } catch { window.alert("Could not save the phone number."); }
+            }}>{isValidPhone(a.phone) ? "Edit" : "Add"}</button>
+          </p>
+        </div>
         <Field label="City" value={a.city} />
         <Field label="Work Preference" value={a.work_preference} />
         <Field label="Current CTC" value={a.current_ctc} />
@@ -289,7 +300,7 @@ export default function CareersApplicantDetail() {
       <aside>
         <FlagsCard application={a} onChange={load} />
         <DispatchCard applicationId={a.id} status={a.status} />
-        <InterviewsCard applicationId={a.id} interviews={interviews} onChange={load} />
+        <InterviewsCard applicationId={a.id} interviews={interviews} onChange={load} candidate={{ full_name: a.full_name, phone: a.phone }} />
         <OffersCard applicationId={a.id} onChange={load} />
         <Round2Card applicationId={a.id} round2={round2} onChange={load} />
         <EmailsCard emails={emails} onChange={load} />
