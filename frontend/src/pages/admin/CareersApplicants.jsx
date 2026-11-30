@@ -106,7 +106,6 @@ export default function CareersApplicants() {
     setSelected(new Set());
     load();
   }, [jobId, status, verdict, search, flag]);
-  useEffect(() => { setSelected(new Set()); }, [extraKey]);
 
   // Debounce the search box into the URL.
   useEffect(() => {
@@ -117,6 +116,7 @@ export default function CareersApplicants() {
 
   const extra = Object.fromEntries(EXTRA_KEYS.map((k) => [k, searchParams.get(k) || ""]));
   const extraKey = EXTRA_KEYS.map((k) => extra[k]).join("|");
+  useEffect(() => { setSelected(new Set()); }, [extraKey]);
   const extraCount = EXTRA_KEYS.filter((k) => k !== "sort" && extra[k]).length;
   // Dropdown choices come from the applicants actually loaded, so every option has at least one match.
   const choices = useMemo(() => ({
