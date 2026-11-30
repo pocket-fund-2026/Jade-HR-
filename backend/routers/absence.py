@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import email_service
 from idempotency import find_recent_duplicate
-from auth import get_current_user, require_permission
+from auth import get_current_user, require_permission, ensure_applications_open
 from config import IST
 from database import maybe_single_data, supabase
 from workflow_log import record_step
@@ -31,6 +31,7 @@ MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 
 @router.post("/api/absence-requests/upload")
 def upload_attachment(body: AbsenceUpload, user: dict = Depends(get_current_user)):
+    ensure_applications_open(user)
     try:
         raw = body.content_base64.split(",", 1)[-1]
         file_bytes = base64.b64decode(raw)
@@ -64,16 +65,14 @@ def _signed_urls(paths: list[str | None]) -> dict[str, str | None]:
 
 @router.post("/api/me/absence-requests")
 def create_absence_request(body: AbsenceRequestCreate, user: dict = Depends(get_current_user)):
+    ensure_applications_open(user)
     if body.end_date < body.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after start date")
 
     today = datetime.now(IST).date()
-    cycle_start = _current_cycle_start(today)
-    if body.start_date < cycle_start or body.end_date > today:
-        raise HTTPException(
-            status_code=400,
-            detail="Absences can only be reported within the current pay cycle, up to today — no future or older dates.",
-        )
+    # Backdating is open (HR request 27 Nov 2026): any past date, including earlier pay cycles. No future dates.
+    if body.end_date > today:
+        raise HTTPException(status_code=400, detail="Absences can only be reported up to today — no future dates.")
 
     row = {
         "employee_id": user["id"],
@@ -179,6 +178,8 @@ def resolve_absence_request(
         raise HTTPException(status_code=409, detail="Absence request already resolved")
     if body.action not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="action must be 'approve' or 'reject'")
+    if body.action in ("approve", "reject") and len((body.admin_note or "").strip()) < 5:
+        body.admin_note = "Approved by HR" if body.action == "approve" else "Rejected by HR"
     if len((body.admin_note or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="A remark is required: write why you are approving or rejecting this absence")
 

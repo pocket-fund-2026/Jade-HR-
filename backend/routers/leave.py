@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 import email_service
 from idempotency import find_recent_duplicate
-from auth import get_current_user, my_report_ids, require_permission, user_can
+from auth import get_current_user, my_report_ids, require_permission, user_can, ensure_applications_open
 from database import maybe_single_data, supabase
 from paging import fetch_all_paged
 from workflow_log import record_step
@@ -424,6 +424,7 @@ LEAVE_ATTACH_MAX_BYTES = 4 * 1024 * 1024
 
 @router.post("/leave-requests/upload")
 def upload_leave_proof(body: AbsenceUpload, user: dict = Depends(get_current_user)):
+    ensure_applications_open(user)
     try:
         file_bytes = base64.b64decode(body.content_base64.split(",", 1)[-1])
     except Exception:
@@ -462,6 +463,7 @@ def _attach_proof_urls(rows: list[dict]) -> list[dict]:
 
 @router.post("/me/leave-requests")
 def create_leave_request(body: LeaveRequestCreate, user: dict = Depends(get_current_user)):
+    ensure_applications_open(user)
     if body.end_date < body.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after start date")
 
@@ -985,6 +987,8 @@ def resolve_leave_request(request_id: str, body: LeaveResolve, user: dict = Depe
         raise HTTPException(status_code=409, detail="Leave request already resolved")
     if body.action not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="action must be 'approve' or 'reject'")
+    if body.action in ("approve", "reject") and len((body.admin_note or "").strip()) < 5:
+        body.admin_note = "Approved by HR" if body.action == "approve" else "Rejected by HR"
     if len((body.admin_note or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="A remark is required: write why you are approving or rejecting this leave")
 

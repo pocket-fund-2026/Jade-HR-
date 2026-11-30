@@ -17,6 +17,8 @@ class _DB:
 
 
 def test_leave_request_is_saved_even_if_the_notification_raises(monkeypatch):
+    import auth
+    monkeypatch.setattr(auth, "APPLICATIONS_OPEN", True)
     monkeypatch.setattr(leave, "supabase", _DB())
     monkeypatch.setattr(leave, "maybe_single_data", lambda r: {})
     monkeypatch.setattr(leave, "find_recent_duplicate", lambda *a, **k: None)  # reads the real DB otherwise
@@ -27,3 +29,18 @@ def test_leave_request_is_saved_even_if_the_notification_raises(monkeypatch):
     user = {"id": "u1", "first_name": "A", "last_name": "B", "role": "employee", "date_of_joining": "2020-01-01"}
     out = leave.create_leave_request(body, user=user)
     assert out["id"] == "req-1"
+
+
+def test_employee_cannot_apply_while_applications_are_closed(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    import auth
+    monkeypatch.setattr(auth, "APPLICATIONS_OPEN", False)
+    d = date.today() + timedelta(days=10)
+    body = leave.LeaveRequestCreate(leave_type="unpaid", start_date=d, end_date=d, reason="trip")
+    with pytest.raises(HTTPException) as e:
+        leave.create_leave_request(body, user={"id": "u1", "role": "employee"})
+    assert e.value.status_code == 403
+    # HR and Accounts logins are never blocked by the switch
+    auth.ensure_applications_open({"id": "h1", "role": "hr"})
+    auth.ensure_applications_open({"id": "a1", "role": "accounts"})

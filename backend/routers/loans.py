@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 import email_service
-from auth import get_current_user, require_permission
+from auth import get_current_user, require_permission, ensure_applications_open
 from database import maybe_single_data, supabase
 from workflow_log import record_step
 from models import LoanRequestCreate, LoanResolve
@@ -13,6 +13,7 @@ router = APIRouter(tags=["loans"])
 
 @router.post("/api/me/loan-requests")
 def create_loan_request(body: LoanRequestCreate, user: dict = Depends(get_current_user)):
+    ensure_applications_open(user)
     if body.amount <= 0:
         raise HTTPException(status_code=400, detail="Amount must be greater than 0")
     if body.repayment_months < 1:

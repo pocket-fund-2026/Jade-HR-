@@ -219,6 +219,18 @@ def update_interview(interview_id: int, body: dict = Body(...), user: dict = _ga
     return _proxy("PUT", f"/api/admin/interviews/{interview_id}", user=user, json=body)
 
 
+@router.post("/interviews/{interview_id}/no-show")
+def interview_no_show(interview_id: int, body: dict = Body(default={}), user: dict = _gate):
+    """Mark a missed interview No-show and (by default) email the candidate a reschedule reminder."""
+    return _proxy("POST", f"/api/admin/interviews/{interview_id}/no-show", user=user, json=body)
+
+
+@router.patch("/applications/{application_id}/contact")
+def update_contact(application_id: int, body: dict = Body(...), user: dict = _gate):
+    """Add / fix the candidate's phone number (mandatory)."""
+    return _proxy("PATCH", f"/api/admin/applications/{application_id}/contact", user=user, json=body)
+
+
 @router.post("/interviews/{interview_id}/resend")
 def resend_interview(interview_id: int, user: dict = _gate):
     return _proxy("POST", f"/api/admin/interviews/{interview_id}/resend", user=user, json={})

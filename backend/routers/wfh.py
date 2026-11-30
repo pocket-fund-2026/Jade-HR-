@@ -33,7 +33,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 
 from idempotency import find_recent_duplicate
-from auth import get_current_user, my_report_ids, require_permission, user_can
+from auth import get_current_user, my_report_ids, require_permission, user_can, ensure_applications_open
 from database import supabase
 from paging import fetch_all_paged
 from workflow_log import record_step
@@ -59,6 +59,7 @@ def _is_reporting_manager_of(user_id: str, employee_id: str) -> bool:
 
 @router.post("")
 def create_wfh_request(body: WFHRequestCreate, user: dict = Depends(get_current_user)):
+    ensure_applications_open(user)
     if body.end_date < body.start_date:
         raise HTTPException(status_code=400, detail="end_date must be on/after start_date")
     row = {

@@ -1,3 +1,4 @@
+import os
 import hashlib
 import time
 from datetime import datetime, timedelta, timezone
@@ -110,6 +111,20 @@ def get_current_user(request: Request) -> dict:
 
 
 CONSOLE_ROLES = ("accounts", "hr")
+
+# Applications are CLOSED (user request 27 Nov 2026): employees cannot file leave, work-absence, disputes/appeals,
+# WFH or loan requests. HR and Accounts logins (incl. Jade HR and Nehal) can still file on someone's behalf and approve.
+# Set APPLICATIONS_OPEN=on to reopen.
+APPLICATIONS_OPEN = os.environ.get("APPLICATIONS_OPEN", "").strip().lower() in ("on", "1", "true", "yes")
+
+
+def ensure_applications_open(user: dict) -> None:
+    if APPLICATIONS_OPEN or user.get("role") in CONSOLE_ROLES:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Applications are temporarily closed. Please contact HR.",
+    )
 
 
 def my_report_ids(user: dict) -> list[str]:

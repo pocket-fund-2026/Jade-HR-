@@ -5,12 +5,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from idempotency import find_recent_duplicate
-from auth import get_current_user, my_report_ids, require_permission
+from auth import get_current_user, my_report_ids, require_permission, ensure_applications_open
 from database import maybe_single_data, supabase
 from workflow_log import record_step
 import dispute_policy
+import os
 from routers.market_visits import attach_movement
 from models import AttendanceImportRequest, AttendanceOverrideUpsert, DisputeCreate, DisputePhotoUpload, DisputeResolve
+
+# Automatic rejection (filing-time policy check, policy-sweep, AI review) is OFF (user request 27 Nov 2026).
+# Every dispute waits for a person. Set DISPUTE_AUTO_REJECT_ENABLED=on to turn it back on.
+AUTO_REJECT_ENABLED = os.environ.get("DISPUTE_AUTO_REJECT_ENABLED", "").strip().lower() in ("on", "1", "true", "yes")
 
 router = APIRouter(prefix="/api", tags=["disputes"])
 
@@ -23,6 +28,7 @@ ISSUE_TYPES = {"missed_clock_in", "missed_clock_out", "both", "late_coming", "we
 
 @router.post("/disputes/upload")
 def upload_photo(body: DisputePhotoUpload, user: dict = Depends(get_current_user)):
+    ensure_applications_open(user)
     try:
         raw = body.content_base64.split(",", 1)[-1]
         file_bytes = base64.b64decode(raw)
@@ -56,6 +62,7 @@ def _signed_urls(paths: list[str | None]) -> dict[str, str | None]:
 
 @router.post("/me/disputes")
 def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
+    ensure_applications_open(user)
     if body.issue_type not in ISSUE_TYPES:
         raise HTTPException(status_code=400, detail=f"issue_type must be one of {sorted(ISSUE_TYPES)}")
     row = {
@@ -84,7 +91,7 @@ def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
     # shows in the employee's list and can be appealed once like any rejection.
     delay_reason = (body.delay_reason or "").strip()
     geotag_on = bool(user.get("market_visit_checkin_enabled") or user.get("market_visit_checkout_enabled"))
-    verdict = _policy_verdict({**row, "created_at": None, "delay_reason": delay_reason}, user["id"], geotag_on)
+    verdict = _policy_verdict({**row, "created_at": None, "delay_reason": delay_reason}, user["id"], geotag_on) if AUTO_REJECT_ENABLED else None
     if verdict:
         row.update(_auto_reject_fields(verdict))
     else:
@@ -153,6 +160,8 @@ def policy_sweep(dry_run: bool = Query(True), admin: dict = Depends(require_perm
     """Runs the first-pass policy check over every PENDING dispute and rejects
     the ones that break a rule (late filing is judged against when each was
     filed, not today). dry_run=true (the default) only lists what would go."""
+    if not AUTO_REJECT_ENABLED:
+        return {"dry_run": dry_run, "pending_checked": 0, "rejected": 0, "items": [], "disabled": True}
     pending = supabase.table("hr_attendance_disputes").select("*").eq("status", "pending").execute().data
     by_emp: dict[str, list[dict]] = {}
     for r in pending:
@@ -196,6 +205,7 @@ def appeal_dispute(dispute_id: str, body: AppealCreate, user: dict = Depends(get
     available to every login (employee, manager, HR, accounts). It becomes a
     new pending dispute for the same day, linked by appeal_of, and must be
     settled by someone other than whoever rejected the original (see _settle)."""
+    ensure_applications_open(user)
     if not body.reason.strip():
         raise HTTPException(status_code=400, detail="Please explain why you are appealing")
     original = maybe_single_data(
@@ -316,6 +326,8 @@ def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allow
         raise HTTPException(status_code=403, detail="This dispute is not from someone who reports to you")
     if body.action not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="action must be 'approve' or 'reject'")
+    if body.action in ("approve", "reject") and len((body.admin_note or "").strip()) < 5:
+        body.admin_note = "Approved by HR" if body.action == "approve" else "Rejected by HR"
     if len((body.admin_note or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="A remark is required: write why you are approving or rejecting this dispute")
     if body.status_override not in ("present", "absent", "half_day", "weekoff"):
@@ -478,6 +490,8 @@ class AiReject(BaseModel):
 def ai_reject(dispute_id: str, body: AiReject, admin: dict = Depends(require_permission("disputes.manage"))):
     """The AI policy review can only REJECT, and only a dispute still pending and not an appeal. The
     reason is written into the rejection note; the employee can appeal once and a person decides that."""
+    if not AUTO_REJECT_ENABLED:
+        raise HTTPException(status_code=409, detail="Automatic AI rejection is switched off")
     reason = body.reason.strip()
     if len(reason) < 10:
         raise HTTPException(status_code=400, detail="A rejection needs a clear reason")
