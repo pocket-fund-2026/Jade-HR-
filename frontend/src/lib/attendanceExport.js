@@ -183,9 +183,11 @@ export function dayRemark(d) {
 export const MISSED_PUNCH_FILL = "FFFFE066";
 export const MISSED_PUNCH_FONT = "FF5C3B00";
 export function missedPunch(d) {
-  if (!d || !["present", "half_day", "wfh"].includes(d.status)) return false;
-  // An approved dispute settled the day: it is a full day, not a missed punch.
-  if (d.dispute_approved) return false;
+  // The server already turns a past single-punch day into a loss-of-pay day (payroll.py, one engine for every
+  // screen), so only a present day with no usable times and no HR correction or approved dispute is still open:
+  // today's half-done day. Leave, half-day, WFH and corrected days are never "missed punches".
+  if (!d || d.status !== "present") return false;
+  if (d.dispute_approved || d.corrected) return false;
   if (!d.first_in || !d.last_out) return true;
   return new Date(d.first_in).getTime() === new Date(d.last_out).getTime();
 }
@@ -259,6 +261,8 @@ export function dayPaidFraction(d) {
   // A number HR typed for the day (e.g. 0.5 on a missed punch) is the value.
   const typed = d ? parseRemarkNumber(d.remark_manual) : null;
   if (typed !== null) return typed;
+  // An imported attendance register (e.g. the Pedder Road sheet) carries each day's payable credit: use it as is.
+  if (d && d.register_credit !== undefined && d.register_credit !== null) return Number(d.register_credit);
   if (!d || d.status === "future" || !d.status || missedPunch(d)) return null;
   let deducted = Number(d.lop_days) || 0;
   if (d.status === "absent" || (d.status === "leave" && d.leave_type === "unpaid")) deducted += 1;
