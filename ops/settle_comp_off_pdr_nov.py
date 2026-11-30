@@ -44,8 +44,8 @@ for p in people:
         e = earned_date(note, r["date"])
         if e is None:
             skipped.append((p["code"], r["date"], note, "no date in note")); continue
-        # taken = a paid absent day, or a day the sheet itself marks 'C' / 'C Off' in the first-punch cell
-        taken = r["date"] if ((r["sheet_status"] == "A" and r["credit"] == 1.0) or re.search(r"\bC( Off)?$", note.strip())) else None
+        # Every comp-off note marks a day taken as comp-off leave (a day with worked times would not carry one)
+        taken = r["date"] if r["shift_code"] == "CO" else None
         key = (p["code"], e)
         if key in seen:
             skipped.append((p["code"], r["date"], note, f"credit of {e} already used by another day")); continue

@@ -103,7 +103,11 @@ def parse():
             if status not in ("P", "A", "WO", "WOP", "½P", "H"):
                 status = "A"  # stray cell in the status row (e.g. '1'): the report's own totals count these as absent
             code_sc = "P" if status == "½P" else status
-            if status == "A" and credit > 0:
+            if credit > 0 and re.search(r"com\s*off|comm\s*of|\bC( Off)?$", note.strip(), re.I) and not (fin and lout and fin != lout):
+                # A comp-off note on a day with no worked time: the day is comp-off leave, whatever the machine label
+                # says (an 'A', or a 'WO' such as Khushnum's Saturday 7 Nov), so it shows as Comp-off, not a weekly off.
+                code_sc = "CO"
+            elif status == "A" and credit > 0:
                 # The machine's 'A' on a day the sheet pays. Show what the day really was, so the payslip counts agree
                 # with the paid days: worked (times in and out), PL, comp-off, or the Diwali holiday.
                 if fin and lout and fin != lout:
