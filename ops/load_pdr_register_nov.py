@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHEET = os.path.join(HERE, "pdr_nov", "Nov_Attendence_PDR.xls")
 START = dt.date(2026, 10, 23)
 # Blank credit row in the sheet and no decision yet on how to pay them: left out until Accounts confirms.
-HOLD = {"14631", "14835", "14840", "14848"}
+HOLD = set()  # the four blank-credit people are loaded as the sheet has them (0 credit); their punches show
 
 
 def hhmm(v):
@@ -79,9 +79,11 @@ def parse():
             if any(isinstance(x, float) and x > 1 for x in cands):
                 problems.append((code, "credit typo", d.isoformat(), cands))
             intime = g("in1")
-            fin = hhmm(intime)
-            lout = hhmm(g("out2")) or hhmm(g("out1"))
-            if lout is None and fin is None and str(intime).strip():
+            # four-punch report: In1, Out1, In2, Out2 in that order; the day runs from the first punch to the last one
+            punches = [t for t in (hhmm(g("in1")), hhmm(g("out1")), hhmm(g("in2")), hhmm(g("out2"))) if t]
+            fin = punches[0] if punches else None
+            lout = punches[-1] if len(punches) > 1 else None
+            if not punches and str(intime).strip():
                 note = (note + " " + str(intime).strip()).strip()  # e.g. 'C Off', 'PL', 'PDR'
             code_sc = "P" if status in ("½P", "1.0") else status
             rows.append(dict(date=d.isoformat(), shift_code=code_sc, first_in=fin, last_out=lout, work_hours=hours(g("dur")),
