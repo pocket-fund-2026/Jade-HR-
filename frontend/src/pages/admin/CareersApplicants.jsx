@@ -13,7 +13,7 @@ import { formatFullDate } from "../../lib/format.js";
 
 // Extra filters work on the rows already loaded (department, source, city, applied dates, interview stage, ...).
 // All live in the URL, so a filtered list can be bookmarked or shared.
-const EXTRA_KEYS = ["dept", "source", "city", "from", "to", "iv", "asg", "rating", "reloc", "work", "stage", "sort"];
+const EXTRA_KEYS = ["dept", "source", "city", "from", "to", "iv", "asg", "rating", "reloc", "work", "stage", "exp", "sort"];
 const WEBSITE = "Careers site";
 const sourceOf = (a) => (a.source || "").trim() || WEBSITE;
 const cityOf = (a) => { const c = (a.city || "").trim(); return c ? c.charAt(0).toUpperCase() + c.slice(1).toLowerCase() : ""; };
@@ -45,6 +45,11 @@ function matchesExtra(a, f) {
   if (f.reloc === "no" && (a.willing_to_relocate || "") === "Yes") return false;
   if (f.work && (a.work_preference || "") !== f.work) return false;
   if (f.stage && (a.study_stage || "") !== f.stage) return false;
+  if (f.exp) {
+    const y = a.experience_years;
+    if (f.exp === "unknown") { if (y != null) return false; }
+    else { const [lo, hi] = f.exp.split("-").map(Number); if (y == null || y < lo || y >= hi) return false; }
+  }
   return true;
 }
 const SORTS = {
@@ -205,11 +210,11 @@ export default function CareersApplicants() {
   const exportCsv = () => {
     const rows = (selected.size ? visible.filter((a) => selected.has(a.id)) : visible).map((a) => [
       a.full_name, a.email, a.phone, a.city, a.job_title, a.status, VERDICT_LABEL[a.screen_verdict] || "", a.screen_reasons,
-      a.education, a.course, a.current_ctc, a.expected_ctc, a.willing_to_relocate, a.source, a.linkedin_url, a.portfolio_url,
+      a.education, a.course, a.experience_years ?? "", a.current_ctc, a.expected_ctc, a.willing_to_relocate, a.source, a.linkedin_url, a.portfolio_url,
       a.avg_rating ?? "", a.interview_count, a.created_at,
     ]);
     downloadCsv(`jade-applicants-${new Date().toISOString().slice(0, 10)}.csv`, [
-      ["Name", "Email", "Phone", "City", "Job", "Status", "Screening", "Screening reason", "Education", "Course", "Current CTC",
+      ["Name", "Email", "Phone", "City", "Job", "Status", "Screening", "Screening reason", "Education", "Course", "Experience (yrs, est.)", "Current CTC",
         "Expected CTC", "Relocate to Bombay", "Source", "LinkedIn", "Portfolio", "Avg interview rating", "Interviews", "Applied (UTC)"],
       ...rows,
     ]);
@@ -295,6 +300,7 @@ export default function CareersApplicants() {
             <Pick label="Source" value={extra.source} onChange={(v) => updateFilter("source", v)} all="All sources" options={choices.source.map((x) => [x, x])} />
             <Pick label="City" value={extra.city} onChange={(v) => updateFilter("city", v)} all="All cities" options={choices.city.map((x) => [x, x])} />
             <Pick label="Screening result" value={verdict} onChange={(v) => updateFilter("verdict", v)} all="Any result" options={Object.entries(VERDICT_LABEL)} />
+            <Pick label="Work experience" value={extra.exp} onChange={(v) => updateFilter("exp", v)} all="Any" options={[["0-1", "Under 1 year"], ["1-3", "1 to 3 years"], ["3-5", "3 to 5 years"], ["5-10", "5 to 10 years"], ["10-99", "10+ years"], ["unknown", "Not stated"]]} />
             <Pick label="Flags" value={flag} onChange={(v) => updateFilter("flag", v)} all="Any" options={FLAGS} />
             <Pick label="Assignment" value={extra.asg} onChange={(v) => updateFilter("asg", v)} all="Any" options={[["yes", "Submitted"], ["no", "Not submitted"]]} />
             <Pick label="Interview rating" value={extra.rating} onChange={(v) => updateFilter("rating", v)} all="Any" options={[["4", "4 ★ and above"], ["3", "3 ★ and above"]]} />

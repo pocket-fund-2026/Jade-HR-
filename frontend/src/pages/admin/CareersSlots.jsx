@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import AvailabilityDates, { datesSummary } from "../../components/AvailabilityDates.jsx";
 import EmptyState from "../../components/EmptyState.jsx";
 import CareersNav from "../../components/CareersNav.jsx";
+import InterviewPlan from "../../components/InterviewPlan.jsx";
 import api from "../../lib/api.js";
 import { formatDateTime } from "../../lib/careers.js";
 
@@ -49,10 +50,11 @@ export default function CareersSlots() {
   return (
     <div>
       <div className="mb-4">
-        <h2 className="font-display text-2xl text-ink">Careers — Interview Slots</h2>
+        <h2 className="font-display text-2xl text-ink">Careers — Interviews</h2>
         <p className="text-xs text-ink/70 mt-0.5">Set when each interviewer can interview (<abbr className="acr">IST</abbr>). When you schedule or send the second mail, <strong>Suggest times</strong> fills in the next free slots, skipping other interviews and the interviewer’s Google Calendar. You can still edit them before sending.</p>
       </div>
       <CareersNav />
+      <InterviewPlan />
       <p className="text-xs text-ink/70 mb-3">Interviewers manage their own slots under <Link to="/admin/careers/my-availability" className="underline">My interview availability</Link> (reporting managers and store managers also see it as "Interviews" in their own app). Rows below are what is currently saved for everyone; you can still edit them here.</p>
       {!edit && <button type="button" onClick={() => open(null)} className="mb-4 px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold bg-jade-600 text-white hover:bg-jade-700">+ Add interviewer availability</button>}
 
