@@ -9,6 +9,7 @@ from postgrest.exceptions import APIError
 from config import ALLOWED_ORIGINS
 from resilience import CircuitOpenError
 from routers import (
+    attendance_register,
     absence, arrears, auth, biometric, careers, careers_recruitment, clocks, comp_off, confirmations, data_readiness, disputes, email_log, employee_profile, help_media, org_chart,
     employees,
     exit_procedure, hr_tasks_report,
@@ -88,6 +89,7 @@ app.include_router(salary_structure.router)
 app.include_router(payroll.router)
 app.include_router(reports.router)
 app.include_router(biometric.router)
+app.include_router(attendance_register.router)
 app.include_router(disputes.router)
 app.include_router(leave.router)
 app.include_router(selfie.router)
