@@ -120,7 +120,7 @@ export default function AttendanceFinalReport() {
       <p className="mt-3 text-xs text-ink/60 max-w-3xl">
         Total attendance = Present + Week off + Holiday + PL + Comp-off + half of the Half days. Present is already after the late-coming deduction, so
         Present 6 with 0.5 deducted shows 5.5, and Deductions shows the 0.5. PL holds every paid leave type except comp-off. Half day counts half days and
-        work-from-home days, which are paid half. Absent counts absent days and unpaid leave. Present includes weekly offs worked.
+        work-from-home days, which are paid half. Absent counts absent days, unpaid leave and the unpaid half of each half day. Present includes weekly offs worked.
       </p>
     </div>
   );

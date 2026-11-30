@@ -589,8 +589,9 @@ def attendance_final_counts(daily: list[dict]) -> dict:
             else:
                 c["absent"] += 1
         elif st in ("half_day", "wfh"):
-            c["half_day"] += 1
-    for k in ("present", "weekoff", "pl", "holiday", "comp_off", "deductions"):
+            c["half_day"] += 1      # paid half: counted in Total at ½
+            c["absent"] += 0.5      # the unpaid half is absence
+    for k in ("present", "weekoff", "pl", "holiday", "comp_off", "deductions", "absent"):
         c[k] = round(c[k], 2)
     return c
 

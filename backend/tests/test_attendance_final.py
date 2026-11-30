@@ -10,7 +10,7 @@ def test_present_is_net_of_late_deductions_and_columns_add_up():
     )
     c = reports.attendance_final_counts(daily)
     assert c["present"] == 5.25 and c["deductions"] == 0.75        # 6 present days, 0.75 taken off
-    assert (c["weekoff"], c["holiday"], c["pl"], c["comp_off"], c["half_day"], c["absent"]) == (1, 1, 1, 1, 2, 2)
+    assert (c["weekoff"], c["holiday"], c["pl"], c["comp_off"], c["half_day"], c["absent"]) == (1, 1, 1, 1, 2, 3)  # 2 absent + the unpaid half of 2 half days
     # Total = Present + Week off + Holiday + PL + Comp-off + half of the half days
     assert c["present"] + c["weekoff"] + c["holiday"] + c["pl"] + c["comp_off"] + 0.5 * c["half_day"] == 5.25 + 1 + 1 + 1 + 1 + 1
 
