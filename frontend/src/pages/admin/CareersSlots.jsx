@@ -22,21 +22,25 @@ export default function CareersSlots() {
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState({});
+  const [people, setPeople] = useState([]); // reporting managers + store managers (same list the candidate's interviewer dropdown uses)
   const load = () => api.get("/api/careers/availability").then(({ data }) => setList(data));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); api.get("/api/careers/interviewers").then(({ data }) => setPeople(data || [])).catch(() => {}); }, []);
+  // A row without an email can't be matched to the interviewer picked on a candidate, so fill it from the employee list by name.
+  const emailFor = (name) => { const n = String(name || "").trim().toLowerCase(); const hit = n && people.find((p) => p.name.trim().toLowerCase() === n); return hit ? hit.email : ""; };
+  const linkedEmail = (r) => r.email || emailFor(r.name);
 
   const open = (r) => { setErr(""); setEdit(r ? { ...r, email: r.email || "", days: toDays(r.windows) } : { ...BLANK, days: Object.fromEntries([1, 2, 3, 4, 5, 6].map((d) => [d, { on: true, w: [["10:00", "13:00"], ["14:00", "18:00"]] }])) }); };
   const set = (k) => (e) => setEdit({ ...edit, [k]: e.target.type === "number" ? Number(e.target.value) : e.target.value });
   const setDay = (dow, v) => setEdit({ ...edit, days: { ...edit.days, [dow]: v } });
   const save = async (e) => {
     e.preventDefault(); setSaving(true); setErr("");
-    try { await api.post("/api/careers/availability", { ...edit, email: edit.email || null, windows: toWindows(edit.days) }); setEdit(null); await load(); }
+    try { await api.post("/api/careers/availability", { ...edit, email: (edit.email || emailFor(edit.name) || "").trim().toLowerCase() || null, windows: toWindows(edit.days) }); setEdit(null); await load(); }
     catch (e2) { setErr(e2?.response?.data?.detail || "Could not save"); } finally { setSaving(false); }
   };
   const remove = async (r) => { if (!confirm(`Remove ${r.name}'s availability?`)) return; await api.delete(`/api/careers/availability/${r.id}`); await load(); };
   const check = async (r) => {
     setPreview((p) => ({ ...p, [r.id]: { text: "Checking…" } }));
-    try { const { data } = await api.post("/api/careers/availability/suggest", { interviewer_email: r.email, duration_min: r.slot_min, count: 4 }); setPreview((p) => ({ ...p, [r.id]: { slots: data.slots } })); }
+    try { const { data } = await api.post("/api/careers/availability/suggest", { interviewer_email: r.email || null, duration_min: r.slot_min, count: 4 }); setPreview((p) => ({ ...p, [r.id]: { slots: data.slots } })); }
     catch (e) { setPreview((p) => ({ ...p, [r.id]: { text: e?.response?.data?.detail || "No times found", bad: true } })); }
   };
   const summary = (r) => DAYS.map(([d, n]) => { const ws = r.windows.filter((w) => w.dow === d); return ws.length ? `${n.slice(0, 3)} ${ws.map((w) => `${w.start}–${w.end}`).join(", ")}` : null; }).filter(Boolean).join(" · ") || "No working windows set";
@@ -54,6 +58,14 @@ export default function CareersSlots() {
       {edit && (
         <form onSubmit={save} className="bg-paper rounded-sm shadow-card p-5 mb-5 space-y-4">
           <div className="grid sm:grid-cols-2 gap-4">
+            {people.length > 0 && (
+              <label className="block sm:col-span-2"><span className={LABEL}>Interviewer (fills name + email, so candidates assigned to them get these slots)</span>
+                <select value={people.find((p) => p.email === (edit.email || "").toLowerCase())?.email || ""} onChange={(e) => { const p = people.find((x) => x.email === e.target.value); if (p) setEdit({ ...edit, name: p.name, email: p.email }); }} className={`${INPUT} mt-1`}>
+                  <option value="">Choose a reporting / store manager…</option>
+                  {people.map((p) => <option key={p.email} value={p.email}>{p.name}{p.designation ? ` - ${p.designation}` : ""}</option>)}
+                </select>
+              </label>
+            )}
             <label className="block"><span className={LABEL}>Interviewer name</span><input required value={edit.name} onChange={set("name")} className={`${INPUT} mt-1`} placeholder="e.g. HR team" /></label>
             <label className="block"><span className={LABEL}>Email (gets invite + brief; used for the calendar check)</span><input type="email" value={edit.email} onChange={set("email")} className={`${INPUT} mt-1`} placeholder="optional for a shared default" /></label>
           </div>
@@ -101,6 +113,8 @@ export default function CareersSlots() {
               <div><h3 className="font-display text-lg text-ink">{r.name}</h3><p className="text-xs text-ink/60">{r.email || "Shared default (any interviewer)"}{r.active ? "" : " · inactive"}</p></div>
               <div className="flex gap-4 text-xs"><button type="button" onClick={() => open(r)} className="text-jade-700 font-semibold hover:underline">Edit</button><button type="button" onClick={() => remove(r)} className="text-rust-500 hover:underline">Remove interviewer</button></div>
             </div>
+            {!r.active && <p className="text-xs text-rust-500 mt-1">Paused: not offered to candidates. Edit and tick "Active" to use these slots.</p>}
+            {!r.email && linkedEmail(r) && <p className="text-xs text-rust-500 mt-1">Not linked to {linkedEmail(r)}: picking {r.name} on a candidate won't find these slots. Edit and save to link it.</p>}
             <p className="text-sm text-ink/80 mt-2">{summary(r)}</p>
             <p className="text-[11px] text-ink/50 mt-1 font-nums">{r.slot_min}-min slots, {r.buffer_min}-min gap, {r.min_notice_hours}h notice, {r.max_days_ahead} days ahead, up to {r.per_day}/day</p>
             <button type="button" onClick={() => check(r)} className="mt-3 text-xs font-semibold text-jade-700 hover:underline">Preview next free times</button>

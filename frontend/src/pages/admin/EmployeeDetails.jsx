@@ -1291,6 +1291,9 @@ export default function EmployeeDetails() {
       if (corePayload.date_of_joining === "") corePayload.date_of_joining = null;
       if (corePayload.standard_working_days_per_month === "") corePayload.standard_working_days_per_month = null;
       delete corePayload.is_active;
+      // Without salary.view the salary fields were never loaded (they stay 0 in the form), so never send them on an
+      // edit: that used to wipe the employee's Basic/HRA/... while the Salary Structure still had the real pay.
+      if (!isNew && !canViewSalary) for (const k of ["basic", "hra", "conveyance", "other_allowance", "monthly_bonus", "retention", "incentive", "standing_loan_emi"]) delete corePayload[k];
 
       const buildProfilePayload = () => {
         const profilePayload = Object.fromEntries(PROFILE_KEYS.map((k) => [k, form[k]]));

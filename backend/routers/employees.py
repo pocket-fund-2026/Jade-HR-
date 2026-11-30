@@ -762,7 +762,10 @@ def update_employee(employee_id: str, body: EmployeeUpdate, notify_joiner: bool 
         updates["leave_approver_id"] = updates["leave_approver_id"] or None
     if body.password:
         updates["password_hash"] = hash_password(body.password)
-    if not user_can(user, "salary.edit"):
+    # Salary figures only change through someone who can see them (the Salary tab is hidden without salary.view).
+    # Without this, an HR user with salary.edit but no salary.view saving any other detail sent Basic/HRA/... as 0
+    # (the form never received them) and wiped the employee's pay while the Salary Structure kept the real figures.
+    if not (user_can(user, "salary.edit") and user_can(user, "salary.view")):
         for field in SALARY_FIELDS:
             updates.pop(field, None)
 
