@@ -16,10 +16,12 @@ back leave someone may already have booked against.
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from auth import get_current_user, require_accounts, require_console
 from config import IST
 from database import supabase
+from workflow_log import record_step
 from paging import ContextThreadPoolExecutor
 from routers.leave import COMP_OFF_VALIDITY_DAYS, _comp_off_available
 from routers.payroll import (
@@ -309,3 +311,78 @@ def list_all_comp_off(
             "days_to_expiry": (expiry - today).days,
         })
     return [r for r in out if not status or r["effective_status"] == status]
+
+
+class CompOffSettleItem(BaseModel):
+    employee_code: str
+    earned_date: date
+    taken_date: date | None = None  # day the comp-off was taken; None = earned and still to be used
+    note: str = Field(default="", max_length=300)
+
+
+class CompOffSettle(BaseModel):
+    items: list[CompOffSettleItem] = Field(max_length=300)
+    dry_run: bool = True
+
+
+@router.post("/settle")
+def settle_comp_off(body: CompOffSettle, user: dict = Depends(require_accounts)):
+    """Accounts-only: record comp-off that Accounts/HR already track outside the app (e.g. the Pedder Road sheet
+    notes 'Com Off Taken Of 25th Oct').  Each item credits the day worked (1 unit, normal 120-day validity) and,
+    when `taken_date` is given, books an APPROVED comp-off leave for that day and marks the credit used, so the
+    balance, the ledger and the leave record agree.  Idempotent: an earned day already in the ledger is reused,
+    an already-used one is skipped, and an existing comp-off leave for the day is not duplicated.  Dry-run by default."""
+    codes = sorted({i.employee_code for i in body.items})
+    emps = {
+        str(e["employee_code"]): e["id"]
+        for e in (supabase.table("hr_employees").select("id,employee_code").in_("employee_code", codes).execute().data or [])
+    }
+    out = []
+    for it in body.items:
+        eid = emps.get(it.employee_code)
+        if not eid:
+            out.append({"employee_code": it.employee_code, "earned": it.earned_date.isoformat(), "result": "unknown employee, skipped"})
+            continue
+        led = (supabase.table("hr_comp_off_ledger").select("*").eq("employee_id", eid).eq("earned_date", it.earned_date.isoformat())
+               .maybe_single().execute())
+        row = led.data if led else None
+        if row and row["status"] == "used":
+            out.append({"employee_code": it.employee_code, "earned": it.earned_date.isoformat(), "result": "already used, skipped"})
+            continue
+        leave = None
+        if it.taken_date:
+            ex = (supabase.table("hr_leave_requests").select("id,status").eq("employee_id", eid).eq("leave_type", "comp_off")
+                  .eq("start_date", it.taken_date.isoformat()).execute().data) or []
+            leave = next((x for x in ex if x["status"] in ("approved", "pending")), None)
+        result = {
+            "employee_code": it.employee_code, "earned": it.earned_date.isoformat(),
+            "taken": it.taken_date.isoformat() if it.taken_date else None,
+            "result": ("use existing credit" if row else "credit") + (" and book leave" if it.taken_date and not leave else ""),
+        }
+        if not body.dry_run:
+            if it.taken_date and not leave:
+                leave = supabase.table("hr_leave_requests").insert({
+                    "employee_id": eid, "leave_type": "comp_off", "start_date": it.taken_date.isoformat(),
+                    "end_date": it.taken_date.isoformat(), "status": "approved", "seen_by_employee": True,
+                    "reason": it.note or "Comp-Off taken (settled from the attendance sheet)",
+                    "admin_note": "Settled by Accounts from the Nov 2026 attendance sheet",
+                    "resolved_by": user["id"], "resolved_at": datetime.now().astimezone().isoformat(),
+                }).execute().data[0]
+            payload = {"status": "used" if it.taken_date else "available",
+                       "used_in_leave_request_id": leave["id"] if leave else None}
+            if row:
+                supabase.table("hr_comp_off_ledger").update(payload).eq("id", row["id"]).execute()
+            else:
+                supabase.table("hr_comp_off_ledger").insert({
+                    "employee_id": eid, "earned_date": it.earned_date.isoformat(), "units": 1.0,
+                    "expiry_date": (it.earned_date + timedelta(days=COMP_OFF_VALIDITY_DAYS)).isoformat(),
+                    "granted_by": user["id"], **payload,
+                }).execute()
+            try:
+                record_step("comp_off", leave["id"] if leave else it.employee_code, "settled", user, employee_id=eid,
+                            basis={"earned": it.earned_date.isoformat(), "taken": it.taken_date.isoformat() if it.taken_date else None},
+                            note=it.note)
+            except Exception:  # the log is best-effort, never blocks the settlement
+                pass
+        out.append(result)
+    return {"dry_run": body.dry_run, "items": len(out), "results": out}
