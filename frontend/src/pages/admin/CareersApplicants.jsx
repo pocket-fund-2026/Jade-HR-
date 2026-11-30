@@ -61,6 +61,23 @@ const SORTS = {
 };
 const uniq = (list) => [...new Set(list.filter(Boolean))].sort((x, y) => x.localeCompare(y));
 
+
+// One-click views for the questions HR asks every day. Each one just sets the normal filters, so it can be refined afterwards.
+const daysAgoIst = (n) => new Date(Date.now() + 330 * 60000 - n * 86400000).toISOString().slice(0, 10);
+const QUICK_VIEWS = [
+  { label: "New this week", params: () => ({ from: daysAgoIst(7), sort: "newest" }) },
+  { label: "Strong fits to shortlist", params: () => ({ status: "New", verdict: "shortlist" }) },
+  { label: "Assignments to review", params: () => ({ status: "Assignment Submitted" }) },
+  { label: "Shortlisted, no interview yet", params: () => ({ status: "Shortlisted", iv: "none" }) },
+  { label: "Waiting to pick a time", params: () => ({ iv: "offered" }) },
+  { label: "Interviews coming up", params: () => ({ iv: "upcoming", sort: "interview" }) },
+  { label: "Interviewed, decision pending", params: () => ({ status: "Interviewing", iv: "completed" }) },
+  { label: "Missed interview (rebook)", params: () => ({ iv: "noshow" }) },
+  { label: "3+ years experience", params: () => ({ exp: "3-99" }) },
+  { label: "Will relocate", params: () => ({ reloc: "yes" }) },
+  { label: "Duplicates / flagged", params: () => ({ flag: "any" }) },
+];
+
 const BULK_ACTIONS = [
   { status: "Shortlisted", label: "Shortlist" },
   { status: "Rejected", label: "Reject" },
@@ -157,6 +174,20 @@ export default function CareersApplicants() {
     [filtered, status, view]
   );
   const clearAll = () => { setSearchDraft(""); const next = new URLSearchParams(); if (searchParams.get("view")) next.set("view", searchParams.get("view")); setSearchParams(next); };
+  const QUICK_KEYS = ["status", "verdict", "flag", "from", "to", "iv", "exp", "reloc", "sort", "dept", "source", "city", "asg", "rating", "work", "stage", "job_id", "q"];
+  const isQuick = (qv) => {
+    const want = qv.params();
+    const have = Object.fromEntries(QUICK_KEYS.map((k) => [k, searchParams.get(k) || ""]).filter(([, v]) => v));
+    const a = Object.keys(want), b = Object.keys(have);
+    return a.length === b.length && a.every((k) => have[k] === want[k]);
+  };
+  const applyQuick = (qv) => {
+    const next = new URLSearchParams();
+    if (searchParams.get("view")) next.set("view", searchParams.get("view"));
+    if (!isQuick(qv)) Object.entries(qv.params()).forEach(([k, v]) => next.set(k, v));
+    setSearchDraft("");
+    setSearchParams(next);
+  };
   const MORE_KEYS = ["source", "city", "asg", "rating", "reloc", "work", "stage", "from", "to"];
   const moreCount = MORE_KEYS.filter((k) => extra[k]).length + (verdict ? 1 : 0) + (flag ? 1 : 0);
   const [showMore, setShowMore] = useState(moreCount > 0);
@@ -269,6 +300,15 @@ export default function CareersApplicants() {
       )}
 
       <div className="bg-paper rounded-sm shadow-card p-4 mb-4">
+        <div className="flex flex-wrap items-center gap-1.5 mb-3 pb-3 border-b border-ink/10" role="group" aria-label="Quick views">
+          <span className="text-[11px] font-semibold text-ink/50 mr-1">Quick views</span>
+          {QUICK_VIEWS.map((qv) => (
+            <button key={qv.label} type="button" onClick={() => applyQuick(qv)} aria-pressed={isQuick(qv)}
+              className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${isQuick(qv) ? "bg-jade-600 text-white border-jade-600 font-semibold" : "border-ink/15 text-ink/70 hover:border-jade-600 hover:text-ink"}`}>
+              {qv.label}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
           <label className="relative lg:col-span-2">
             <span className={FLABEL}>Search</span>
@@ -300,7 +340,7 @@ export default function CareersApplicants() {
             <Pick label="Source" value={extra.source} onChange={(v) => updateFilter("source", v)} all="All sources" options={choices.source.map((x) => [x, x])} />
             <Pick label="City" value={extra.city} onChange={(v) => updateFilter("city", v)} all="All cities" options={choices.city.map((x) => [x, x])} />
             <Pick label="Screening result" value={verdict} onChange={(v) => updateFilter("verdict", v)} all="Any result" options={Object.entries(VERDICT_LABEL)} />
-            <Pick label="Work experience" value={extra.exp} onChange={(v) => updateFilter("exp", v)} all="Any" options={[["0-1", "Under 1 year"], ["1-3", "1 to 3 years"], ["3-5", "3 to 5 years"], ["5-10", "5 to 10 years"], ["10-99", "10+ years"], ["unknown", "Not stated"]]} />
+            <Pick label="Work experience" value={extra.exp} onChange={(v) => updateFilter("exp", v)} all="Any" options={[["0-1", "Under 1 year"], ["1-3", "1 to 3 years"], ["3-5", "3 to 5 years"], ["3-99", "3+ years"], ["5-10", "5 to 10 years"], ["10-99", "10+ years"], ["unknown", "Not stated"]]} />
             <Pick label="Flags" value={flag} onChange={(v) => updateFilter("flag", v)} all="Any" options={FLAGS} />
             <Pick label="Assignment" value={extra.asg} onChange={(v) => updateFilter("asg", v)} all="Any" options={[["yes", "Submitted"], ["no", "Not submitted"]]} />
             <Pick label="Interview rating" value={extra.rating} onChange={(v) => updateFilter("rating", v)} all="Any" options={[["4", "4 ★ and above"], ["3", "3 ★ and above"]]} />
