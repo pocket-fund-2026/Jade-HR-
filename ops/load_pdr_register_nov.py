@@ -77,8 +77,17 @@ def parse():
             cands = R["cr"][0].get(h, [])
             nums = [x for x in cands if isinstance(x, float) and 0 <= x <= 1]  # 11.0 etc. are typos for 1.0
             texts = [str(x).strip() for x in cands if not isinstance(x, float)]
-            credit = max(nums) if nums else 0.0
             note = " ".join(texts)
+            if nums:
+                credit = max(nums)
+            elif status in ("P", "WOP", "WO"):
+                credit = 1.0  # a worked / weekly-off day whose credit cell carries only a note (comp-off earned, etc.)
+            elif status == "½P":
+                credit = 0.5
+            elif re.search(r"com\s*off|comm\s*of|\bPL\b|sett?e?led", note, re.I):
+                credit = 1.0  # absent day the sheet says is covered by comp-off / PL ('Com Off Taken Of..', 'PL Need To Use', 'Setteled With PL')
+            else:
+                credit = 0.0  # 'A', 'PDR', blank
             if any(isinstance(x, float) and x > 1 for x in cands):
                 problems.append((code, "credit typo", d.isoformat(), cands))
             intime = g("in1")
@@ -86,6 +95,8 @@ def parse():
             punches = [t for t in (hhmm(g("in1")), hhmm(g("out1")), hhmm(g("in2")), hhmm(g("out2"))) if t]
             fin = punches[0] if punches else None
             lout = punches[-1] if len(punches) > 1 else None
+            if credit == 0.0 and status == "A" and str(intime).strip() in ("D", "L"):
+                credit = 1.0  # 'D' = Diwali holiday, 'L' = leave, written in the day's first-punch cell
             if not punches and str(intime).strip():
                 note = (note + " " + str(intime).strip()).strip()  # e.g. 'C Off', 'PL', 'PDR'
             if status not in ("P", "A", "WO", "WOP", "½P", "H"):
