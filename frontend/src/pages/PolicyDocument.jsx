@@ -338,6 +338,37 @@ function Policy2026({ showRetailSections = true, employeeLocation }) {
         </Section>
       )}
 
+      <Section title="Compensatory off (retail and corporate)">
+        <Bullets
+          items={[
+            "Comp-off is earned only by working a weekly off or a declared public holiday: up to 4 hours earns half a day, more than 4 hours earns a full day.",
+            "It is taken on a normal working day only. It cannot be taken on a weekly off, a public holiday or a festival break, and it cannot be joined to any of them. This applies to retail teams exactly as it does to corporate.",
+            "A maximum of 2 comp-off days can be taken together, and a request next to a weekly off or holiday is not accepted.",
+            "Use it within 120 days of the day worked. It cannot be encashed or transferred.",
+            "Comp-off taken is a paid day, and it is recorded in the Comp-Off ledger (earned, used, available) and on the attendance sheet as Comp-off, never as a weekly off.",
+          ]}
+        />
+      </Section>
+
+      <Section title="How attendance and payslips are calculated">
+        <p>
+          Every pay cycle runs from the 23rd of one month to the 22nd of the next. Paid days are worked out day by day and
+          the same way for every employee, in retail and corporate, on the payslip, the attendance sheet and the reports.
+        </p>
+        <Bullets
+          items={[
+            "Paid days = Present + Week off + Holiday + Paid leave and Comp-off + ½ for each half day or work-from-home day − any late-coming deduction.",
+            "Present includes a weekly off that was worked (shown as WOP). It is paid as one day and earns Comp-off.",
+            "A weekly off is paid only if you were present on at least 3 of the 6 days before it (or on paid leave for all 6). Otherwise it is unpaid.",
+            "A day with a single punch, with no clock-in and clock-out pair, is loss of pay unless an attendance dispute for it is approved. This applies from the cycle starting 23 October 2026.",
+            "An approved dispute makes the day a full working day on your time slot. A day with overtime is counted as a full day.",
+            "Unpaid leave, absence and the unpaid half of a half day are without pay. Paid days plus without-pay days always add up to the days in the cycle.",
+            "Salary earned = monthly salary × paid days ÷ days in the cycle. Overtime and statutory deductions are then added or taken off.",
+            "Where Accounts loads an attendance sheet for a cycle, each day is paid at the credit the sheet gives it, with leave and comp-off taken from the sheet's own notes.",
+          ]}
+        />
+      </Section>
+
       <Section title="Leave entitlement">
         <p>
           24 all-purpose leaves per year, credited on a pro-rata basis of 2 days/month after successful completion of

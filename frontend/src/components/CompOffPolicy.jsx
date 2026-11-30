@@ -6,7 +6,7 @@ export default function CompOffPolicy({ className = "" }) {
         <li>Earn Comp-Off only for work on a declared public holiday or your weekly off.</li>
         <li>Up to and including 4 hours: ½ day. More than 4 hours: 1 full day.</li>
         <li>Use it within 120 days of the day worked. Club a maximum of 2 Comp-Off days at a time.</li>
-        <li>Do not club it with weekly offs, public holidays or festival breaks. It cannot be encashed or transferred.</li>
+        <li>It cannot be taken on, or joined to, a weekly off, public holiday or festival break. This applies to retail teams too. It cannot be encashed or transferred.</li>
       </ul>
       <p className="mt-3">Confirm the work with <abbr className="acr">HR</abbr>, then apply under <strong>Comp-Off</strong> in the leave request form. Your reporting manager/HOD approves the request. Check the expiry date in your balance before choosing your leave dates.</p>
     </section>
