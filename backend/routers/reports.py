@@ -571,7 +571,7 @@ def attendance_final_counts(daily: list[dict]) -> dict:
         if st in ("present", "weekoff", "holiday", "leave"):
             if credit is not None:
                 paid = max(0.0, min(1.0, float(credit)))
-                cut = round(1.0 - paid, 2) if st in ("present", "holiday", "leave") else 0.0
+                cut = round(1.0 - paid, 2)
             elif st == "leave" and d.get("leave_type") == "unpaid":
                 paid, cut = 0.0, 0.0
                 c["absent"] += 1

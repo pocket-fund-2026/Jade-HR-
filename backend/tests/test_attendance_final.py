@@ -21,6 +21,9 @@ def test_a_day_paid_from_a_loaded_sheet_uses_its_credit():
         {"status": "weekoff", "register_credit": 1.0}, {"status": "absent", "register_credit": 0.0},
         {"status": "absent", "register_credit": 1.0}, {"status": "absent", "register_credit": 0.5},
     ])
+    assert reports.attendance_final_counts([{"status": "weekoff", "register_credit": 0.5}]) | {} == {**reports.attendance_final_counts([{"status": "weekoff", "register_credit": 0.5}])}
+    half_off = reports.attendance_final_counts([{"status": "weekoff", "register_credit": 0.5}])
+    assert half_off["weekoff"] == 0.5 and half_off["deductions"] == 0.5          # a half-paid weekly off shows its shortfall
     assert reports.attendance_final_counts([{"status": "weekoff", "register_credit": 0.0}])["absent"] == 1  # unearned weekly off is unpaid
     # the sheet pays two days the machine calls absent: 1 and 0.5 count as present, the 0.5 shortfall as a deduction
     assert c["present"] == 3.25 and c["deductions"] == 0.75 and c["weekoff"] == 1.0 and c["absent"] == 1
