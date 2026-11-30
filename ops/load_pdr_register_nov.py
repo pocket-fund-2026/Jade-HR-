@@ -139,6 +139,7 @@ def parse():
             worked = sum(1 for x in prev if x and (x["shift_code"] in ("P", "WOP", "H")))
             if worked < 3 and not all(x and x["shift_code"] == "PL" for x in prev):
                 r["credit"] = 0.0
+                r["shift_code"] = "A"   # an unearned weekly off is an unpaid day: the payslip must count it as absent, not as a week off
                 r["remark"] = (r["remark"] + " Weekly off not earned: under 3 present days in the 6 days before").strip()
         people.append(dict(code=code, name=name, rows=rows))
     return people, problems
