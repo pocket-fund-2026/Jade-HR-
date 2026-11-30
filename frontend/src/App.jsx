@@ -133,6 +133,7 @@ const ReportingManagers = lazyWithReload(() => import("./pages/admin/ReportingMa
 const Confirmations = lazyWithReload(() => import("./pages/admin/Confirmations.jsx"));
 const CompOff = lazyWithReload(() => import("./pages/admin/CompOff.jsx"));
 const Loans = lazyWithReload(() => import("./pages/admin/Loans.jsx"));
+const Tds = lazyWithReload(() => import("./pages/admin/Tds.jsx"));
 const WFHRequests = lazyWithReload(() => import("./pages/admin/WFHRequests.jsx"));
 const MarketVisits = lazyWithReload(() => import("./pages/admin/MarketVisits.jsx"));
 const AIP = lazyWithReload(() => import("./pages/admin/AIP.jsx"));
@@ -303,6 +304,7 @@ export default function App() {
             <Route path="confirmations" element={<RequirePermission anyOf={["employees.manage"]}><Confirmations /></RequirePermission>} />
             <Route path="exit" element={<RequirePermission anyOf={["exit.manage"]}><Exit /></RequirePermission>} />
             <Route path="exit/:id" element={<RequirePermission anyOf={["exit.manage"]}><Exit /></RequirePermission>} />
+            <Route path="tds" element={<RequirePermission anyOf={["tds.manage"]}><Tds /></RequirePermission>} />
             <Route path="loans" element={<RequirePermission anyOf={["loans.manage"]}><Loans /></RequirePermission>} />
             <Route path="leave-entry" element={<RequirePermission anyOf={["leave.manage"]}><LeaveEntry /></RequirePermission>} />
             <Route path="my-team" element={<MyTeam />} />

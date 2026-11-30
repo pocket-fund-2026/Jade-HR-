@@ -390,6 +390,20 @@ def _fetch_all_tax_declarations(financial_year: str) -> dict[str, dict]:
     return {r["employee_id"]: r for r in rows}
 
 
+def _fetch_tds_overrides(year: int, month: int, employee_id: str | None = None) -> dict[str, float]:
+    """Manual TDS set by Accounts for this pay period (hr_tds_overrides). Never blocks payroll: if the table is not
+    there yet or the read fails, the projected TDS is used exactly as before."""
+    try:
+        def window(q):
+            q = q.eq("period_year", year).eq("period_month", month)
+            return q.eq("employee_id", employee_id) if employee_id else q
+        rows = fetch_all_paged("hr_tds_overrides", "employee_id,amount", ("employee_id",), window)
+        return {r["employee_id"]: float(r["amount"]) for r in rows}
+    except Exception:
+        logger.warning("TDS overrides unavailable; using projected TDS", exc_info=True)
+        return {}
+
+
 def _monthly_tds(employee: dict, year: int, month: int, declaration: dict | None = None) -> float:
     """TDS to deduct on this specific payslip — projects the employee's
     annual tax under their declared regime and divides by the FY months
@@ -397,6 +411,9 @@ def _monthly_tds(employee: dict, year: int, month: int, declaration: dict | None
     its documented simplifications."""
     financial_year = fy_label_for_month(year, month)
     if declaration is None:
+        manual = _fetch_tds_overrides(year, month, employee["id"]).get(employee["id"])
+        if manual is not None:
+            return round(manual, 2)
         resp = (
             supabase.table("hr_tax_declarations")
             .select("*")
@@ -406,6 +423,8 @@ def _monthly_tds(employee: dict, year: int, month: int, declaration: dict | None
             .execute()
         )
         declaration = maybe_single_data(resp) or DEFAULT_DECLARATION
+    if declaration.get("_tds_override") is not None:
+        return round(float(declaration["_tds_override"]), 2)  # set by Accounts for this period
     return project_annual_tax(employee, financial_year, declaration, year, month)["monthly_tds"]
 
 
@@ -476,6 +495,7 @@ def _all_summaries_for_month(
         leaves_future = pool.submit(fetch_all_approved_leaves_by_employee, year, month, calendar_month)
         wfh_future = pool.submit(fetch_all_confirmed_wfh_by_employee, year, month, calendar_month)
         declarations_future = pool.submit(_fetch_all_tax_declarations, fy_label_for_month(year, month))
+        tds_overrides_future = pool.submit(_fetch_tds_overrides, year, month)
         # Approved arrears paid this period. Pay-period only: the calendar-month
         # (ESIC) view must not see them. Money: failure propagates, never skipped.
         arrears_future = None if calendar_month else pool.submit(fetch_approved_arrears, year, month)
@@ -484,6 +504,8 @@ def _all_summaries_for_month(
         leaves_by_employee = leaves_future.result()
         wfh_by_employee = wfh_future.result()
         declarations_by_employee = declarations_future.result()
+        for eid, amount in tds_overrides_future.result().items():  # Accounts' manual TDS wins over the projection
+            declarations_by_employee[eid] = {**(declarations_by_employee.get(eid) or DEFAULT_DECLARATION), "_tds_override": amount}
         approved_arrears = arrears_future.result() if arrears_future else {}
     summaries = []
     for employee in employees:
