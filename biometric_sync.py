@@ -48,6 +48,7 @@ ALL_JADE_SERIALS = ",".join([
     "C26238441B160C2E",  # Mehrauli (Ambawatta), Delhi
     "C2600831C32B1034",  # Emporio, Delhi
     "C2625841D724172A",  # Ahmedabad
+    "JJA1262400582",  # Pedder Road, 2nd device (from 20 Nov 2026); unknown codes on it are ignored server-side
 ])
 # Keep in sync with backend/config.py's EXCLUDED_SERIAL_ALLOWED_CODES.
 EXCLUDED_SERIAL_ALLOWED_CODES = {"CK5O223960664": {"14817"}}

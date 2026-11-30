@@ -3,7 +3,7 @@ from datetime import datetime, time
 from fastapi import APIRouter, Depends
 
 from auth import hash_password, require_console, require_permission
-from config import EXCLUDED_SERIAL_LABELS, IST, SERIAL_TO_LOCATION, serial_allowed
+from config import EXCLUDED_SERIAL_LABELS, IST, NO_AUTO_PROVISION_SERIALS, SERIAL_TO_LOCATION, serial_allowed
 from database import supabase
 from initial_passwords import initial_employee_password
 from models import BiometricPunch
@@ -84,6 +84,14 @@ def ingest(records: list[BiometricPunch], admin: dict = Depends(require_console)
             "punch_direction": r.PunchDirection.strip(),
             "device_location": SERIAL_TO_LOCATION.get(serial) or EXCLUDED_SERIAL_LABELS.get(serial, "Unknown"),
         })
+
+    guarded_codes = {r["employee_code"] for r in rows if r["serial_number"] in NO_AUTO_PROVISION_SERIALS}
+    if guarded_codes:
+        known = {
+            e["employee_code"]
+            for e in supabase.table("hr_employees").select("employee_code").in_("employee_code", sorted(guarded_codes)).execute().data
+        }
+        rows = [r for r in rows if r["serial_number"] not in NO_AUTO_PROVISION_SERIALS or r["employee_code"] in known]
 
     auto_provisioned = _auto_provision_employees(rows)
 
