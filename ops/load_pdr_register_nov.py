@@ -119,19 +119,21 @@ def parse():
             rows.append(dict(date=d.isoformat(), shift_code=code_sc, first_in=fin, last_out=lout, work_hours=hours(g("dur")),
                              ot_hours=hours(g("ot")), credit=credit, remark=note, sheet_status=status))
         has_nums = any(isinstance(x, float) for vals in R["cr"][0].values() for x in vals)
-        if not has_nums:
-            # No pay credits in the sheet for this person: credits above came from the day labels, so the payroll rule for
-            # weekly offs applies too: a weekly off is paid only if they were present on at least 3 of the 6 days before it.
-            by = {r["date"]: r for r in rows}
-            for r in rows:
-                if r["shift_code"] != "WO" or r["credit"] <= 0:
-                    continue
-                d0 = dt.date.fromisoformat(r["date"])
-                prev = [by.get((d0 - dt.timedelta(days=i)).isoformat()) for i in range(1, 7)]
-                worked = sum(1 for x in prev if x and (x["shift_code"] in ("P", "WOP", "H")))
-                if worked < 3:
-                    r["credit"] = 0.0
-                    r["remark"] = (r["remark"] + " Weekly off not earned: under 3 present days in the 6 days before").strip()
+        # Payroll rule for EVERY person: a weekly off is paid only if they were present on at least 3 of the 6 days before
+        # it (or on PL for all 6). A sheet's own credit does not override it. For the first days of the cycle the 6 days
+        # before are outside the sheet, so there the rule is applied only when the credits came from labels (no numbers).
+        by = {r["date"]: r for r in rows}
+        for r in rows:
+            if r["shift_code"] != "WO" or r["credit"] <= 0:
+                continue
+            d0 = dt.date.fromisoformat(r["date"])
+            if (d0 - dt.timedelta(days=6) < START) and has_nums:
+                continue
+            prev = [by.get((d0 - dt.timedelta(days=i)).isoformat()) for i in range(1, 7)]
+            worked = sum(1 for x in prev if x and (x["shift_code"] in ("P", "WOP", "H")))
+            if worked < 3 and not all(x and x["shift_code"] == "PL" for x in prev):
+                r["credit"] = 0.0
+                r["remark"] = (r["remark"] + " Weekly off not earned: under 3 present days in the 6 days before").strip()
         people.append(dict(code=code, name=name, rows=rows))
     return people, problems
 
