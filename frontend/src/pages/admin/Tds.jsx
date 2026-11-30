@@ -1,5 +1,6 @@
-import { Calculator, ChevronDown, ChevronRight, RotateCcw, Save } from "lucide-react";
+import { ArrowLeft, Calculator, ChevronDown, ChevronRight, RotateCcw, Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 
 import EmptyState from "../../components/EmptyState.jsx";
 import api from "../../lib/api.js";
@@ -99,6 +100,7 @@ export default function Tds() {
   const years = [start.y - 1, start.y, start.y + 1];
   return (
     <div>
+      <Link to="/admin/reports" className="inline-flex items-center gap-1 text-xs text-ink/60 hover:text-ink mb-3"><ArrowLeft size={13} /> Reports</Link>
       <div className="mb-4 flex items-end justify-between gap-4 flex-wrap">
         <div>
           <h2 className="font-display text-2xl text-ink flex items-center gap-2"><Calculator size={20} /> TDS</h2>

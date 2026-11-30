@@ -56,6 +56,7 @@ export const REPORT_CATEGORIES = [
   {
     title: "Income Tax",
     items: [
+      { to: "/admin/reports/tds", label: "TDS: set by hand", desc: "Type the TDS deducted for any employee in a pay period, or edit their tax declaration. Accounts only", icon: Receipt, permission: "tds.manage" },
       { to: "/admin/reports/tds-projection", label: "TDS Projection", desc: "Projected annual tax and monthly TDS per employee, by declared regime", icon: Receipt, permission: "payroll.view" },
     ],
   },

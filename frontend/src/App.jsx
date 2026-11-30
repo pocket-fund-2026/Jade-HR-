@@ -283,6 +283,7 @@ export default function App() {
             <Route path="reports/esic" element={<RequirePermission anyOf={["payroll.view"]}><EsicReport /></RequirePermission>} />
             <Route path="reports/pt" element={<RequirePermission anyOf={["payroll.view"]}><PtReport /></RequirePermission>} />
             <Route path="reports/lwf" element={<RequirePermission anyOf={["payroll.view"]}><LwfReport /></RequirePermission>} />
+            <Route path="reports/tds" element={<RequirePermission anyOf={["tds.manage"]}><Tds /></RequirePermission>} />
             <Route path="reports/tds-projection" element={<RequirePermission anyOf={["payroll.view"]}><TdsProjectionReport /></RequirePermission>} />
             <Route path="reports/bonus" element={<RequirePermission anyOf={["payroll.view"]}><BonusReport /></RequirePermission>} />
             <Route path="reports/gratuity" element={<RequirePermission anyOf={["payroll.view"]}><GratuityReport /></RequirePermission>} />
@@ -304,7 +305,6 @@ export default function App() {
             <Route path="confirmations" element={<RequirePermission anyOf={["employees.manage"]}><Confirmations /></RequirePermission>} />
             <Route path="exit" element={<RequirePermission anyOf={["exit.manage"]}><Exit /></RequirePermission>} />
             <Route path="exit/:id" element={<RequirePermission anyOf={["exit.manage"]}><Exit /></RequirePermission>} />
-            <Route path="tds" element={<RequirePermission anyOf={["tds.manage"]}><Tds /></RequirePermission>} />
             <Route path="loans" element={<RequirePermission anyOf={["loans.manage"]}><Loans /></RequirePermission>} />
             <Route path="leave-entry" element={<RequirePermission anyOf={["leave.manage"]}><LeaveEntry /></RequirePermission>} />
             <Route path="my-team" element={<MyTeam />} />

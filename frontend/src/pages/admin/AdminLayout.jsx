@@ -1,4 +1,4 @@
-import { Calculator, ChevronDown, Database, UserX, GraduationCap, Briefcase, Gauge, BookOpen, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CheckSquare, ClipboardList, DoorOpen, FileBarChart, FileText, Flag, GitBranch, HelpCircle, Home, KeyRound, LayoutDashboard, LogOut, Mail, ReceiptText, MapPin, Menu, Network, Plane, Receipt, Search, Shield, ShieldAlert, ShieldCheck, Stamp, UserPlus, Users, Users2, Wallet, X } from "lucide-react";
+import { ChevronDown, Database, UserX, GraduationCap, Briefcase, Gauge, BookOpen, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CheckSquare, ClipboardList, DoorOpen, FileBarChart, FileText, Flag, GitBranch, HelpCircle, Home, KeyRound, LayoutDashboard, LogOut, Mail, ReceiptText, MapPin, Menu, Network, Plane, Receipt, Search, Shield, ShieldAlert, ShieldCheck, Stamp, UserPlus, Users, Users2, Wallet, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDrawerDrag } from "../../lib/useDrawerDrag.js";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -44,7 +44,6 @@ const navItems = [
   // Payroll & Finance
   { to: "/admin/payroll", label: "Payroll & OT", icon: Receipt, permission: "payroll.view", sectionBreak: true, group: "Payroll & Finance" },
   { to: "/admin/payslip-approvals", label: "Payslip approvals", icon: Stamp, badgeKey: "payslipApprovals", permission: "payslip_approvals.manage", group: "Payroll & Finance" },
-  { to: "/admin/tds", label: "TDS", icon: Calculator, permission: "tds.manage", group: "Payroll & Finance" },
   { to: "/admin/reports", label: "Reports", icon: FileBarChart, permission: ["payroll.view", "attendance.restricted_reports"], group: "Payroll & Finance" },
   { to: "/admin/loans", label: "Loan requests", icon: Wallet, badgeKey: "loans", permission: "loans.manage", group: "Payroll & Finance" },
 

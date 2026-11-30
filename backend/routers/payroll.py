@@ -390,18 +390,32 @@ def _fetch_all_tax_declarations(financial_year: str) -> dict[str, dict]:
     return {r["employee_id"]: r for r in rows}
 
 
-def _fetch_tds_overrides(year: int, month: int, employee_id: str | None = None) -> dict[str, float]:
-    """Manual TDS set by Accounts for this pay period (hr_tds_overrides). Never blocks payroll: if the table is not
-    there yet or the read fails, the projected TDS is used exactly as before."""
+def _tds_override_state(year: int, month: int, employee_id: str | None = None) -> dict[str, dict]:
+    """Manual TDS set by Accounts for this pay period. Kept as 'tds_override' entries in the workflow log (an append-only
+    table both databases already have): the latest entry per employee wins, and a 'cleared' entry returns to the
+    projection. Never blocks payroll: if the read fails, the projected TDS is used exactly as before."""
     try:
-        def window(q):
-            q = q.eq("period_year", year).eq("period_month", month)
-            return q.eq("employee_id", employee_id) if employee_id else q
-        rows = fetch_all_paged("hr_tds_overrides", "employee_id,amount", ("employee_id",), window)
-        return {r["employee_id"]: float(r["amount"]) for r in rows}
+        rows = fetch_all_paged(
+            "hr_workflow_events", "id,employee_id,action,basis,note", ("id",),
+            lambda q: (q.eq("workflow", "tds_override").eq("employee_id", employee_id) if employee_id else q.eq("workflow", "tds_override")),
+        )
     except Exception:
         logger.warning("TDS overrides unavailable; using projected TDS", exc_info=True)
         return {}
+    state: dict[str, dict] = {}
+    for r in sorted(rows, key=lambda r: r["id"]):
+        b = r.get("basis") or {}
+        if b.get("year") != year or b.get("month") != month or not r.get("employee_id"):
+            continue
+        if r["action"] == "set":
+            state[r["employee_id"]] = {"amount": float(b.get("amount") or 0), "note": r.get("note") or ""}
+        elif r["action"] == "cleared":
+            state.pop(r["employee_id"], None)
+    return state
+
+
+def _fetch_tds_overrides(year: int, month: int, employee_id: str | None = None) -> dict[str, float]:
+    return {eid: v["amount"] for eid, v in _tds_override_state(year, month, employee_id).items()}
 
 
 def _monthly_tds(employee: dict, year: int, month: int, declaration: dict | None = None) -> float:

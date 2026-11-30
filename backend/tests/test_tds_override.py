@@ -21,3 +21,17 @@ def test_every_tds_route_is_accounts_only():
     for r in tds_admin.router.routes:
         deps = [d.call.__name__ for d in r.dependant.dependencies]
         assert "require_accounts" in deps, r.path
+
+
+def test_latest_workflow_entry_wins_and_cleared_returns_to_projection(monkeypatch):
+    rows = [
+        {"id": 1, "employee_id": "e1", "action": "set", "basis": {"year": 2026, "month": 11, "amount": 5000}, "note": "first"},
+        {"id": 2, "employee_id": "e1", "action": "set", "basis": {"year": 2026, "month": 11, "amount": 7000}, "note": "second"},
+        {"id": 3, "employee_id": "e2", "action": "set", "basis": {"year": 2026, "month": 11, "amount": 100}, "note": ""},
+        {"id": 4, "employee_id": "e2", "action": "cleared", "basis": {"year": 2026, "month": 11}, "note": ""},
+        {"id": 5, "employee_id": "e3", "action": "set", "basis": {"year": 2026, "month": 10, "amount": 9}, "note": ""},
+    ]
+    monkeypatch.setattr(pr, "fetch_all_paged", lambda *a, **k: rows)
+    state = pr._tds_override_state(2026, 11)
+    assert state == {"e1": {"amount": 7000.0, "note": "second"}}
+    assert pr._fetch_tds_overrides(2026, 11) == {"e1": 7000.0}

@@ -35,6 +35,7 @@ WORKFLOWS = {
     "careers_flag": "Careers applicant flag",
     "careers_rule": "Careers auto-reject rule",
     "careers_round2": "Careers round-2 notes",
+    "tds_override": "TDS set by Accounts",
 }
 
 
