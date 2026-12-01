@@ -107,11 +107,10 @@ def list_birthdays(user: dict = Depends(require_permission("employees.view"))):
     """Bulk join, not one profile fetch per employee — date_of_birth lives
     on hr_employee_profile, not hr_employees, so this can't just reuse
     list_employees' response. HQ (Madhu Estate, Mumbai) only, by design —
-    not the retail/warehouse roster."""
+    every location (HQ, retail, warehouse) since 2026-12-01."""
     employees = (
         supabase.table("hr_employees")
         .select("id,employee_code,first_name,last_name,department,location,is_active")
-        .eq("location", "Madhu Estate, Mumbai")
         .execute()
         .data
     )
@@ -134,12 +133,10 @@ def list_birthdays(user: dict = Depends(require_permission("employees.view"))):
 @router.get("/anniversaries")
 def list_anniversaries(user: dict = Depends(require_permission("employees.view"))):
     """Mirrors /birthdays, but date_of_joining lives directly on hr_employees
-    (no hr_employee_profile join needed). Same HQ (Madhu Estate, Mumbai)
-    scoping as birthdays, by design — not the retail/warehouse roster."""
+    (no hr_employee_profile join needed). Every location, like birthdays."""
     employees = (
         supabase.table("hr_employees")
         .select("id,employee_code,first_name,last_name,department,location,is_active,date_of_joining")
-        .eq("location", "Madhu Estate, Mumbai")
         .execute()
         .data
     )
@@ -159,41 +156,20 @@ def list_anniversaries(user: dict = Depends(require_permission("employees.view")
 
 @router.get("/celebrations")
 def todays_celebrations(user: dict = Depends(get_current_user)):
-    """Today's birthdays and work anniversaries, for the login popup shown to
+    """Today's birthdays and work anniversaries for the login popup shown to
     EVERY logged-in user (employee, hr, accounts) — so it only needs a valid
     login, not employees.view, and returns names + years of service only,
-    never a date of birth or joining date. Same HQ (Madhu Estate, Mumbai)
-    scope as /birthdays and /anniversaries. 'Today' is IST, computed here so
-    it doesn't depend on the viewer's device clock."""
+    never a date of birth or joining date. Covers every active employee at
+    every location. 'Today' is IST, computed here so it doesn't depend on the
+    viewer's device clock."""
     from datetime import timedelta
+    from routers.celebrations import find_celebrants
     today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
-    employees = (
-        supabase.table("hr_employees")
-        .select("id,first_name,last_name,date_of_joining")
-        .eq("location", "Madhu Estate, Mumbai")
-        .eq("is_active", True)
-        .execute()
-        .data
-    )
-    profiles = supabase.table("hr_employee_profile").select("employee_id,date_of_birth").execute().data
-    dob_by_employee = {p["employee_id"]: p["date_of_birth"] for p in profiles if p.get("date_of_birth")}
-
-    def on_today(iso):
-        try:
-            y, m, d = (int(x) for x in str(iso)[:10].split("-"))
-        except ValueError:
-            return None
-        return y if (m, d) == (today.month, today.day) else None
-
-    birthdays, anniversaries = [], []
-    for e in employees:
-        name = f"{e['first_name']} {e.get('last_name') or ''}".strip()
-        if on_today(dob_by_employee.get(e["id"], "")) is not None:
-            birthdays.append({"name": name})
-        join_year = on_today(e.get("date_of_joining") or "")
-        if join_year is not None and today.year - join_year >= 1:
-            anniversaries.append({"name": name, "years": today.year - join_year})
-    return {"birthdays": birthdays, "anniversaries": anniversaries}
+    found = find_celebrants(today)
+    return {
+        "birthdays": [{"name": p["name"]} for p in found["birthdays"]],
+        "anniversaries": [{"name": p["name"], "years": p["years"]} for p in found["anniversaries"]],
+    }
 
 
 @router.post("/bulk-salary")

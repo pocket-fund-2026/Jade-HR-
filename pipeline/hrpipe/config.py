@@ -63,6 +63,13 @@ JOBS = {
         cmd=[PY, f"{ROOT}/leave_reminder_notify.py"], slots=["04:00"], dow={1, 2, 3, 4, 5, 6}, window_min=360, gate=None,
         idempotent=False, max_attempts=6, timeout_s=180, retry_min=10, success_re=r"leave-reminder run finished",
         log=f"{LOG}/jade-hr-leave-reminders.log", parse=[r"(?P<pending>\d+) pending, (?P<sent>\d+)/(?P<managers>\d+) manager reminders sent, hr_emailed=(?P<hr_emailed>\w+)"], enabled=MAIL_ENABLED),
+    # 09:00 IST = 03:30 UTC. Warm birthday / work-anniversary email from Tina to each celebrating employee (all locations).
+    # Greets each person at most once a day (the endpoint checks hr_email_log), so it is safe to retry after a failed attempt.
+    "celebrations": dict(
+        cmd=[PY, f"{ROOT}/celebrations_notify.py"], slots=["03:30"], window_min=360, gate=None, idempotent=False,
+        max_attempts=6, timeout_s=180, retry_min=10, success_re=r"celebrations run finished", log=f"{LOG}/jade-hr-celebrations.log",
+        parse=[r"celebrations: (?P<birthdays>\d+) birthdays, (?P<anniversaries>\d+) anniversaries on [\d-]+, sent=(?P<sent>\d+) already_sent=(?P<already_sent>\d+) no_email=(?P<no_email>\d+) failed=(?P<failed>\d+)"],
+        enabled=MAIL_ENABLED),
     "clocks_digest": dict(
         cmd=[PY, f"{ROOT}/clocks_digest_notify.py"], slots=["08:05"], window_min=360, gate="attendance", idempotent=False,
         max_attempts=6, timeout_s=180, retry_min=10, success_re=None, log=f"{LOG}/jade-hr-clocks-digest.log",
