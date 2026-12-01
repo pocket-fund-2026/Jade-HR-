@@ -72,8 +72,8 @@ export function ApprovalCard({ person, meta, title, children, aside, footer }) {
   );
 }
 
-// Approve is the one filled button (the common, expected answer) and needs no
-// typing: an empty remark sends `approveNote`. Reject is a quieter outline and
+// Approve is the one filled button (the common, expected answer). A typed remark
+// is still required to approve (noteRequired). Reject is a quieter outline and
 // takes two taps: the first opens a short list of usual reasons so a manager on
 // a phone picks one instead of composing a sentence; the second confirms.
 // With noteRequired={false} both act on the first tap (WFH / market visits).
@@ -81,14 +81,15 @@ export const DEFAULT_REJECT_REASONS = ["Not enough detail. Please add more and r
 
 export function DecisionBar({
   note, onNote, onReject, onApprove, busy, rejectLabel = "Reject", approveLabel = "Approve", noteRequired = true,
-  notePlaceholder, extra, rejectReasons = DEFAULT_REJECT_REASONS, approveNote = "Approved by reporting manager",
+  notePlaceholder, extra, rejectReasons = DEFAULT_REJECT_REASONS,
 }) {
   const [rejecting, setRejecting] = useState(false);
   const inputRef = useRef(null);
   const rejectBlocked = noteRequired && note.trim().length < 5;
+  const approveBlocked = noteRequired && note.trim().length < 5;
   const approve = () => {
-    if (noteRequired && note.trim().length < 5) onApprove(approveNote);
-    else onApprove(note);
+    if (approveBlocked) { inputRef.current?.focus(); return; }
+    onApprove(note);
   };
   const reject = () => {
     if (noteRequired && !rejecting) { setRejecting(true); setTimeout(() => inputRef.current?.focus(), 0); return; }
@@ -116,8 +117,8 @@ export function DecisionBar({
         {extra}
         <input
           ref={inputRef} value={note} onChange={(e) => onNote(e.target.value)}
-          aria-label={rejecting ? "Reason for rejecting (required)" : "Remark (optional)"}
-          placeholder={notePlaceholder || (rejecting ? "Reason for rejecting (required)" : "Remark (optional)")}
+          aria-label={rejecting ? "Reason for rejecting (required)" : noteRequired ? "Remark (required)" : "Note (optional)"}
+          placeholder={notePlaceholder || (rejecting ? "Reason for rejecting (required)" : noteRequired ? "Remark, say why (required)" : "Note (optional)")}
           className="flex-1 min-w-0 rounded-sm border border-ink/15 bg-manila/40 px-3.5 py-2 min-h-[44px] text-sm focus:outline-none focus:ring-2 focus:ring-jade-500"
         />
         <div className="grid grid-cols-2 gap-2 md:flex md:flex-shrink-0">
@@ -146,7 +147,7 @@ export function DecisionBar({
             </button>
           ) : (
             <button
-              type="button" disabled={busy} onClick={approve}
+              type="button" disabled={busy || approveBlocked} onClick={approve} title={approveBlocked ? "Write a remark first" : undefined}
               className="flex items-center justify-center gap-1.5 min-h-[44px] bg-jade-600 text-white px-4 rounded-sm text-sm font-semibold hover:bg-jade-700 disabled:opacity-50 transition-colors whitespace-nowrap"
             >
               <Check size={14} /> {busy ? "Saving…" : approveLabel}
