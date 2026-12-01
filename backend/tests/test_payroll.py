@@ -454,7 +454,7 @@ def test_saturday_ot_uses_usual_shift_for_ot_eligible_staff():
     saturday = date(2026, 1, 3)
     start = datetime(2026, 1, 3, 10, tzinfo=IST)
     end = datetime(2026, 1, 3, 20, tzinfo=IST)
-    for slot, expected in [("10:00 AM – 7:00 PM", 2.0), ("10:00 AM – 6:30 PM", 2.0)]:
+    for slot, expected in [("10:00 AM – 7:00 PM", 1.0), ("10:00 AM – 6:30 PM", 1.5)]:
         rows = compute_daily_attendance(2026, 1, [start, end], 8, time_slot=slot)
         row = next(r for r in rows if r["date"] == saturday.isoformat())
         assert row["ot_hours"] == expected
@@ -771,14 +771,14 @@ def _punch(d, hh, mm):
     return datetime(d.year, d.month, d.day, hh, mm, tzinfo=IST)
 
 
-def test_ot_is_hours_worked_beyond_8_not_shift_end():
+def test_ot_is_hours_worked_beyond_shift_length_not_shift_end():
     from datetime import date
     import payroll
     d = date(2026, 10, 23)
-    # Vaibhav 14645, 23 Oct: 08:05-20:04 (11.98h) -> ~3.98h OT, not 1h04m
-    assert payroll._ot_hours(d, _punch(d, 8, 5), _punch(d, 20, 4), 8.0, "10:00 AM – 7:00 PM") == 11.983333333333333 - 8
-    assert payroll._ot_hours(d, _punch(d, 10, 0), _punch(d, 18, 0), 8.0, "10:00 AM – 7:00 PM") == 0.0
-    assert payroll._ot_hours(d, _punch(d, 10, 0), _punch(d, 19, 0), 8.0, "10:00 AM – 7:00 PM") == 1.0
+    # Vaibhav 14645 (10-7, 9h shift), 23 Oct: 08:05-20:04 (11.98h) -> ~2.98h OT, not 1h04m
+    assert payroll._ot_hours(d, _punch(d, 8, 5), _punch(d, 20, 4), 9.0, "10:00 AM – 7:00 PM") == 11.983333333333333 - 9
+    assert payroll._ot_hours(d, _punch(d, 10, 0), _punch(d, 19, 0), 9.0, "10:00 AM – 7:00 PM") == 0.0
+    assert payroll._ot_hours(d, _punch(d, 10, 0), _punch(d, 20, 0), 9.0, "10:00 AM – 7:00 PM") == 1.0
     # explicit 7:40 PM slot keeps its 7 PM clock cutoff
     assert payroll._ot_hours(d, _punch(d, 10, 0), _punch(d, 20, 0), 8.0, "10:00 AM – 7:40 PM") == 1.0
 
@@ -1227,7 +1227,7 @@ def _disp_day(day, reason, claimed_in=None, claimed_out=None, punches=(), slot="
 def test_full_night_claimed_2am_is_next_morning_not_2pm():
     r = _disp_day(13, "Full night  Checking box with Santosh master", claimed_out="02:00",
                   punches=[datetime(2026, 11, 13, 9, 57, tzinfo=IST)])
-    assert r["last_out"].startswith("2026-11-14T02:00") and r["hours_worked"] == 16.05 and r["ot_hours"] == 8.05
+    assert r["last_out"].startswith("2026-11-14T02:00") and r["hours_worked"] == 16.05 and r["ot_hours"] == 7.05
     assert r["midnight_comp_off"] is True
 
 

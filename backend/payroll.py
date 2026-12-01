@@ -204,8 +204,9 @@ def _standard_hours_for_day(
 
 
 def _ot_hours(d: date, start: datetime, end: datetime, standard_hours: float, time_slot: str | None = None) -> float:
-    """OT = hours worked beyond the employee's standard day (standard_hours_per_day,
-    normally 8), counted from first punch to last punch. Restored 1 Dec 2026 after
+    """OT = hours worked beyond the employee's standard day (the assigned shift's own
+    length, e.g. 9h for 10-7; standard_hours_per_day for Flexible/no slot), counted from
+    first punch to last punch, so early arrivals count and a normal shift gives no OT. Restored 1 Dec 2026 after
     the 4 Nov "OT starts at shift end" rule under-counted early arrivals (e.g. 08:05-20:04
     gave 1h04m instead of ~4h). The one fixed-clock exception is the explicit
     "10:00 AM – 7:40 PM" slot (HR, 25 Sept 2026): OT strictly after 7:00 PM.
@@ -568,7 +569,7 @@ def _apply_override(
                 out_day = d
         end = datetime.combine(out_day, last_out, tzinfo=IST)
         hours_worked = max(0.0, (end - start).total_seconds() / 3600.0)
-        ot_hours = _ot_hours(d, start, end, standard_hours_per_day, time_slot)
+        ot_hours = _ot_hours(d, start, end, day_standard, time_slot)
         extra_hours = _extra_hours_after_shift(d, start, end, time_slot, ot_eligible)
         first_in_iso, last_out_iso = start.isoformat(), end.isoformat()
         late = (hours_worked < day_standard) if is_flexible else (first_in > grace)
@@ -1035,7 +1036,7 @@ def compute_daily_attendance(
         last_out = punches[-1]
         day_standard = _standard_hours_for_day(d, standard_hours_per_day, time_slot, ot_eligible)
         hours_worked = max(0.0, (last_out - first_in).total_seconds() / 3600.0)
-        ot_hours = _ot_hours(d, first_in, last_out, standard_hours_per_day, time_slot)
+        ot_hours = _ot_hours(d, first_in, last_out, day_standard, time_slot)
         first_in_local = first_in.astimezone(IST).time()
 
         row = {
@@ -1069,7 +1070,7 @@ def compute_daily_attendance(
             if tail and max(tail) > first_in:
                 last_out = max(tail)
                 hours_worked = max(0.0, (last_out - first_in).total_seconds() / 3600.0)
-                ot_hours = _ot_hours(d, first_in, last_out, standard_hours_per_day, time_slot)
+                ot_hours = _ot_hours(d, first_in, last_out, day_standard, time_slot)
                 row.update({
                     "last_out": last_out.isoformat(), "hours_worked": round(hours_worked, 2), "ot_hours": round(ot_hours, 2),
                     "last_out_next_day": True,
