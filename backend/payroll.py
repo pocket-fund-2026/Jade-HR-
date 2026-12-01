@@ -203,23 +203,19 @@ def _standard_hours_for_day(
     return standard_hours_per_day
 
 
-def _ot_hours(d: date, start: datetime, end: datetime, day_standard: float, time_slot: str | None = None) -> float:
-    """OT begins after the usual shift on every day, including Saturday.
-
-    Assigned time slots use their shift-end clock cutoff (including the
-    explicit 7:40 PM slot exception). Flexible or missing slots use worked
-    hours beyond the employee's standard day.
+def _ot_hours(d: date, start: datetime, end: datetime, standard_hours: float, time_slot: str | None = None) -> float:
+    """OT = hours worked beyond the employee's standard day (standard_hours_per_day,
+    normally 8), counted from first punch to last punch. Restored 1 Dec 2026 after
+    the 4 Nov "OT starts at shift end" rule under-counted early arrivals (e.g. 08:05-20:04
+    gave 1h04m instead of ~4h). The one fixed-clock exception is the explicit
+    "10:00 AM – 7:40 PM" slot (HR, 25 Sept 2026): OT strictly after 7:00 PM.
     """
     weekday_cutoff = WEEKDAY_OT_CUTOFF_BY_TIME_SLOT.get(time_slot)
-    if weekday_cutoff is None and time_slot != FLEXIBLE_TIME_SLOT:
-        # Any other assigned shift: OT starts only after the shift's own end.
-        slot = _slot_times(time_slot)
-        weekday_cutoff = slot[1] if slot else None
     if weekday_cutoff is not None:
         cutoff = datetime.combine(d, weekday_cutoff, tzinfo=IST)
         return max(0.0, (end - max(start, cutoff)).total_seconds() / 3600.0)
     hours_worked = max(0.0, (end - start).total_seconds() / 3600.0)
-    return max(0.0, hours_worked - day_standard)
+    return max(0.0, hours_worked - standard_hours)
 
 
 def pay_period_bounds(year: int, month: int, calendar_month: bool = False) -> tuple[date, date]:
@@ -572,7 +568,7 @@ def _apply_override(
                 out_day = d
         end = datetime.combine(out_day, last_out, tzinfo=IST)
         hours_worked = max(0.0, (end - start).total_seconds() / 3600.0)
-        ot_hours = _ot_hours(d, start, end, day_standard, time_slot)
+        ot_hours = _ot_hours(d, start, end, standard_hours_per_day, time_slot)
         extra_hours = _extra_hours_after_shift(d, start, end, time_slot, ot_eligible)
         first_in_iso, last_out_iso = start.isoformat(), end.isoformat()
         late = (hours_worked < day_standard) if is_flexible else (first_in > grace)
@@ -1039,7 +1035,7 @@ def compute_daily_attendance(
         last_out = punches[-1]
         day_standard = _standard_hours_for_day(d, standard_hours_per_day, time_slot, ot_eligible)
         hours_worked = max(0.0, (last_out - first_in).total_seconds() / 3600.0)
-        ot_hours = _ot_hours(d, first_in, last_out, day_standard, time_slot)
+        ot_hours = _ot_hours(d, first_in, last_out, standard_hours_per_day, time_slot)
         first_in_local = first_in.astimezone(IST).time()
 
         row = {
@@ -1073,7 +1069,7 @@ def compute_daily_attendance(
             if tail and max(tail) > first_in:
                 last_out = max(tail)
                 hours_worked = max(0.0, (last_out - first_in).total_seconds() / 3600.0)
-                ot_hours = _ot_hours(d, first_in, last_out, day_standard, time_slot)
+                ot_hours = _ot_hours(d, first_in, last_out, standard_hours_per_day, time_slot)
                 row.update({
                     "last_out": last_out.isoformat(), "hours_worked": round(hours_worked, 2), "ot_hours": round(ot_hours, 2),
                     "last_out_next_day": True,
@@ -1108,7 +1104,7 @@ def compute_daily_attendance(
         else:
             prev_row = rows[-1] if rows and rows[-1].get("date") == (d - timedelta(days=1)).isoformat() else None
             if prev_row is not None:
-                prev_row = {**prev_row, "extra_hours": prev_row.get("ot_hours")}
+                prev_row = {**prev_row, "extra_hours": prev_row.get("extra_hours", prev_row.get("ot_hours"))}
         allowance = _extra_hours_late_allowance_minutes(prev_row, d, weekly_off_day, time_slot, holidays)
         excused = False
         if allowance:
