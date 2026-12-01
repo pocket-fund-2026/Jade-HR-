@@ -724,7 +724,7 @@ class OnboardingResolve(BaseModel):
     # process this form doesn't drive), password is their initial login.
     employee_code: Optional[str] = None
     password: Optional[str] = None
-    employee_category: str = "factory_retail"  # corporate | factory_retail
+    employee_category: str = "factory_retail"  # corporate | factory_retail | intern (preset: factory_retail + is_intern + intern shift)
 
 
 class LumpsumSave(BaseModel):

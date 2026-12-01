@@ -455,14 +455,27 @@ def get_submission(submission_id: str, user: dict = Depends(require_permission("
     return _sanitize_submission(submission, user)
 
 
-def _profile_row_from_submission(submission: dict, employee_id: str) -> dict:
+INTERN_TIME_SLOT = "Intern (10:00 AM – 6:00 PM)"  # must match payroll.SHIFT_START_BY_TIME_SLOT
+VALID_APPROVAL_CATEGORIES = ("corporate", "factory_retail", "intern")
+
+
+def _category_fields(category: str) -> tuple[str, bool]:
+    """(employee_category, is_intern). "Intern" is an approval preset, not a stored category: hr_employees.employee_category
+    is constrained to corporate/factory_retail (sql/009), and interns get the same non-corporate leave/late rules as
+    retail staff, so they are stored as factory_retail with is_intern set."""
+    if category == "intern":
+        return "factory_retail", True
+    return category, False
+
+
+def _profile_row_from_submission(submission: dict, employee_id: str, time_slot: str | None = None) -> dict:
     address = "\n".join(
         line for line in (
             submission.get("address_line1", ""), submission.get("address_line2", ""),
             submission.get("address_line3", ""), submission.get("address_line4", ""),
         ) if line
     )
-    return {
+    row = {
         "employee_id": employee_id,
         "date_of_birth": submission.get("date_of_birth"),
         "aadhar_no": submission.get("aadhar_no", ""),
@@ -474,9 +487,12 @@ def _profile_row_from_submission(submission: dict, employee_id: str) -> dict:
         "permanent_address": address,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    if time_slot:
+        row["time_slot"] = time_slot
+    return row
 
 
-def _attach_submission_to_employee(submission: dict, employee_id: str) -> None:
+def _attach_submission_to_employee(submission: dict, employee_id: str, category: str = "factory_retail") -> None:
     """Fills in the KYC/personal detail the onboarding form collected (DOB,
     bank, address, ...) onto an hr_employees row that already exists —
     either a bare biometric.py:_auto_provision_employees stub, or a normal
@@ -499,16 +515,20 @@ def _attach_submission_to_employee(submission: dict, employee_id: str) -> None:
     # Only back-fill fields the biometric/roster-sync record left blank —
     # never overwrite real data those processes already set.
     update_body = {k: v for k, v in fill.items() if v and not employee.get(k)}
+    _, is_intern = _category_fields(category)
+    if is_intern:
+        update_body["is_intern"] = True
     if update_body:
         supabase.table("hr_employees").update(update_body).eq("id", employee_id).execute()
 
     supabase.table("hr_employee_profile").upsert(
-        _profile_row_from_submission(submission, employee_id), on_conflict="employee_id"
+        _profile_row_from_submission(submission, employee_id, INTERN_TIME_SLOT if is_intern else None), on_conflict="employee_id"
     ).execute()
 
 
 def _create_employee_from_submission(submission: dict, body: OnboardingResolve) -> str:
     first_name, _, last_name = submission.get("full_name", "").strip().partition(" ")
+    category, is_intern = _category_fields(body.employee_category)
     employee_row = {
         "employee_code": body.employee_code,
         "first_name": first_name or submission.get("full_name", ""),
@@ -524,13 +544,14 @@ def _create_employee_from_submission(submission: dict, body: OnboardingResolve) 
         "phone": submission.get("mobile", ""),
         "email": submission.get("email", ""),
         "role": "employee",
-        "employee_category": body.employee_category,
+        "employee_category": category,
+        "is_intern": is_intern,
         "password_hash": hash_password(body.password),
     }
     inserted = supabase.table("hr_employees").insert(employee_row).execute()
     employee_id = inserted.data[0]["id"]
     supabase.table("hr_employee_profile").upsert(
-        _profile_row_from_submission(submission, employee_id), on_conflict="employee_id"
+        _profile_row_from_submission(submission, employee_id, INTERN_TIME_SLOT if is_intern else None), on_conflict="employee_id"
     ).execute()
     return employee_id
 
@@ -658,6 +679,8 @@ def resolve_submission(
         raise HTTPException(status_code=409, detail="Submission already resolved")
     if body.action not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="action must be 'approve' or 'reject'")
+    if body.action == "approve" and body.employee_category not in VALID_APPROVAL_CATEGORIES:
+        raise HTTPException(status_code=400, detail=f"employee_category must be one of: {', '.join(VALID_APPROVAL_CATEGORIES)}")
 
     created_employee_id = None
     issued = None
@@ -672,7 +695,7 @@ def resolve_submission(
             # this submission got resolved. Attach the onboarding details
             # to that row rather than trying to create a duplicate.
             created_employee_id = existing.data[0]["id"]
-            _attach_submission_to_employee(submission, created_employee_id)
+            _attach_submission_to_employee(submission, created_employee_id, body.employee_category)
         else:
             body.employee_code = code
             generated = not body.password

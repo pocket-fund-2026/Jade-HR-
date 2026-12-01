@@ -373,7 +373,11 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.get(`/api/onboarding/submissions/${id}`).then(({ data }) => setSubmission(data));
+    api.get(`/api/onboarding/submissions/${id}`).then(({ data }) => {
+      setSubmission(data);
+      // Pre-select Intern when the joiner's designation/department says so; HR can still change it.
+      if (/intern/i.test(`${data.designation || ""} ${data.department || ""}`)) setEmployeeCategory("intern");
+    });
   }, [id]);
 
   const resolve = async (action) => {
@@ -556,6 +560,7 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
                 >
                   <option value="factory_retail">Factory / Retail</option>
                   <option value="corporate">Corporate</option>
+                  <option value="intern">Intern (10:00 AM – 6:00 PM)</option>
                 </select>
               </div>
             </div>
