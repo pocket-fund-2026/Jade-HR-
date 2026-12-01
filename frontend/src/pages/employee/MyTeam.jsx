@@ -1,4 +1,6 @@
+import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link, useLocation, useOutletContext } from "react-router-dom";
 
 import EmptyState from "../../components/EmptyState.jsx";
 import PersonAvatar from "../../components/PersonAvatar.jsx";
@@ -57,6 +59,35 @@ function TeamLate() {
   );
 }
 
+// What is waiting for a decision, above the roster: most visits to "My team"
+// are to act on something, so the open items come first and link straight in.
+function WaitingForYou() {
+  const { pathname } = useLocation();
+  const base = pathname.startsWith("/admin") ? "/admin" : "/employee";
+  const p = (useOutletContext() || {}).pendingTeam || {};
+  const items = [
+    { n: p.leave, label: "leave request", to: `${base}/team-leave` },
+    { n: p.disputes, label: "attendance dispute", to: `${base}/team-disputes` },
+    { n: p.visits, label: "market-visit check-in", to: `${base}/team-market-visits` },
+  ].filter((i) => i.n > 0);
+  if (!items.length) return null;
+  return (
+    <div className="bg-paper rounded-sm shadow-card mb-6 border-l-4 border-ochre-500">
+      <p className="px-5 pt-3 text-xs font-semibold text-ink/70">Waiting for you</p>
+      <ul className="divide-y divide-ink/[0.07]">
+        {items.map((i) => (
+          <li key={i.to}>
+            <Link to={i.to} className="flex items-center justify-between gap-3 px-5 py-3 min-h-[44px] text-sm text-ink hover:bg-manila/40 transition-colors">
+              <span><strong className="font-nums">{i.n}</strong> {i.label}{i.n === 1 ? "" : "s"}</span>
+              <ChevronRight size={16} className="text-ink/45" aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function MyTeam() {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -73,6 +104,7 @@ export default function MyTeam() {
       <TeamTabs />
       <PageHeader title="My team" subtitle="The people who report to you." />
 
+      <WaitingForYou />
       <TeamLate />
 
       {loading ? (

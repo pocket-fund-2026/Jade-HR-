@@ -2,21 +2,25 @@ import { useEffect, useState } from "react";
 
 import EmptyState from "../../components/EmptyState.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
-import { ApprovalCard, CardList, DecisionBar, PageHeader, TeamTabs } from "../../components/TeamUI.jsx";
+import { AllCaughtUp, ApprovalCard, CardList, DecisionBar, MoreText, PageHeader, ReviewProgress, TeamTabs, oldestFirst, useReviewSession } from "../../components/TeamUI.jsx";
 import api from "../../lib/api.js";
-import { formatDate } from "../../lib/format.js";
+import { formatHolidayDate } from "../../lib/format.js";
 
-const range = (r) => (r.start_date === r.end_date ? formatDate(r.start_date) : `${formatDate(r.start_date)} – ${formatDate(r.end_date)}`);
+const range = (r) => (r.start_date === r.end_date ? formatHolidayDate(r.start_date) : `${formatHolidayDate(r.start_date)} – ${formatHolidayDate(r.end_date)}`);
 
 function ConfirmCard({ request, onResolved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const confirm = async (confirmed) => {
     setBusy(true);
+    setError("");
     try {
       await api.post(`/api/wfh-requests/${request.id}/confirm-completion`, { confirmed, note });
-      onResolved();
+      onResolved(request.id);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save — try again");
     } finally {
       setBusy(false);
     }
@@ -27,14 +31,17 @@ function ConfirmCard({ request, onResolved }) {
       person={request.hr_employees}
       title={range(request)}
       footer={
-        <DecisionBar
-          note={note} onNote={setNote} busy={busy} noteRequired={false}
-          onReject={() => confirm(false)} onApprove={() => confirm(true)}
-          rejectLabel="Not completed" approveLabel="Work completed"
-        />
+        <>
+          <DecisionBar
+            note={note} onNote={setNote} busy={busy} noteRequired={false}
+            onReject={() => confirm(false)} onApprove={() => confirm(true)}
+            rejectLabel="Not completed" approveLabel="Work completed"
+          />
+          {error && <p className="text-xs text-rust-500 mt-2">{error}</p>}
+        </>
       }
     >
-      {request.reason && <p>{request.reason}</p>}
+      <MoreText text={request.reason} />
     </ApprovalCard>
   );
 }
@@ -42,27 +49,39 @@ function ConfirmCard({ request, onResolved }) {
 export default function TeamWFH() {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reviewed, markReviewed] = useReviewSession();
 
-  const load = () => {
-    setLoading(true);
+  const load = (silent) => {
+    if (!silent) setLoading(true);
     api.get("/api/wfh-requests/my-team", { params: { status: "approved" } }).then(({ data }) => setRequests(data)).finally(() => setLoading(false));
   };
 
-  useEffect(load, []);
+  useEffect(() => { load(); }, []);
 
-  const awaiting = requests.filter((r) => r.work_completed === null || r.work_completed === undefined);
+  // Confirm the first day first (oldest WFH day at the top); the server sends newest first.
+  const awaiting = requests.filter((r) => r.work_completed === null || r.work_completed === undefined).sort(oldestFirst("start_date"));
   const confirmed = requests.filter((r) => r.work_completed !== null && r.work_completed !== undefined);
 
   return (
     <div>
       <TeamTabs />
-      <PageHeader title="Team WFH" subtitle="Approved work-from-home days from your team. Confirm whether the assigned work was done." />
+      <PageHeader title="Team WFH" subtitle="Approved work-from-home days from your team, oldest first. Confirm whether the assigned work was done." />
+      {!loading && <ReviewProgress reviewed={reviewed} remaining={awaiting.length} noun="WFH day" />}
+      {!loading && reviewed > 0 && awaiting.length === 0 ? (
+        <AllCaughtUp reviewed={reviewed} noun="WFH day" />
+      ) : (
       <CardList
         loading={loading}
         empty={<EmptyState title="Nothing to confirm" action={{ label: "Open team leave", to: "/employee/team-leave" }}>Approved work-from-home days from your team appear here so you can confirm the work was done.</EmptyState>}
       >
-        {awaiting.map((r) => <ConfirmCard key={r.id} request={r} onResolved={load} />)}
+        {awaiting.map((r) => (
+          <ConfirmCard
+            key={r.id} request={r}
+            onResolved={() => { markReviewed(); setRequests((rs) => rs.filter((x) => x.id !== r.id)); load(true); }}
+          />
+        ))}
       </CardList>
+      )}
 
       {confirmed.length > 0 && (
         <div className="mt-8">

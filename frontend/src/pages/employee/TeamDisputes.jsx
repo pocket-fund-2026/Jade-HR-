@@ -4,9 +4,9 @@ import { useOutletContext } from "react-router-dom";
 
 import EmptyState from "../../components/EmptyState.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
-import { ApprovalCard, CardList, DecisionBar, PageHeader, TeamTabs } from "../../components/TeamUI.jsx";
+import { AllCaughtUp, ApprovalCard, CardList, DecisionBar, MoreText, PageHeader, ReviewProgress, TeamTabs, Waiting, oldestFirst, useReviewSession } from "../../components/TeamUI.jsx";
 import api from "../../lib/api.js";
-import { formatDate } from "../../lib/format.js";
+import { formatHolidayDate } from "../../lib/format.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
 const TABS = [
@@ -25,12 +25,14 @@ const ISSUE = {
   other: "Something else",
 };
 
+const REJECT_REASONS = ["The biometric record shows a different time", "Was not at work that day", "No proof attached: please add a photo and resend", "Please speak to me first"];
+
 const timeInput = "w-full md:w-[8.5rem] rounded-sm border border-ink/15 bg-manila/40 px-3 py-2 min-h-[44px] text-sm font-nums focus:outline-none focus:ring-2 focus:ring-jade-500";
 
 function DisputeDetails({ d }) {
   return (
     <>
-      {d.reason && <p>{d.reason}</p>}
+      <MoreText text={d.reason} />
       {(d.claimed_in || d.claimed_out) && (
         <p className="text-xs text-ink/60 font-nums">
           Says: {d.claimed_in ? `in ${d.claimed_in.slice(0, 5)}` : ""}{d.claimed_in && d.claimed_out ? " · " : ""}{d.claimed_out ? `out ${d.claimed_out.slice(0, 5)}` : ""}
@@ -69,18 +71,18 @@ function DisputeCard({ dispute, onResolved }) {
   const [error, setError] = useState("");
   const pending = dispute.status === "pending";
 
-  const resolve = async (action) => {
+  const resolve = async (action, adminNote) => {
     setBusy(true);
     setError("");
     try {
       await api.put(`/api/me/team-disputes/${dispute.id}`, {
         action,
-        admin_note: note,
+        admin_note: adminNote,
         first_in: firstIn ? `${firstIn}:00` : null,
         last_out: lastOut ? `${lastOut}:00` : null,
         status_override: dispute.issue_type === "weekly_off" ? "weekoff" : "present",
       });
-      onResolved();
+      onResolved(dispute.id);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not settle this dispute");
       onResolved();
@@ -96,8 +98,8 @@ function DisputeCard({ dispute, onResolved }) {
   return (
     <ApprovalCard
       person={dispute.hr_employees}
-      meta={[ISSUE[dispute.issue_type] || dispute.issue_type.replace(/_/g, " "), dispute.hr_employees?.location].filter(Boolean).join(" · ")}
-      title={formatDate(dispute.date)}
+      meta={<>{[ISSUE[dispute.issue_type] || dispute.issue_type.replace(/_/g, " "), dispute.hr_employees?.location].filter(Boolean).join(" · ")}{pending && dispute.created_at && <> · <Waiting since={dispute.created_at} /></>}</>}
+      title={formatHolidayDate(dispute.date)}
       aside={!pending && (
         <div className="text-right flex-shrink-0">
           <StampBadge status={dispute.status}>{dispute.status}</StampBadge>
@@ -108,8 +110,8 @@ function DisputeCard({ dispute, onResolved }) {
         <>
           <DecisionBar
             note={note} onNote={setNote} busy={busy}
-            onReject={() => resolve("reject")} onApprove={() => resolve("approve")}
-            approveLabel="Approve"
+            onReject={(n) => resolve("reject", n)} onApprove={(n) => resolve("approve", n)}
+            approveLabel="Approve" rejectReasons={REJECT_REASONS}
             extra={dispute.issue_type !== "weekly_off" && dispute.issue_type !== "leave" && (
               <div className="grid grid-cols-2 gap-2 md:flex md:flex-shrink-0">
                 <label className="block text-[11px] text-ink/60">Confirm in<input type="time" value={firstIn} onChange={(e) => setFirstIn(e.target.value)} aria-label="Confirmed clock-in" className={`${timeInput} mt-0.5`} /></label>
@@ -134,12 +136,21 @@ export default function TeamDisputes() {
   const [tab, setTab] = useState("pending");
   const [disputes, setDisputes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reviewed, markReviewed] = useReviewSession(tab);
 
   const load = (silent) => {
     if (!silent) setLoading(true);
-    api.get("/api/me/team-disputes", { params: { status: tab } }).then(({ data }) => setDisputes(data)).finally(() => setLoading(false));
+    api.get("/api/me/team-disputes", { params: { status: tab } })
+      .then(({ data }) => setDisputes(tab === "pending" ? [...data].sort(oldestFirst("created_at")) : data))
+      .finally(() => setLoading(false));
   };
-  const onResolved = () => { load(); refetchPendingCount?.(); };
+  // A settled card leaves at once; a failed save (id undefined) just refreshes,
+  // since HR may have settled it first.
+  const onResolved = (id) => {
+    if (id) { setDisputes((ds) => ds.filter((d) => d.id !== id)); markReviewed(); }
+    load(true);
+    refetchPendingCount?.();
+  };
 
   useEffect(() => {
     load();
@@ -153,9 +164,13 @@ export default function TeamDisputes() {
       <TeamTabs />
       <PageHeader
         title="Team disputes"
-        subtitle="Attendance corrections from people who report to you. HR sees the same list; whoever settles one first closes it."
+        subtitle="Attendance corrections from people who report to you, longest-waiting first. HR sees the same list; whoever settles one first closes it."
       />
       <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex gap-1 mb-4" />
+      {tab === "pending" && !loading && <ReviewProgress reviewed={reviewed} remaining={disputes.length} noun="dispute" />}
+      {tab === "pending" && !loading && reviewed > 0 && disputes.length === 0 ? (
+        <AllCaughtUp reviewed={reviewed} noun="dispute" />
+      ) : (
       <CardList
         loading={loading}
         empty={
@@ -169,6 +184,7 @@ export default function TeamDisputes() {
       >
         {disputes.map((d) => <DisputeCard key={d.id} dispute={d} onResolved={onResolved} />)}
       </CardList>
+      )}
     </div>
   );
 }
