@@ -499,8 +499,7 @@ export default function Dashboard() {
                 </tbody>
               </table>
               <p className="text-[11px] text-ink/60 mt-3">
-                Earned only by working a weekly off or declared public holiday (up to 4 hours: ½ day; above 4 hours: 1 day). Use within 120 days, up to 2 days at a time; do not club with weekly offs, public holidays or festival breaks. Cannot be encashed or transferred. Apply by
-                requesting leave with type "Comp-Off" — your reporting manager and HR are notified for approval.
+                Earned only by working a weekly off or declared public holiday (up to 4 hours: ½ day; above 4 hours: 1 day). Use within 120 days, up to 2 days at a time; do not club with weekly offs, public holidays or festival breaks. Cannot be encashed or transferred. To apply, tell HR: they add the Comp-Off for you from the Leave section.
               </p>
             </div>
           )}
