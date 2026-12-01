@@ -619,6 +619,8 @@ def attendance_final_sheet(
         rows.append({
             "employee_code": sm["employee_code"], "name": sm["name"], "location": sm.get("location"),
             "department": sm.get("department"), **counts, "total_attendance": float(sm.get("paid_days") or 0),
+            # OT is reported on its own: it is not a day count and is not part of Total attendance (paid days).
+            "ot_hours": round(float(sm.get("total_ot_hours") or 0), 2),
         })
     rows.sort(key=lambda r: (r["name"] or "").lower())
     start, end = pay_period_bounds(year, month)

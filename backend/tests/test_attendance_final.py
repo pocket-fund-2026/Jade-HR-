@@ -33,6 +33,22 @@ def test_empty_days_are_zero():
     assert reports.attendance_final_counts(None)["present"] == 0
 
 
+def test_sheet_rows_carry_ot_hours_from_the_payslip_summary(monkeypatch):
+    class _Q:
+        def select(self, *_): return self
+        def eq(self, *_): return self
+        def execute(self): return type("R", (), {"data": []})()
+    monkeypatch.setattr(reports.supabase, "table", lambda *_: _Q())
+    monkeypatch.setattr(reports, "_fetch_all_compliance_profiles", lambda: {})
+    monkeypatch.setattr(reports, "_fetch_holidays", lambda: [])
+    monkeypatch.setattr(reports, "_all_summaries_for_month", lambda *a, **k: [
+        {"employee_code": "E1", "name": "A", "paid_days": 26, "total_ot_hours": 12.456, "daily": []},
+        {"employee_code": "E2", "name": "B", "paid_days": 20, "daily": []},
+    ])
+    out = reports.attendance_final_sheet(2026, 11, user={})
+    assert [r["ot_hours"] for r in out["rows"]] == [12.46, 0.0]
+
+
 def test_route_needs_the_restricted_reports_permission():
     route = next(r for r in reports.router.routes if getattr(r, "path", "") == "/api/reports/attendance-final")
     assert route.dependant.dependencies

@@ -11,6 +11,7 @@ const FIELD = "rounded-sm border border-ink/15 bg-paper px-3 py-2 text-sm text-i
 const COLS = [
   ["present", "Present days (after deductions)"], ["weekoff", "Week off"], ["pl", "PL"], ["holiday", "Holiday"], ["comp_off", "Comp-off taken"],
   ["half_day", "Half day"], ["deductions", "Deductions (days)"], ["absent", "Absent days"], ["total_attendance", "Total attendance (paid days)"],
+  ["ot_hours", "OT (hours)"],
 ];
 const fmt = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toString());
 
@@ -121,6 +122,7 @@ export default function AttendanceFinalReport() {
         Total attendance = Present + Week off + Holiday + PL + Comp-off + half of the Half days. Present is already after the late-coming deduction, so
         Present 6 with 0.5 deducted shows 5.5, and Deductions shows the 0.5. PL holds every paid leave type except comp-off. Half day counts half days and
         work-from-home days, which are paid half. Absent counts absent days, unpaid leave and the unpaid half of each half day. Present includes weekly offs worked.
+        OT (hours) is the overtime hours on the payslip for the cycle. It is separate from the day counts and is not part of Total attendance.
       </p>
     </div>
   );
