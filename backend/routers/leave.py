@@ -14,6 +14,7 @@ from paging import fetch_all_paged
 from workflow_log import record_step
 from config import IST
 from models import AbsenceUpload, CompOffGrant, LeaveRequestCreate, LeaveResolve
+import pl_engine
 from payroll import WEEKOFF_LOOKBACK_DAYS, _holidays_for_employee, apply_late_coming_policy, compute_daily_attendance, pay_period_bounds
 
 router = APIRouter(prefix="/api", tags=["leave"])
@@ -252,6 +253,8 @@ def paid_leave_balance_as_of(employee: dict, as_of: date) -> float:
     Final leave encashment and the Leave Ledger Report's opening balance.
     Replaces the old earned-only calculation now that Casual/Sick/Earned
     are merged into this one pool."""
+    if pl_engine.engine_active():
+        return round(pl_engine.balance_as_of(employee["id"], as_of), 2)
     allocated = paid_leave_allocated_to_date(employee, as_of)
     used = _paid_leave_used(employee["id"], as_of.year, as_of)
     return max(0.0, round(allocated - used, 2))
@@ -539,6 +542,8 @@ def create_leave_request(body: LeaveRequestCreate, user: dict = Depends(get_curr
                 status_code=400,
                 detail="Paid Leave is available after 3 months from date of joining",
             )
+        if pl_engine.engine_active() and not pl_engine.is_confirmed(target["id"]):
+            raise HTTPException(status_code=400, detail="Paid Leave is available only after your confirmation date is recorded")
         remaining = paid_leave_balance_as_of(target, date.today())
         if requested_days > remaining:
             raise HTTPException(status_code=400, detail=f"Not enough Paid Leave balance — {remaining} day(s) remaining")
@@ -739,6 +744,8 @@ def pl_ledger_for_period(employee: dict, year: int, month: int) -> dict:
     Single-employee path — does its own query. For a list of employees, use
     pl_ledger_for_period_bulk instead (one query for everyone, not N)."""
     period_start, period_end = pay_period_bounds(year, month)
+    if pl_engine.engine_active():
+        return pl_engine.ledger_for_period(employee["id"], period_start, period_end)
     day_before_start = period_start - timedelta(days=1)
     resp = (
         supabase.table("hr_leave_requests")
@@ -763,6 +770,8 @@ def pl_ledger_for_period_bulk(employees: list[dict], year: int, month: int) -> d
         return {}
 
     period_start, period_end = pay_period_bounds(year, month)
+    if pl_engine.engine_active():
+        return pl_engine.ledger_for_period_bulk([e["id"] for e in employees], period_start, period_end)
     day_before_start = period_start - timedelta(days=1)
     employee_ids = [e["id"] for e in employees]
     # No employee_id IN (...) filter: with ~230 UUIDs the URL exceeded the office
@@ -809,17 +818,30 @@ def my_leave_balance(user: dict = Depends(get_current_user)):
     year = today.year
     is_corporate = user.get("employee_category") == "corporate"
 
-    allocated = paid_leave_allocated_to_date(user, today)
-    carried_forward = get_carried_forward(user, year)
-    used_paid = _paid_leave_used(user["id"], year, today)
-
-    balances = [{
-        "leave_type": "paid",
-        "allocated": round(allocated, 2),
-        "carried_forward": round(carried_forward, 2),
-        "used": used_paid,
-        "remaining": round(max(0.0, allocated - used_paid), 2),
-    }]
+    if pl_engine.engine_active():
+        sim = pl_engine.simulate_for([user["id"]], today)[user["id"]]
+        in_year = [e for e in sim["events"] if e["date"].year == year and e["kind"] != "leave_uncovered"]
+        carried = sum(e["amount"] for e in in_year if e["kind"] == "opening")
+        credits = sum(e["amount"] for e in in_year if e["amount"] > 0)
+        used_paid = round(sum(-e["amount"] for e in in_year if e["amount"] < 0), 2)
+        balances = [{
+            "leave_type": "paid",
+            "allocated": round(credits, 2),
+            "carried_forward": round(carried, 2),
+            "used": used_paid,
+            "remaining": round(max(0.0, sim["balance"]), 2),
+        }]
+    else:
+        allocated = paid_leave_allocated_to_date(user, today)
+        carried_forward = get_carried_forward(user, year)
+        used_paid = _paid_leave_used(user["id"], year, today)
+        balances = [{
+            "leave_type": "paid",
+            "allocated": round(allocated, 2),
+            "carried_forward": round(carried_forward, 2),
+            "used": used_paid,
+            "remaining": round(max(0.0, allocated - used_paid), 2),
+        }]
 
     resp = (
         supabase.table("hr_leave_requests")
@@ -1152,6 +1174,9 @@ def fetch_approved_leaves(
         while d <= end:
             by_day[d] = r["leave_type"]
             d = date.fromordinal(d.toordinal() + 1)
+    if by_day and pl_engine.engine_active():
+        # Paid Leave the ledger can't cover (no balance / still on probation) is absent.
+        pl_engine.strip_uncovered_leave({employee_id: by_day}, to_d, [employee_id])
     return by_day
 
 
@@ -1175,4 +1200,6 @@ def fetch_all_approved_leaves_by_employee(
         while d <= end:
             by_employee[r["employee_id"]][d] = r["leave_type"]
             d = date.fromordinal(d.toordinal() + 1)
+    if by_employee and pl_engine.engine_active():
+        pl_engine.strip_uncovered_leave(by_employee, to_d, None)
     return by_employee

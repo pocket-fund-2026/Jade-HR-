@@ -1,0 +1,318 @@
+"""Ledger-driven Paid Leave (PL) engine.
+
+HR keeps the authoritative PL ledger (opening balance, monthly auto credits,
+credits/adjustments/encashments, "Adjusted in Payslip" debits) and it is
+imported into hr_leave_ledger (leave_type='paid'). From the import's cut-off
+the system continues the ledger itself:
+
+  * +2 PL on the 10th of every month, only for someone who is confirmed
+    (probation = no PL until confirmation_date is entered). Someone newly
+    confirmed after the import (no ledger rows) gets 2 PL for that month if
+    their first eligible date (later of joining / confirmation) is on or
+    before the 15th, otherwise 1; then 2 a month.
+  * People who are not in the imported ledger and were not newly confirmed
+    after it have no PL at all.
+  * Every approved Paid Leave day after the cut-off is charged one day, in
+    date order, against the running balance. A day the balance cannot cover
+    (or any day before confirmation) is NOT paid leave: the payslip counts it
+    as absent. Absent days are never converted into PL.
+  * From 1 Jan 2027 the unused balance above the location cap (HQ 15, others 7)
+    expires at year end.
+
+The engine is dormant until the import's READY marker row exists in
+hr_leave_ledger, so the data can be loaded first and switched on atomically.
+Deleting the marker row switches back to the previous formula engine.
+"""
+from __future__ import annotations
+
+import time
+from collections import defaultdict
+from datetime import date, timedelta
+
+from database import supabase
+from paging import fetch_all_paged
+
+LEDGER_IMPORT_TAG = "[LEDGER-IMPORT-2026]"
+LEDGER_READY_TAG = "[LEDGER-IMPORT-2026-READY]"
+
+# The imported ledger already contains HR's "Adjusted in Payslip" debits up to
+# the payslip dated 22-Oct-2026, so approved leave on or before this day is
+# never charged again. Charging by this system starts the next day.
+ADJUSTED_THROUGH = date(2026, 10, 22)
+# Last auto credit in the import is 10-Nov-2026; this system credits from Dec.
+VIRTUAL_CREDITS_FROM = date(2026, 12, 1)
+CREDIT_DAY = 10
+MONTHLY_CREDIT = 2.0
+FIRST_MONTH_CUTOFF_DAY = 15
+FIRST_MONTH_SHORT_CREDIT = 1.0
+EXPIRY_FROM_YEAR = 2027
+CAP_HQ = 15.0
+CAP_RETAIL = 7.0
+HQ_LOCATION = "Madhu Estate, Mumbai"
+MERGED_TYPES = ("paid", "casual", "sick", "earned")
+
+_EPS = 1e-9
+_marker_cache: dict = {"at": 0.0, "value": False}
+_MARKER_TTL = 30.0
+
+
+# ───────────────────────── activation ─────────────────────────
+
+def engine_active() -> bool:
+    """True once the ledger import has been completed (READY marker exists)."""
+    now = time.monotonic()
+    if now - _marker_cache["at"] < _MARKER_TTL:
+        return _marker_cache["value"]
+    try:
+        rows = (
+            supabase.table("hr_leave_ledger").select("id")
+            .eq("leave_type", "paid").ilike("remarks", f"%{LEDGER_READY_TAG}%").limit(1).execute().data
+        )
+        value = bool(rows)
+    except Exception:
+        # Can't tell: keep the last known answer rather than flip payslips.
+        return _marker_cache["value"]
+    _marker_cache.update(at=now, value=value)
+    return value
+
+
+def reset_marker_cache() -> None:
+    _marker_cache.update(at=0.0, value=False)
+
+
+# ───────────────────────── pure simulation ─────────────────────────
+
+def clean_desc(remarks: str | None) -> str:
+    return (remarks or "").replace(LEDGER_IMPORT_TAG, "").replace(LEDGER_READY_TAG, "").strip()
+
+
+def classify(row: dict) -> str:
+    r = clean_desc(row.get("remarks")).lower()
+    if r.startswith("opening balance"):
+        return "opening"
+    if r.startswith("adjusted in payslip"):
+        return "payslip_adj"
+    if r.startswith("encashment"):
+        return "encashment"
+    if r.startswith("auto credit"):
+        return "auto_credit"
+    if r.startswith("adjustment"):
+        return "adjustment"
+    return "credit" if float(row.get("amount") or 0) >= 0 else "debit"
+
+
+def carry_cap(location: str | None) -> float:
+    return CAP_HQ if location == HQ_LOCATION else CAP_RETAIL
+
+
+def _d(value) -> date | None:
+    if value in (None, ""):
+        return None
+    return value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
+
+
+def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
+    """Monthly credits this system adds after the import (see module doc)."""
+    conf = _d(info.get("confirmation_date"))
+    if conf is None:
+        return []
+    if not has_ledger and conf < VIRTUAL_CREDITS_FROM:
+        return []  # not in HR's ledger and not newly confirmed -> no PL
+    exit_date = _d(info.get("exit_date"))
+    out: list[dict] = []
+    if has_ledger:
+        first_eligible, first_amount = VIRTUAL_CREDITS_FROM, MONTHLY_CREDIT
+    else:
+        first_eligible = max(_d(info.get("date_of_joining")) or conf, conf)
+        first_amount = MONTHLY_CREDIT if first_eligible.day <= FIRST_MONTH_CUTOFF_DAY else FIRST_MONTH_SHORT_CREDIT
+    y, m = first_eligible.year, first_eligible.month
+    first = True
+    while date(y, m, 1) <= horizon:
+        cd = date(y, m, CREDIT_DAY)
+        if first:
+            cd = max(cd, first_eligible)
+        amount = first_amount if first else MONTHLY_CREDIT
+        first = False
+        if cd <= horizon and (exit_date is None or cd <= exit_date):
+            out.append({"date": cd, "order": 0, "kind": "auto_credit", "amount": amount, "desc": "Auto Credit"})
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, str]], horizon: date) -> dict:
+    """Walk the whole ledger in date order up to `horizon`.
+
+    info: confirmation_date, date_of_joining, exit_date, location.
+    ledger_rows: hr_leave_ledger rows (paid) — signed `amount`, `remarks`, `entry_date`.
+    leave_ranges: approved Paid Leave (start_date, end_date) of any merged type.
+    Returns events (each with running `balance`), covered/uncovered leave days
+    and the closing balance at the end of `horizon`.
+    """
+    rows = [r for r in ledger_rows if LEDGER_READY_TAG not in (r.get("remarks") or "")]
+    has_ledger = any(LEDGER_IMPORT_TAG in (r.get("remarks") or "") for r in rows)
+    pending: list[dict] = []
+    for r in rows:
+        d = _d(r["entry_date"])
+        if d > horizon:
+            continue
+        pending.append({"date": d, "order": 0, "kind": classify(r), "amount": float(r["amount"]), "desc": clean_desc(r.get("remarks"))})
+    pending += virtual_credits(info, has_ledger, horizon)
+    for year in range(EXPIRY_FROM_YEAR, horizon.year + 1):
+        if date(year, 1, 1) <= horizon:
+            pending.append({"date": date(year, 1, 1), "order": -1, "kind": "expiry_check", "amount": 0.0, "desc": ""})
+
+    leave_days: set[date] = set()
+    for start, end in leave_ranges:
+        s, e = _d(start), min(_d(end), horizon)
+        d = max(s, ADJUSTED_THROUGH + timedelta(days=1))
+        while d <= e:
+            leave_days.add(d)
+            d += timedelta(days=1)
+    for d in leave_days:
+        pending.append({"date": d, "order": 2, "kind": "leave", "amount": -1.0, "desc": "Paid Leave"})
+    pending.sort(key=lambda e: (e["date"], e["order"]))
+
+    conf = _d(info.get("confirmation_date"))
+    cap = carry_cap(info.get("location"))
+    balance = 0.0
+    events: list[dict] = []
+    covered: set[date] = set()
+    uncovered: set[date] = set()
+    for ev in pending:
+        kind = ev["kind"]
+        if kind == "expiry_check":
+            excess = round(balance - cap, 2)
+            if excess > _EPS:
+                balance -= excess
+                events.append({**ev, "kind": "expiry", "amount": -excess, "balance": round(balance, 2),
+                               "desc": f"Expired (carry-forward cap {cap:g})"})
+            continue
+        if kind == "leave":
+            if conf is not None and conf <= ev["date"] and balance >= 1 - _EPS:
+                balance -= 1
+                covered.add(ev["date"])
+                events.append({**ev, "balance": round(balance, 2)})
+            else:
+                uncovered.add(ev["date"])
+                events.append({**ev, "kind": "leave_uncovered", "amount": 0.0, "balance": round(balance, 2),
+                               "desc": "Paid Leave not covered (no balance / on probation) - counted absent"})
+            continue
+        balance += ev["amount"]
+        events.append({**ev, "balance": round(balance, 2)})
+    return {"events": events, "covered": covered, "uncovered": uncovered, "balance": round(balance, 2), "has_ledger": has_ledger}
+
+
+def period_ledger(result: dict, period_start: date, period_end: date) -> dict:
+    """Opening/Debit/Credit/Closing for one pay period from a simulate() result."""
+    opening = credit = debit = 0.0
+    for ev in result["events"]:
+        if ev["kind"] == "leave_uncovered":
+            continue
+        d, amt = ev["date"], ev["amount"]
+        if d < period_start or (ev["kind"] == "opening" and d <= period_end):
+            opening += amt
+        elif d <= period_end:
+            if amt >= 0:
+                credit += amt
+            else:
+                debit += -amt
+    closing = opening + credit - debit
+    return {"opening": round(opening, 2), "debit": round(debit, 2), "credit": round(credit, 2), "closing": round(closing, 2)}
+
+
+# ───────────────────────── data loading ─────────────────────────
+
+def _info_from(emp: dict | None, prof: dict | None) -> dict:
+    emp, prof = emp or {}, prof or {}
+    return {
+        "date_of_joining": emp.get("date_of_joining"),
+        "location": emp.get("location"),
+        "confirmation_date": prof.get("confirmation_date"),
+        "exit_date": prof.get("exit_date"),
+    }
+
+
+def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
+    """Everything simulate() needs. employee_ids=None loads the whole roster in
+    bulk (a handful of paged queries); a short list is fetched per employee."""
+    ctx = {"ledger": defaultdict(list), "info": {}, "leaves": defaultdict(list)}
+    bulk = employee_ids is None or len(employee_ids) > 5
+    wanted = set(employee_ids) if employee_ids is not None else None
+    if bulk:
+        for r in fetch_all_paged("hr_leave_ledger", "employee_id,amount,transaction_type,remarks,entry_date", ("id",),
+                                 lambda q: q.eq("leave_type", "paid")):
+            if wanted is None or r["employee_id"] in wanted:
+                ctx["ledger"][r["employee_id"]].append(r)
+        emps = {e["id"]: e for e in fetch_all_paged("hr_employees", "id,date_of_joining,location", ("id",), lambda q: q)}
+        profs = {p["employee_id"]: p for p in fetch_all_paged(
+            "hr_employee_profile", "employee_id,confirmation_date,exit_date", ("employee_id",), lambda q: q)}
+        for r in fetch_all_paged(
+            "hr_leave_requests", "employee_id,start_date,end_date", ("id",),
+            lambda q: q.in_("leave_type", list(MERGED_TYPES)).eq("status", "approved")
+            .gt("end_date", ADJUSTED_THROUGH.isoformat()).lte("start_date", horizon.isoformat()),
+        ):
+            if wanted is None or r["employee_id"] in wanted:
+                ctx["leaves"][r["employee_id"]].append((r["start_date"], r["end_date"]))
+        for eid in (wanted if wanted is not None else emps.keys()):
+            ctx["info"][eid] = _info_from(emps.get(eid), profs.get(eid))
+    else:
+        for eid in employee_ids:
+            for r in supabase.table("hr_leave_ledger").select("employee_id,amount,transaction_type,remarks,entry_date") \
+                    .eq("employee_id", eid).eq("leave_type", "paid").execute().data or []:
+                ctx["ledger"][eid].append(r)
+            emp = (supabase.table("hr_employees").select("id,date_of_joining,location").eq("id", eid).execute().data or [None])[0]
+            prof = (supabase.table("hr_employee_profile").select("employee_id,confirmation_date,exit_date")
+                    .eq("employee_id", eid).execute().data or [None])[0]
+            ctx["info"][eid] = _info_from(emp, prof)
+            for r in supabase.table("hr_leave_requests").select("start_date,end_date").eq("employee_id", eid) \
+                    .in_("leave_type", list(MERGED_TYPES)).eq("status", "approved") \
+                    .gt("end_date", ADJUSTED_THROUGH.isoformat()).lte("start_date", horizon.isoformat()).execute().data or []:
+                ctx["leaves"][eid].append((r["start_date"], r["end_date"]))
+    return ctx
+
+
+def simulate_for(employee_ids: list[str] | None, horizon: date, ctx: dict | None = None) -> dict[str, dict]:
+    ctx = ctx or load_context(employee_ids, horizon)
+    ids = employee_ids if employee_ids is not None else list(ctx["info"].keys())
+    return {eid: simulate(ctx["info"].get(eid, {}), ctx["ledger"].get(eid, []), ctx["leaves"].get(eid, []), horizon) for eid in ids}
+
+
+# ───────────────────────── public helpers used by leave.py ─────────────────────────
+
+def balance_as_of(employee_id: str, as_of: date) -> float:
+    return max(0.0, simulate_for([employee_id], as_of)[employee_id]["balance"])
+
+
+def is_confirmed(employee_id: str, as_of: date | None = None) -> bool:
+    prof = (supabase.table("hr_employee_profile").select("confirmation_date").eq("employee_id", employee_id).execute().data or [{}])[0]
+    c = _d(prof.get("confirmation_date"))
+    return c is not None and c <= (as_of or date.today())
+
+
+def ledger_for_period(employee_id: str, period_start: date, period_end: date) -> dict:
+    return period_ledger(simulate_for([employee_id], period_end)[employee_id], period_start, period_end)
+
+
+def ledger_for_period_bulk(employee_ids: list[str], period_start: date, period_end: date) -> dict[str, dict]:
+    sims = simulate_for(None, period_end)
+    return {eid: period_ledger(sims[eid], period_start, period_end) if eid in sims
+            else {"opening": 0.0, "debit": 0.0, "credit": 0.0, "closing": 0.0} for eid in employee_ids}
+
+
+def strip_uncovered_leave(by_employee: dict[str, dict[date, str]], horizon: date, employee_ids: list[str] | None) -> None:
+    """Remove from payroll's per-day leave maps every Paid Leave day the ledger
+    cannot cover, so the payslip counts those days as absent."""
+    if not by_employee:
+        return
+    ids = [e for e in (employee_ids if employee_ids is not None else by_employee.keys()) if e in by_employee]
+    if not ids:
+        return
+    sims = simulate_for(None if len(ids) > 5 else ids, horizon)
+    for eid in ids:
+        sim = sims.get(eid)
+        if not sim or not sim["uncovered"]:
+            continue
+        days = by_employee[eid]
+        for d in sim["uncovered"]:
+            if days.get(d) in MERGED_TYPES:
+                del days[d]

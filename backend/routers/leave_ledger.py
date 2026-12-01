@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from auth import require_permission
 from database import maybe_single_data, supabase
 from models import LeaveLedgerEntryCreate
+import pl_engine
 from routers.leave import (
     MERGED_PAID_LEAVE_TYPES, _days_in_range, _pl_accrued_to_date, get_carried_forward, paid_leave_balance_as_of,
 )
@@ -158,6 +159,49 @@ def _manual_rows(employee_id: str, leave_type: str, year: int) -> list[dict]:
     return rows
 
 
+def _engine_report(employee: dict, employee_id: str, year: int) -> dict:
+    """Leave Ledger report straight from the ledger engine (pl_engine): HR's
+    imported rows, the monthly auto credits this system adds, Paid Leave days
+    charged against the balance, and year-end expiry. Same row/total shape as
+    the legacy report; uncovered Paid Leave days are listed with zero amounts
+    because the payslip counts them as absent."""
+    sim = pl_engine.simulate_for([employee_id], date(year, 12, 31))[employee_id]
+    prior = [e for e in sim["events"] if e["date"].year < year and e["kind"] != "leave_uncovered"]
+    opening_balance = prior[-1]["balance"] if prior else 0.0
+    rows = []
+    for ev in sim["events"]:
+        if ev["date"].year != year:
+            continue
+        amt, kind = ev["amount"], ev["kind"]
+        row = {"date": ev["date"].isoformat(), "description": ev["desc"] or kind.replace("_", " ").title(),
+               "cr": 0, "debit": 0, "adjusted_in_payslip": 0, "leave_approved": 0}
+        if kind == "payslip_adj":
+            row["adjusted_in_payslip"] = -amt
+        elif kind == "leave":
+            row["description"] = f"Adjusted in Payslip (Paid Leave {ev['date'].isoformat()})"
+            row["adjusted_in_payslip"] = 1
+            row["leave_approved"] = 1
+        elif kind == "leave_uncovered":
+            pass
+        elif amt >= 0:
+            row["cr"] = amt
+        else:
+            row["debit"] = -amt
+        rows.append(row)
+    total_cr = round(sum(r["cr"] for r in rows), 2)
+    total_debit = round(sum(r["debit"] for r in rows), 2)
+    total_adjusted = round(sum(r["adjusted_in_payslip"] for r in rows), 2)
+    total_approved = round(sum(r["leave_approved"] for r in rows), 2)
+    closing_balance = round(opening_balance + total_cr - total_debit - max(total_adjusted, total_approved), 2)
+    return {
+        "employee_code": employee["employee_code"],
+        "employee_name": f"{employee['first_name']} {employee.get('last_name', '')}".strip(),
+        "leave_type": "paid", "year": year, "opening_balance": round(opening_balance, 2), "rows": rows,
+        "total_cr": total_cr, "total_debit": total_debit, "total_adjusted_in_payslip": total_adjusted,
+        "total_leave_approved": total_approved, "closing_balance": closing_balance,
+    }
+
+
 @router.get("/report/{employee_id}")
 def leave_ledger_report(
     employee_id: str,
@@ -169,6 +213,9 @@ def leave_ledger_report(
     employee = maybe_single_data(emp_resp)
     if not employee:
         raise HTTPException(status_code=404, detail="Employee not found")
+
+    if leave_type == "paid" and pl_engine.engine_active():
+        return _engine_report(employee, employee_id, year)
 
     opening_balance = (
         paid_leave_balance_as_of(employee, date(year - 1, 12, 31)) if leave_type == "paid" else 0.0

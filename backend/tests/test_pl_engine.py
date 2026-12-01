@@ -1,0 +1,86 @@
+from datetime import date
+
+import pl_engine as pe
+
+T = pe.LEDGER_IMPORT_TAG
+
+
+def row(desc, amount, d):
+    return {"remarks": f"{desc} {T}", "amount": amount, "entry_date": d, "transaction_type": "credit"}
+
+
+LEDGER = [row("Opening Balance", 6, "2026-01-01"), row("Auto Credit", 2, "2026-11-10")]
+CONF = {"confirmation_date": "2025-01-01", "location": "Madhu Estate, Mumbai", "date_of_joining": "2024-01-01"}
+
+
+def test_ledger_balance_is_sum_of_rows():
+    assert pe.simulate(CONF, LEDGER, [], date(2026, 11, 30))["balance"] == 8
+
+
+def test_monthly_auto_credit_continues_after_import():
+    sim = pe.simulate(CONF, LEDGER, [], date(2027, 1, 31))
+    # Dec + Jan credits (+4); 12 <= HQ cap 15 so nothing expires on 1 Jan.
+    assert sim["balance"] == 12
+
+
+def test_leave_charged_after_cutoff_not_before():
+    leaves = [("2026-10-20", "2026-10-22"), ("2026-12-01", "2026-12-02")]
+    sim = pe.simulate(CONF, LEDGER, leaves, date(2026, 12, 5))
+    assert sim["covered"] == {date(2026, 12, 1), date(2026, 12, 2)}
+    assert sim["balance"] == 6
+
+
+def test_shortfall_goes_to_absent_not_negative():
+    one = [row("Opening Balance", 1, "2026-01-01")]
+    leaves = [("2026-11-02", "2026-11-04")]
+    sim = pe.simulate(CONF, one, leaves, date(2026, 11, 30))
+    assert sim["covered"] == {date(2026, 11, 2)}
+    assert sim["uncovered"] == {date(2026, 11, 3), date(2026, 11, 4)}
+    assert sim["balance"] == 0
+
+
+def test_probation_has_no_pl_even_with_balance():
+    prob = {**CONF, "confirmation_date": None}
+    sim = pe.simulate(prob, LEDGER, [("2026-11-02", "2026-11-02")], date(2026, 11, 30))
+    assert sim["uncovered"] == {date(2026, 11, 2)}
+    assert pe.simulate(prob, LEDGER, [], date(2027, 3, 1))["balance"] == 8  # no new credits
+
+
+def test_not_in_ledger_gets_nothing():
+    old = {**CONF, "confirmation_date": "2026-05-01"}
+    sim = pe.simulate(old, [], [("2026-12-02", "2026-12-02")], date(2027, 2, 1))
+    assert sim["balance"] == 0 and sim["uncovered"] == {date(2026, 12, 2)}
+
+
+def test_new_confirmation_on_or_before_15th_gets_two_then_two():
+    c = {"confirmation_date": "2026-12-15", "date_of_joining": "2026-09-01", "location": "Ahmedabad"}
+    sim = pe.simulate(c, [], [], date(2027, 1, 31))
+    assert [e["amount"] for e in sim["events"]] == [2.0, 2.0]
+
+
+def test_new_confirmation_after_15th_gets_one():
+    c = {"confirmation_date": "2026-12-16", "date_of_joining": "2026-09-01", "location": "Ahmedabad"}
+    sim = pe.simulate(c, [], [], date(2027, 1, 31))
+    assert [e["amount"] for e in sim["events"]] == [1.0, 2.0]
+    assert sim["events"][0]["date"] == date(2026, 12, 16)
+
+
+def test_year_end_cap_expires_excess():
+    big = [row("Opening Balance", 30, "2026-01-01")]
+    retail = {**CONF, "location": "Ahmedabad"}
+    sim = pe.simulate(retail, big, [], date(2027, 1, 1))
+    assert sim["balance"] == 7 + 0 and any(e["kind"] == "expiry" for e in sim["events"])
+    hq = pe.simulate(CONF, big, [], date(2027, 1, 1))
+    assert hq["balance"] == 15
+
+
+def test_credit_stops_after_exit():
+    c = {**CONF, "exit_date": "2026-12-20"}
+    sim = pe.simulate(c, LEDGER, [], date(2027, 3, 1))
+    assert sim["balance"] == 10  # only the Dec credit
+
+
+def test_period_ledger_opening_credit_debit_closing():
+    sim = pe.simulate(CONF, LEDGER, [("2026-12-12", "2026-12-12")], date(2026, 12, 22))
+    led = pe.period_ledger(sim, date(2026, 11, 23), date(2026, 12, 22))
+    assert led == {"opening": 8.0, "credit": 2.0, "debit": 1.0, "closing": 9.0}
