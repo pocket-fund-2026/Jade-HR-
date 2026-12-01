@@ -1,5 +1,5 @@
 import EmptyState from "../../components/EmptyState.jsx";
-import { Check, Paperclip, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
@@ -84,9 +84,11 @@ function ResolveRow({ dispute, onResolved }) {
   const [lastOut, setLastOut] = useState(dispute.claimed_out?.slice(0, 5) || "");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const resolve = async (action) => {
     setBusy(true);
+    setError("");
     try {
       await api.put(`/api/disputes/${dispute.id}`, {
         action,
@@ -95,10 +97,10 @@ function ResolveRow({ dispute, onResolved }) {
         last_out: lastOut ? `${lastOut}:00` : null,
         status_override: dispute.issue_type === "weekly_off" ? "weekoff" : "present",
       });
-      onResolved();
+      const who = `${dispute.hr_employees?.first_name || ""} ${dispute.hr_employees?.last_name || ""}`.trim();
+      onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${who ? `${who}’s` : "the"} dispute for ${formatDate(dispute.date)}.`);
     } catch (err) {
-      window.alert(err.response?.data?.detail || "Could not settle this dispute");
-      onResolved();
+      setError(err.response?.data?.detail || "Could not settle this dispute. Nothing changed, try again.");
     } finally {
       setBusy(false);
     }
@@ -158,6 +160,7 @@ function ResolveRow({ dispute, onResolved }) {
             className="w-24 rounded-sm border border-ink/15 bg-manila/40 px-4 py-1.5 text-xs font-nums focus:outline-none focus:ring-2 focus:ring-jade-500"
           />
         </div>
+        <p className="text-[10.5px] text-ink/50 mt-1 max-w-[13rem]">Pre-filled from the employee’s claim. Correct them before approving.</p>
       </td>
       <td className="px-5 py-3.5">
         {isOwn ? (
@@ -170,14 +173,7 @@ function ResolveRow({ dispute, onResolved }) {
           aria-label="Remark (optional)" placeholder="Remark (optional)"
           className="w-56 mb-2 rounded-sm border border-ink/15 bg-manila/40 px-4 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-jade-500"
         />
-        <div className="flex gap-8">
-          <button
-            disabled={busy}
-            onClick={() => resolve("reject")}
-            className="flex items-center gap-1 bg-paper border border-rust-500 text-rust-500 px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-rust-50 disabled:opacity-50 transition-colors"
-          >
-            <X size={13} /> Reject dispute
-          </button>
+        <div className="flex gap-6">
           <button
             disabled={busy}
             onClick={() => resolve("approve")}
@@ -185,7 +181,15 @@ function ResolveRow({ dispute, onResolved }) {
           >
             <Check size={13} /> Approve dispute
           </button>
+          <button
+            disabled={busy}
+            onClick={() => resolve("reject")}
+            className="flex items-center gap-1 bg-paper border border-rust-500 text-rust-500 px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-rust-50 disabled:opacity-50 transition-colors"
+          >
+            <X size={13} /> Reject dispute
+          </button>
         </div>
+        {error && <p role="alert" className="text-xs text-rust-500 mt-2 max-w-[16rem]">{error}</p>}
         </div>
         )}
       </td>
@@ -209,6 +213,8 @@ export default function Disputes() {
   const [issueType, setIssueType] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [flash, setFlash] = useState("");
+  const [moreFilters, setMoreFilters] = useState(false);
   const skipNextLoad = useRef(hasLayoutData);
 
   const load = (silent) => {
@@ -226,6 +232,12 @@ export default function Disputes() {
     const interval = setInterval(() => load(true), POLL_MS);
     return () => clearInterval(interval);
   }, [tab]);
+
+  useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(""), 8000);
+    return () => clearTimeout(t);
+  }, [flash]);
 
   const locations = useMemo(
     () => [...new Set(disputes.map((d) => d.hr_employees?.location).filter(Boolean))].sort(),
@@ -247,8 +259,13 @@ export default function Disputes() {
       if (dateTo && d.date > dateTo) return false;
       if (q && !`${e.first_name || ""} ${e.last_name || ""} ${e.employee_code || ""}`.toLowerCase().includes(q)) return false;
       return true;
-    });
-  }, [disputes, location, department, issueType, dateFrom, dateTo, search]);
+    }).sort((a, b) => (tab === "pending"
+      // Pending: oldest attendance date first, so the ones closest to the
+      // payroll cut-off are settled first.
+      ? (a.date || "").localeCompare(b.date || "")
+      : (b.date || "").localeCompare(a.date || "")));
+  }, [tab, disputes, location, department, issueType, dateFrom, dateTo, search]);
+  const advancedActive = department !== "all" || issueType !== "all" || dateFrom || dateTo;
   const hasFilters = search || location !== "all" || department !== "all" || issueType !== "all" || dateFrom || dateTo;
   const clearFilters = () => { setSearch(""); setLocation("all"); setDepartment("all"); setIssueType("all"); setDateFrom(""); setDateTo(""); };
   const inputCls = "rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
@@ -258,22 +275,40 @@ export default function Disputes() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h2 className="font-display text-2xl text-ink">Attendance disputes</h2>
-          <p className="text-xs text-ink/70 font-nums mt-0.5">Employee-reported missed punches</p>
+          <p className="text-xs text-ink/70 font-nums mt-0.5">Employee-reported missed punches. Pending ones are listed oldest date first.</p>
         </div>
       </div>
 
-      <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex gap-1 mb-4" />
+      <SlidingTabs
+        tabs={TABS.map((t) => (t.key === "pending" && tab === "pending" && !loading ? { ...t, label: `Pending · ${disputes.length}` } : t))}
+        value={tab}
+        onChange={(t) => { setTab(t); setFlash(""); }}
+        className="flex gap-1 mb-4"
+      />
+
+      {flash && (
+        <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
+          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-end gap-4 mb-4">
         <input type="search" aria-label="Search employee" placeholder="Search name or employee code" value={search}
           onChange={(e) => setSearch(e.target.value)} className={`${inputCls} w-64`} />
-        <select aria-label="Filter by department" value={department} onChange={(e) => setDepartment(e.target.value)} className={inputCls}>
-          <option value="all">All departments</option>
-          {departments.map((x) => <option key={x} value={x}>{x}</option>)}
-        </select>
         <select aria-label="Filter by location" value={location} onChange={(e) => setLocation(e.target.value)} className={inputCls}>
           <option value="all">All locations</option>
           {locations.map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+        <button type="button" onClick={() => setMoreFilters((v) => !v)} aria-expanded={moreFilters || !!advancedActive}
+          className="flex items-center gap-1 text-sm text-ink/70 hover:text-ink pb-2">
+          <ChevronDown size={14} className={`transition-transform ${moreFilters || advancedActive ? "rotate-180" : ""}`} />
+          More filters{advancedActive ? " (on)" : ""}
+        </button>
+        {(moreFilters || advancedActive) && (
+          <>
+        <select aria-label="Filter by department" value={department} onChange={(e) => setDepartment(e.target.value)} className={inputCls}>
+          <option value="all">All departments</option>
+          {departments.map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
         <select aria-label="Filter by issue" value={issueType} onChange={(e) => setIssueType(e.target.value)} className={inputCls}>
           <option value="all">All issues</option>
@@ -281,7 +316,10 @@ export default function Disputes() {
         </select>
         <label className="text-xs text-ink/70">From <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className={`${inputCls} ml-1`} /></label>
         <label className="text-xs text-ink/70">To <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className={`${inputCls} ml-1`} /></label>
+          </>
+        )}
         {hasFilters && <button onClick={clearFilters} className="text-sm text-jade-700 hover:underline pb-2">Clear filters</button>}
+        {hasFilters && !loading && <span className="text-xs text-ink/60 pb-2.5">Showing {filtered.length} of {disputes.length}</span>}
       </div>
 
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
@@ -301,9 +339,21 @@ export default function Disputes() {
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={6}>Loading ledger…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={6}><EmptyState title={hasFilters ? "No disputes match these filters" : `No ${tab} disputes`} action={hasFilters ? { label: "Clear filters", onClick: clearFilters } : tab !== "pending" ? { label: "Show pending disputes", onClick: () => setTab("pending") } : { label: "Open attendance report", to: "/admin/reports/attendance" }}>{hasFilters ? "Try widening the search or removing a filter." : tab === "pending" ? "Employees report missed punches from their own attendance page." : `Disputes you ${tab} will be listed here.`}</EmptyState></td></tr>
+              <tr><td colSpan={6}><EmptyState title={hasFilters ? "No disputes match these filters" : tab === "pending" ? "All caught up" : `No ${tab} disputes`} action={hasFilters ? { label: "Clear filters", onClick: clearFilters } : tab !== "pending" ? { label: "Show pending disputes", onClick: () => setTab("pending") } : { label: "Open attendance report", to: "/admin/reports/attendance" }}>{hasFilters ? "Try widening the search or removing a filter." : tab === "pending" ? "Employees report missed punches from their own attendance page." : `Disputes you ${tab} will be listed here.`}</EmptyState></td></tr>
             ) : tab === "pending" ? (
-              filtered.map((d) => <ResolveRow key={d.id} dispute={d} onResolved={load} />)
+              filtered.map((d) => (
+                <ResolveRow
+                  key={d.id}
+                  dispute={d}
+                  onResolved={(msg) => {
+                    if (typeof msg === "string") {
+                      const left = Math.max(0, disputes.length - 1);
+                      setFlash(`${msg} ${left ? `${left} still waiting.` : "That was the last one, the queue is clear."}`);
+                    }
+                    load(true);
+                  }}
+                />
+              ))
             ) : (
               filtered.map((d) => (
                 <tr key={d.id} className="border-b border-ink/[0.06] last:border-0">

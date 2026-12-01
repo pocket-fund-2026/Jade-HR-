@@ -1,4 +1,4 @@
-import { ArrowDownUp, Check, ShieldAlert, Users, X } from "lucide-react";
+import { ArrowDownUp, Check, CheckCircle2, ShieldAlert, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
@@ -144,12 +144,16 @@ function ReportsTo({ name, email }) {
 function ResolveRow({ request, onResolved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const resolve = async (action) => {
     setBusy(true);
+    setError("");
     try {
       await api.put(`/api/leave-requests/${request.id}`, { action, admin_note: note });
-      onResolved();
+      onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${fullName(request) ? `${fullName(request)}’s` : "the"} ${LEAVE_LABELS[request.leave_type] || "leave"} (${formatDate(request.start_date)}–${formatDate(request.end_date)}).`);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save this decision. Nothing changed, try again.");
     } finally {
       setBusy(false);
     }
@@ -202,6 +206,7 @@ function ResolveRow({ request, onResolved }) {
             <X size={13} /> Reject leave
           </button>
         </div>
+        {error && <p role="alert" className="text-xs text-rust-500 mt-2 max-w-[16rem]">{error}</p>}
       </td>
     </tr>
   );
@@ -267,12 +272,21 @@ export default function Leave() {
   const [requests, setRequests] = useState(() => (hasLayoutData ? layoutPendingLeave : []));
   const [loading, setLoading] = useState(!hasLayoutData);
   const [location, setLocation] = useState("all");
-  const [sort, setSort] = useState("newest");
+  // Pending opens oldest-first (waiting longest = most urgent); decided tabs
+  // open most-recent-first.
+  const [sort, setSort] = useState("oldest");
+  const [flash, setFlash] = useState("");
   const [groupBy, setGroupBy] = useState("manager");
   const [team, setTeam] = useState("");
   const [q, setQ] = useState("");
   const [attention, setAttention] = useState("");
   const skipNextLoad = useRef(hasLayoutData);
+
+  useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(""), 8000);
+    return () => clearTimeout(t);
+  }, [flash]);
 
   const load = (silent) => {
     if (!silent) setLoading(true);
@@ -338,7 +352,18 @@ export default function Leave() {
         </div>
       </div>
 
-      <SlidingTabs tabs={TABS} value={tab} onChange={(t) => { setTab(t); setTeam(""); setAttention(""); }} className="flex gap-1 mb-4" />
+      <SlidingTabs
+        tabs={TABS.map((t) => (t.key === "pending" && tab === "pending" && !loading ? { ...t, label: `Pending · ${requests.length}` } : t))}
+        value={tab}
+        onChange={(t) => { setTab(t); setTeam(""); setAttention(""); setFlash(""); setSort(t === "pending" ? "oldest" : "newest"); }}
+        className="flex gap-1 mb-4"
+      />
+
+      {flash && (
+        <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
+          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+        </p>
+      )}
 
       {tab === "pending" && (overdueCount > 0 || pastCount > 0) && (
         <div className="flex flex-wrap items-center gap-2 mb-4 rounded-sm border border-rust-500/30 bg-rust-500/[0.05] px-4 py-3 text-sm">
@@ -395,9 +420,25 @@ export default function Leave() {
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={7}>Loading ledger…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={7}><EmptyState title={`No ${tab} leave requests`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Requests show here once an employee applies.</EmptyState></td></tr>
+              <tr><td colSpan={7}>{(team || q || attention || location !== "all") && requests.length > 0 ? (
+                <EmptyState title="No leave requests match" action={{ label: "Clear filters", onClick: () => { setTeam(""); setQ(""); setAttention(""); setLocation("all"); } }}>The search, location or team filter is hiding {requests.length} {tab} request{requests.length === 1 ? "" : "s"}.</EmptyState>
+              ) : tab === "pending" ? (
+                <EmptyState title="All caught up" action={{ label: "View approved", onClick: () => { setTab("approved"); setSort("newest"); } }}>No leave request is waiting for a decision.</EmptyState>
+              ) : (
+                <EmptyState title={`No ${tab} leave requests`} action={{ label: "View pending", onClick: () => { setTab("pending"); setSort("oldest"); } }}>Requests show here once an employee applies.</EmptyState>
+              )}</td></tr>
             ) : tab === "pending" ? (
-              filtered.map((r) => <ResolveRow key={r.id} request={r} onResolved={load} />)
+              filtered.map((r) => (
+                <ResolveRow
+                  key={r.id}
+                  request={r}
+                  onResolved={(msg) => {
+                    const left = Math.max(0, requests.length - 1);
+                    setFlash(`${msg} ${left ? `${left} still waiting.` : "That was the last one, the queue is clear."}`);
+                    load(true);
+                  }}
+                />
+              ))
             ) : (
               filtered.map((r) => (
                 <tr key={r.id} className="border-b border-ink/[0.06] last:border-0">

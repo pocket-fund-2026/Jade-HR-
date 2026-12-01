@@ -56,7 +56,10 @@ function useGroups(pending) {
       const items = pending[t.key] || [];
       return { ...t, items, fresh: items.filter((i) => itemTime(i) > seenAt) };
     })
-    .filter((g) => g.items.length > 0), [pending, seenAt]);
+    .filter((g) => g.items.length > 0)
+    // New arrivals first, then the queue whose oldest item has waited longest.
+    .map((g) => ({ ...g, oldest: g.items.reduce((m, i) => { const v = itemTime(i); return v && (!m || v < m) ? v : m; }, "") }))
+    .sort((a, b) => (b.fresh.length > 0) - (a.fresh.length > 0) || (a.oldest || "9").localeCompare(b.oldest || "9")), [pending, seenAt]);
   return {
     groups,
     totalPending: groups.reduce((n, g) => n + g.items.length, 0),
@@ -186,7 +189,10 @@ export default function NotificationBell({ pending, variant = "desktop" }) {
         {open && (
           <div className={`pop-in absolute z-50 mt-2 w-[360px] max-w-[calc(100vw-2rem)] bg-paper rounded-sm shadow-stamp border border-ink/10 ${variant === "sidebar" ? "left-0" : "right-0"}`}>
             <div className="flex items-center justify-between px-4 py-3 border-b border-ink/10">
-              <p className="font-display text-base text-ink">Waiting for you</p>
+              <p className="font-display text-base text-ink">
+                Waiting for you
+                {totalPending > 0 && <span className="ml-1.5 font-sans text-xs text-ink/55 font-nums">{totalPending} item{totalPending === 1 ? "" : "s"}</span>}
+              </p>
               {totalFresh > 0 && (
                 <button type="button" onClick={() => markAllSeen()} className="flex items-center gap-1 text-xs font-semibold text-jade-700 hover:underline">
                   <CheckCheck size={13} /> Mark all seen

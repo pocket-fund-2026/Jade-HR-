@@ -1,4 +1,4 @@
-import { Trash2 } from "lucide-react";
+import { CheckCircle2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
@@ -43,17 +43,18 @@ function EntryForm({ employees, onAdded }) {
     setSaving(true);
     setError("");
     try {
+      const amt = Number(amount);
       await api.post("/api/leave-ledger", {
         employee_id: employeeId,
         leave_type: leaveType,
         transaction_type: transactionType,
-        amount: Number(amount),
+        amount: amt,
         remarks,
         entry_date: entryDate,
       });
       setAmount("");
       setRemarks("");
-      onAdded();
+      onAdded(`Added ${amt > 0 ? "+" : ""}${amt.toFixed(2)} ${LEAVE_LABELS[leaveType] || leaveType} for ${selectedEmployee ? `${selectedEmployee.first_name} ${selectedEmployee.last_name || ""}`.trim() : "the employee"}.`);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not add entry");
     } finally {
@@ -116,12 +117,15 @@ function EntryForm({ employees, onAdded }) {
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="e.g. 2.00 or -2.00"
+            aria-describedby="fld-113-hint"
             className="w-full rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink font-nums focus:outline-none focus:ring-2 focus:ring-jade-500"
           />
+          <p id="fld-113-hint" className="text-[11px] text-ink/55 mt-1">Positive adds days to the balance, negative takes them away. Half days allowed.</p>
         </div>
         <div>
           <label htmlFor="fld-123" className="block text-xs font-semibold text-ink/70 mb-1.5">Remarks</label>
           <input id="fld-123"
+            placeholder="Why, for the audit trail"
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
             className="w-full rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
@@ -149,7 +153,10 @@ export default function LeaveEntry() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState("both");
+  // Active employees by default: entries for people who have left are rarely
+  // looked at, and the toggle is one click away.
+  const [status, setStatus] = useState("active");
+  const [flash, setFlash] = useState("");
   const [employeeFilter, setEmployeeFilter] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -171,10 +178,16 @@ export default function LeaveEntry() {
   };
 
   useEffect(load, [status, employeeFilter, page, pageSize]);
+  useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(""), 8000);
+    return () => clearTimeout(t);
+  }, [flash]);
 
   const remove = async (id) => {
     if (!(await confirm("Delete this leave transaction entry?", { danger: true, confirmLabel: "Delete" }))) return;
     await api.delete(`/api/leave-ledger/${id}`);
+    setFlash("Entry deleted. The balance no longer counts it.");
     load();
   };
 
@@ -185,10 +198,19 @@ export default function LeaveEntry() {
       <h2 className="font-display text-2xl text-ink mb-1">Leave entry</h2>
       <p className="text-sm text-ink/70 mb-6">Manually credit, debit, or adjust an employee’s leave balance.</p>
 
-      <EntryForm employees={employees} onAdded={() => { setPage(1); load(); }} />
+      <EntryForm employees={employees} onAdded={(msg) => { setFlash(msg); setPage(1); load(); }} />
+
+      {flash && (
+        <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
+          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-        <p className="font-display text-lg text-ink">Leave transaction log</p>
+        <p className="font-display text-lg text-ink">
+          Leave transaction log
+          {!loading && <span className="ml-2 font-sans text-xs text-ink/55 font-nums">{total} entr{total === 1 ? "y" : "ies"}</span>}
+        </p>
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex rounded-sm border border-ink/15 overflow-hidden text-xs">
             {["active", "inactive", "both"].map((s) => (
@@ -266,14 +288,21 @@ export default function LeaveEntry() {
 
       {totalPages > 1 && (
         <div className="flex items-center justify-center gap-1.5 mt-4">
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+          {/* First, last and a window around the current page, so a long
+              ledger does not render dozens of page buttons. */}
+          {Array.from({ length: totalPages }, (_, i) => i + 1)
+            .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 2)
+            .map((p, i, arr) => (
+            <span key={p} className="flex items-center gap-1.5">
+            {i > 0 && p - arr[i - 1] > 1 && <span className="text-ink/40 text-xs px-0.5">…</span>}
             <button
-              key={p}
               onClick={() => setPage(p)}
+              aria-current={p === page ? "page" : undefined}
               className={`w-8 h-8 rounded-sm text-xs font-semibold transition-colors ${p === page ? "bg-ledger-800 text-manila" : "bg-paper border border-ink/15 text-ink/70 hover:border-jade-500"}`}
             >
               {p}
             </button>
+            </span>
           ))}
         </div>
       )}

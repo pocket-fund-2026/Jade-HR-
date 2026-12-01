@@ -16,6 +16,9 @@ const DECISION = {
   not_ready: { label: "Not ready", cls: "bg-rust-50 text-rust-600" },
 };
 const SEV = { ok: "text-jade-700", warn: "text-ochre-700", block: "text-rust-600" };
+// Worst first, so what blocks payroll is read before what merely warns.
+const SEV_RANK = { block: 0, warn: 1, ok: 2 };
+const bySeverity = (a, b) => (SEV_RANK[a.severity] ?? 1) - (SEV_RANK[b.severity] ?? 1);
 const DIMENSIONS = {
   quality: "Quality and completeness",
   freshness: "Freshness",
@@ -371,12 +374,13 @@ export default function DataReadiness() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(null);
 
   const load = () => {
     setLoading(true);
     setError("");
     api.get("/api/data-readiness")
-      .then(({ data }) => setData(data))
+      .then(({ data }) => { setData(data); setCheckedAt(new Date()); })
       .catch((err) => setError(err.response?.data?.detail || "Could not load the report"))
       .finally(() => setLoading(false));
   };
@@ -394,9 +398,12 @@ export default function DataReadiness() {
       <div className="flex items-start justify-between gap-4 mb-1">
         <h2 className="font-display text-2xl text-ink">Data readiness</h2>
         <button type="button" onClick={load} disabled={loading} className="inline-flex items-center gap-1.5 text-sm text-jade-700 disabled:opacity-50">
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Re-check
+          <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> {loading ? "Checking…" : "Re-check"}
         </button>
       </div>
+      {checkedAt && (
+        <p className="text-[11px] text-ink/50 font-nums mb-1">Checked at {checkedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</p>
+      )}
       <p className="text-sm text-ink/70 mb-6">
         Whether the data behind attendance, payroll and letters can be trusted. It reports problems and never creates anyone; the only change it can make is deactivating inactive accounts you select.
       </p>
@@ -411,8 +418,6 @@ export default function DataReadiness() {
         <Stat label="On imported register" value={`${data.register.on_register} / ${data.active_employees}`} />
       </div>
 
-      <InactiveAccounts />
-
       <h3 className="font-display text-lg text-ink mb-3">Data feeds and who owns them</h3>
       <div className="bg-paper rounded-sm shadow-card overflow-x-auto mb-8">
         <table className="w-full text-sm">
@@ -422,7 +427,7 @@ export default function DataReadiness() {
             </tr>
           </thead>
           <tbody>
-            {data.feeds.map((f) => (
+            {[...data.feeds].sort(bySeverity).map((f) => (
               <tr key={f.feed} className="border-t border-ink/10">
                 <td className="p-3 text-ink">{f.feed}</td>
                 <td className="p-3">{f.owner}</td>
@@ -439,7 +444,7 @@ export default function DataReadiness() {
       <NotUpdatedPanel checks={data.checks} />
 
       {Object.entries(DIMENSIONS).map(([dim, title]) => {
-        const rows = data.checks.filter((c) => c.dimension === dim);
+        const rows = data.checks.filter((c) => c.dimension === dim).sort(bySeverity);
         if (!rows.length) return null;
         return (
           <section key={dim} className="mb-8">
@@ -449,8 +454,15 @@ export default function DataReadiness() {
         );
       })}
 
-      <section className="mb-8">
-        <h3 className="font-display text-lg text-ink mb-2">What the terms mean, and which rule wins</h3>
+      {/* Clean-up comes after the checks: it is occasional, the checks are daily. */}
+      <InactiveAccounts />
+
+      {/* Reference text: folded by default, opened when someone needs it. */}
+      <details className="mb-8 group">
+        <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center gap-1.5 font-display text-lg text-ink mb-2">
+          <ChevronDown size={16} className="-rotate-90 group-open:rotate-0 transition-transform" />
+          What the terms mean, and which rule wins
+        </summary>
         <div className="bg-paper rounded-sm shadow-card p-5 text-sm space-y-4">
           {v3 && (
             <p>
@@ -478,7 +490,7 @@ export default function DataReadiness() {
             </ol>
           </div>
         </div>
-      </section>
+      </details>
 
       <WorkflowLog />
     </div>

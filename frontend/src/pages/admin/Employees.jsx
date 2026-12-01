@@ -1,7 +1,7 @@
 import EmptyState from "../../components/EmptyState.jsx";
-import { ChevronLeft, ChevronRight, FileSpreadsheet, GitBranch, Plus, Search, Upload } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, GitBranch, Plus, Search, Upload } from "lucide-react";
 import PersonAvatar from "../../components/PersonAvatar.jsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import SalaryImportModal from "../../components/SalaryImportModal.jsx";
@@ -152,7 +152,14 @@ const MODES = {
   deactivated: { title: "Deactivated Employees", sub: (n, t) => `${t - n} deactivated` },
 };
 
+// Search + filters survive opening an employee and coming back (per tab
+// session, per list mode), so HR does not have to retype the search.
+function readSaved(mode) {
+  try { return JSON.parse(sessionStorage.getItem(`jadehr.employees.${mode}`) || "{}"); } catch { return {}; }
+}
+
 export default function Employees({ mode = "active" }) {
+  const saved = useMemo(() => readSaved(mode), [mode]);
   const { can } = useAuth();
   // salary.edit deliberately does NOT imply salary.view — HR can be granted
   // the ability to set salary figures without being able to see anyone's
@@ -161,14 +168,17 @@ export default function Employees({ mode = "active" }) {
   const canEditSalary = can("salary.edit");
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState("");
-  const [location, setLocation] = useState("all");
-  const [category, setCategory] = useState("all");
+  const [query, setQuery] = useState(saved.query || "");
+  const [location, setLocation] = useState(saved.location || "all");
+  const [category, setCategory] = useState(saved.category || "all");
   const status = mode === "master" ? "all" : mode === "deactivated" ? "inactive" : "active";
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(saved.page || 1);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
   const [showImport, setShowImport] = useState(false);
   const canManage = can("employees.manage");
   const [exportingFull, setExportingFull] = useState(false);
+  const [imported, setImported] = useState(false);
 
   const downloadCompleteDetails = async () => {
     setExportingFull(true);
@@ -191,7 +201,20 @@ export default function Employees({ mode = "active" }) {
   };
 
   useEffect(load, [canViewSalary]);
-  useEffect(() => setPage(1), [query, location, category, mode]);
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return; }
+    setPage(1);
+  }, [query, location, category, mode]);
+  useEffect(() => {
+    try { sessionStorage.setItem(`jadehr.employees.${mode}`, JSON.stringify({ query, location, category, page })); } catch { /* private mode */ }
+  }, [mode, query, location, category, page]);
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+    const close = (e) => { if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [moreOpen]);
 
   const locations = useMemo(
     () => [...new Set(employees.map((e) => e.location).filter(Boolean))].sort(),
@@ -208,7 +231,9 @@ export default function Employees({ mode = "active" }) {
       if (!q) return true;
       return (
         `${e.first_name} ${e.last_name}`.toLowerCase().includes(q) ||
-        e.employee_code.toLowerCase().includes(q)
+        e.employee_code.toLowerCase().includes(q) ||
+        (e.designation || "").toLowerCase().includes(q) ||
+        (e.department || "").toLowerCase().includes(q)
       );
     });
   }, [employees, query, location, category, status]);
@@ -236,33 +261,37 @@ export default function Employees({ mode = "active" }) {
             <FileSpreadsheet size={16} />
             Export master
           </button>
-          {canManage && (
-            <button
-              onClick={downloadCompleteDetails}
-              disabled={exportingFull}
-              className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-            >
-              <FileSpreadsheet size={16} />
-              {exportingFull ? "Preparing…" : "Complete Details (Excel)"}
-            </button>
-          )}
-          {canEditSalary && (
-            <button
-              onClick={() => setShowImport(true)}
-              className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 transition-colors"
-            >
-              <Upload size={16} />
-              Import salaries
-            </button>
-          )}
-          {canManage && (
-            <Link
-              to="/admin/reporting-managers"
-              className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 transition-colors"
-            >
-              <GitBranch size={16} />
-              Reporting managers
-            </Link>
+          {(canManage || canEditSalary) && (
+            <div ref={moreRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 transition-colors"
+              >
+                More <ChevronDown size={14} className={`transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+              </button>
+              {moreOpen && (
+                <div role="menu" className="pop-in absolute right-0 z-20 mt-1 w-60 bg-paper rounded-sm shadow-stamp border border-ink/10 overflow-hidden">
+                  {canManage && (
+                    <button role="menuitem" onClick={() => { setMoreOpen(false); downloadCompleteDetails(); }} disabled={exportingFull} className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-ink hover:bg-manila/50 text-left disabled:opacity-40">
+                      <FileSpreadsheet size={15} /> {exportingFull ? "Preparing…" : "Complete details (Excel)"}
+                    </button>
+                  )}
+                  {canEditSalary && (
+                    <button role="menuitem" onClick={() => { setMoreOpen(false); setShowImport(true); }} className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-ink hover:bg-manila/50 text-left disabled:opacity-40">
+                      <Upload size={15} /> Import salaries
+                    </button>
+                  )}
+                  {canManage && (
+                    <Link role="menuitem" to="/admin/reporting-managers" className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-ink hover:bg-manila/50 text-left disabled:opacity-40">
+                      <GitBranch size={15} /> Reporting managers
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
           )}
           <Link
             to="/admin/employees/new"
@@ -274,10 +303,18 @@ export default function Employees({ mode = "active" }) {
         </div>
       </div>
 
+      {imported && (
+        <p role="status" className="rise-in mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700 flex items-center justify-between gap-4">
+          Salaries imported. The list below shows the updated figures.
+          <button type="button" onClick={() => setImported(false)} className="text-xs text-ink/60 hover:text-ink">Dismiss</button>
+        </p>
+      )}
+      {exportingFull && <p role="status" className="text-xs text-ink/70 mb-4">Preparing the complete details Excel. It downloads when ready.</p>}
+
       {showImport && (
         <SalaryImportModal
           onClose={() => setShowImport(false)}
-          onImported={() => { setShowImport(false); load(); }}
+          onImported={() => { setShowImport(false); setImported(true); load(); }}
         />
       )}
 
@@ -285,10 +322,10 @@ export default function Employees({ mode = "active" }) {
         <div className="relative sm:max-w-xs flex-1">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/65" />
           <input
-            aria-label="Search employees by name or code"
+            aria-label="Search employees by name, code, designation or department"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name or code"
+            placeholder="Search name, code, designation or department"
             className="w-full rounded-sm border border-ink/15 bg-paper pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500 focus:border-jade-500 transition-shadow"
           />
         </div>

@@ -1,4 +1,4 @@
-import { Check, Paperclip, X } from "lucide-react";
+import { Check, CheckCircle2, Paperclip, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
@@ -17,12 +17,17 @@ const TABS = [
 function ResolveRow({ request, onResolved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const resolve = async (action) => {
     setBusy(true);
+    setError("");
     try {
       await api.put(`/api/absence-requests/${request.id}`, { action, admin_note: note });
-      onResolved();
+      const who = `${request.hr_employees?.first_name || request.first_name || ""} ${request.hr_employees?.last_name || request.last_name || ""}`.trim();
+      onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${who ? `${who}’s` : "the"} work absence for ${formatDate(request.start_date)}–${formatDate(request.end_date)}.`);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save this decision. Nothing changed, try again.");
     } finally {
       setBusy(false);
     }
@@ -78,6 +83,7 @@ function ResolveRow({ request, onResolved }) {
             <X size={13} /> Reject absence
           </button>
         </div>
+        {error && <p role="alert" className="text-xs text-rust-500 mt-2 max-w-[16rem]">{error}</p>}
       </td>
     </tr>
   );
@@ -92,6 +98,7 @@ export default function WorkAbsence() {
   const [requests, setRequests] = useState(() => (hasLayoutData ? layoutPending : []));
   const [loading, setLoading] = useState(!hasLayoutData);
   const [location, setLocation] = useState("all");
+  const [flash, setFlash] = useState("");
   const skipNextLoad = useRef(hasLayoutData);
 
   const load = (silent) => {
@@ -109,6 +116,12 @@ export default function WorkAbsence() {
     const interval = setInterval(() => load(true), POLL_MS);
     return () => clearInterval(interval);
   }, [tab]);
+
+  useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(""), 8000);
+    return () => clearTimeout(t);
+  }, [flash]);
 
   const locations = useMemo(
     () => [...new Set(requests.map((r) => r.hr_employees?.location).filter(Boolean))].sort(),
@@ -139,7 +152,18 @@ export default function WorkAbsence() {
         </select>
       </div>
 
-      <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex gap-1 mb-4" />
+      <SlidingTabs
+        tabs={TABS.map((t) => (t.key === "pending" && tab === "pending" && !loading ? { ...t, label: `Pending · ${requests.length}` } : t))}
+        value={tab}
+        onChange={(t) => { setTab(t); setFlash(""); }}
+        className="flex gap-1 mb-4"
+      />
+
+      {flash && (
+        <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
+          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+        </p>
+      )}
 
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
@@ -159,9 +183,23 @@ export default function WorkAbsence() {
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={7}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={7}><EmptyState title={`No ${tab} absence requests`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Requests show here once an employee files one.</EmptyState></td></tr>
+              <tr><td colSpan={7}>{location !== "all" && requests.length > 0 ? (
+                <EmptyState title="No requests at this location" action={{ label: "Show all locations", onClick: () => setLocation("all") }}>The location filter is hiding {requests.length} {tab} request{requests.length === 1 ? "" : "s"}.</EmptyState>
+              ) : (
+                <EmptyState title={tab === "pending" ? "All caught up" : `No ${tab} absence requests`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Requests show here once an employee files one.</EmptyState>
+              )}</td></tr>
             ) : tab === "pending" ? (
-              filtered.map((r) => <ResolveRow key={r.id} request={r} onResolved={load} />)
+              filtered.map((r) => (
+                <ResolveRow
+                  key={r.id}
+                  request={r}
+                  onResolved={(msg) => {
+                    const left = Math.max(0, requests.length - 1);
+                    setFlash(`${msg} ${left ? `${left} still waiting.` : "That was the last one, the queue is clear."}`);
+                    load(true);
+                  }}
+                />
+              ))
             ) : (
               filtered.map((r) => (
                 <tr key={r.id} className="border-b border-ink/[0.06] last:border-0">

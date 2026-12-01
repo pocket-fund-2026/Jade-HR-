@@ -1,4 +1,4 @@
-import { CalendarCheck, Check, FileText } from "lucide-react";
+import { CalendarCheck, Check, CheckCircle2, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -44,13 +44,17 @@ function DueRow({ row, onChanged }) {
   const askConfirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [extendTo, setExtendTo] = useState("");
+  const [error, setError] = useState("");
 
   const confirm = async () => {
     if (!(await askConfirm(`Confirm ${row.name}'s employment? This records today as their confirmation date.`, { confirmLabel: "Confirm employment" }))) return;
     setBusy(true);
+    setError("");
     try {
       await saveProfile(row.employee_id, { confirmation_date: new Date().toISOString().slice(0, 10) });
-      onChanged();
+      onChanged(`Confirmed ${row.name}. Their confirmation letter is under Letters → Confirmation Letter.`);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save. Nothing changed, try again.");
     } finally {
       setBusy(false);
     }
@@ -59,9 +63,12 @@ function DueRow({ row, onChanged }) {
   const extend = async () => {
     if (!extendTo) return;
     setBusy(true);
+    setError("");
     try {
       await saveProfile(row.employee_id, { probation_completion_date: extendTo });
-      onChanged();
+      onChanged(`Extended ${row.name}’s probation to ${formatDate(extendTo)}.`);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save. Nothing changed, try again.");
     } finally {
       setBusy(false);
     }
@@ -100,6 +107,7 @@ function DueRow({ row, onChanged }) {
         >
           <Check size={13} /> Confirm employment
         </button>
+        {error && <p role="alert" className="text-xs text-rust-500 mt-2 max-w-[14rem]">{error}</p>}
       </td>
     </tr>
   );
@@ -108,13 +116,17 @@ function DueRow({ row, onChanged }) {
 function UnsetRow({ row, onChanged }) {
   const [probationDate, setProbationDate] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const save = async () => {
     if (!probationDate) return;
     setBusy(true);
+    setError("");
     try {
       await saveProfile(row.employee_id, { probation_completion_date: probationDate });
-      onChanged();
+      onChanged(`Saved ${row.name}’s probation end as ${formatDate(probationDate)}.`);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save. Nothing changed, try again.");
     } finally {
       setBusy(false);
     }
@@ -141,6 +153,7 @@ function UnsetRow({ row, onChanged }) {
             {busy ? "Saving…" : "Save probation date"}
           </button>
         </div>
+        {error && <p role="alert" className="text-xs text-rust-500 mt-2">{error}</p>}
       </td>
     </tr>
   );
@@ -184,9 +197,9 @@ function BackfillPanel() {
         <label className="text-xs text-ink/70">Probation length (calendar days)
           <input type="number" min={30} max={730} value={days} onChange={(e) => setDays(Number(e.target.value) || 126)} className={`${inputCls} block w-28 mt-1`} />
         </label>
-        <button onClick={preview} disabled={busy} className="rounded-sm bg-jade-500 text-white px-4 py-2 text-sm disabled:opacity-50">{rows ? "Refresh preview" : "Preview confirmations"}</button>
+        <button onClick={preview} disabled={busy} className="bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-50 transition-colors">{rows ? "Refresh preview" : "Preview confirmations"}</button>
         {rows && picked.size > 0 && (
-          <button onClick={apply} disabled={busy} className="rounded-sm bg-ledger-900 text-manila px-4 py-2 text-sm disabled:opacity-50">Confirm {picked.size} selected</button>
+          <button onClick={apply} disabled={busy} className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 disabled:opacity-50 transition-colors">Confirm {picked.size} selected</button>
         )}
         {msg && <span className="text-sm text-ink">{msg}</span>}
       </div>
@@ -226,15 +239,31 @@ export default function Confirmations() {
   const [tab, setTab] = useState("due");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [flash, setFlash] = useState("");
 
-  const load = () => {
-    setLoading(true);
+  const load = (silent) => {
+    if (silent !== true) setLoading(true);
     api.get("/api/confirmations", { params: { status: tab } })
-      .then(({ data }) => setRows(data))
+      // Due list: most overdue / soonest first, whatever order the API used.
+      .then(({ data }) => setRows(tab === "due"
+        ? [...data].sort((a, b) => (a.days_remaining ?? 9999) - (b.days_remaining ?? 9999))
+        : data))
       .finally(() => setLoading(false));
   };
 
   useEffect(() => { if (tab !== "backfill") load(); }, [tab]);
+  useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(""), 8000);
+    return () => clearTimeout(t);
+  }, [flash]);
+  const onChanged = (msg) => {
+    if (msg) {
+      const left = Math.max(0, rows.length - 1);
+      setFlash(`${msg} ${left ? `${left} left on this list.` : "This list is now clear."}`);
+    }
+    load(true);
+  };
 
   const headers = {
     due: ["Employee", "Joined", "Probation ends", "Extend probation", ""],
@@ -255,7 +284,18 @@ export default function Confirmations() {
         <Link to="/admin/letters" className="text-jade-600 hover:underline">Letters → Confirmation Letter</Link>.
       </p>
 
-      <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex flex-wrap gap-1 mb-4" />
+      <SlidingTabs
+        tabs={TABS.map((t) => (t.key === tab && t.key !== "backfill" && !loading ? { ...t, label: `${t.label} · ${rows.length}` } : t))}
+        value={tab}
+        onChange={(t) => { setTab(t); setFlash(""); }}
+        className="flex flex-wrap gap-1 mb-4"
+      />
+
+      {flash && (
+        <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
+          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+        </p>
+      )}
 
       {tab === "unset" && (
         <p className="text-xs text-ink/70 bg-manila border-l-2 border-ochre-700 px-4 py-2.5 mb-4 flex items-start gap-2">
@@ -298,9 +338,9 @@ export default function Confirmations() {
                 </td>
               </tr>
             ) : tab === "due" ? (
-              rows.map((r) => <DueRow key={r.employee_id} row={r} onChanged={load} />)
+              rows.map((r) => <DueRow key={r.employee_id} row={r} onChanged={onChanged} />)
             ) : tab === "unset" ? (
-              rows.map((r) => <UnsetRow key={r.employee_id} row={r} onChanged={load} />)
+              rows.map((r) => <UnsetRow key={r.employee_id} row={r} onChanged={onChanged} />)
             ) : (
               rows.map((r) => (
                 <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0">

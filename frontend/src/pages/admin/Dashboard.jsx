@@ -1,5 +1,5 @@
 import LettersAwaitingSignature from "../../components/LettersAwaitingSignature.jsx";
-import { Award, Briefcase, Cake, CalendarPlus, Clock, FileSpreadsheet, LogOut, ShieldAlert, UserCheck, X } from "lucide-react";
+import { Award, Briefcase, Cake, CalendarPlus, CheckCircle2, Clock, FileSpreadsheet, Inbox, LogOut, ShieldAlert, UserCheck, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 
@@ -99,6 +99,145 @@ function AccessRevokePanel({ items }) {
   );
 }
 
+// Every approval queue with something in it, oldest-waiting queue first, so
+// the unfinished work stays visible until it is done (not only the items that
+// arrived since the last visit). "New" badges come from the same seen-at
+// marker the bell uses; "Mark all seen" clears them but keeps the counts.
+function waitingDays(iso) {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? Math.max(0, Math.floor((Date.now() - t) / 86400000)) : null;
+}
+
+function WaitingPanel({ pendingByType, seenAt, showFresh, onMarkSeen }) {
+  const groups = NOTIFICATION_TYPES
+    .map((t) => {
+      const items = pendingByType[t.key] || [];
+      const oldest = items.reduce((min, i) => { const v = itemTime(i); return v && (!min || v < min) ? v : min; }, "");
+      return { ...t, items, oldest, fresh: showFresh ? items.filter((i) => itemTime(i) > seenAt) : [] };
+    })
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => (a.oldest || "9").localeCompare(b.oldest || "9"));
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const totalFresh = groups.reduce((n, g) => n + g.fresh.length, 0);
+
+  if (total === 0) {
+    return (
+      <p role="status" className="mb-6 flex items-center gap-2 rounded-sm border-l-2 border-jade-500 bg-paper shadow-card px-4 py-3 text-sm text-ink/80">
+        <CheckCircle2 size={16} className="text-jade-600 flex-shrink-0" />
+        Nothing waiting for you. Every approval queue is clear.
+      </p>
+    );
+  }
+
+  return (
+    <section
+      className={`rise-in mb-6 rounded-sm border shadow-card ${totalFresh ? "border-ochre-400/50 bg-ochre-50" : "border-ink/[0.07] bg-paper"}`}
+      aria-labelledby="waiting-title"
+    >
+      <div className="flex items-center justify-between gap-4 px-4 pt-3 pb-2">
+        <h3 id="waiting-title" className="flex items-center gap-2 text-sm font-semibold text-ink">
+          {totalFresh > 0 ? (
+            <span className="relative flex w-2.5 h-2.5">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-rust-500 opacity-60 animate-ping motion-reduce:hidden" />
+              <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-rust-500" />
+            </span>
+          ) : <Inbox size={15} className="text-ink/60" />}
+          Waiting for you
+          <span className="font-normal text-ink/60 font-nums">
+            · {total} item{total === 1 ? "" : "s"} in {groups.length} queue{groups.length === 1 ? "" : "s"}{totalFresh ? `, ${totalFresh} new` : ""}
+          </span>
+        </h3>
+        {totalFresh > 0 && (
+          <button onClick={onMarkSeen} className="flex items-center gap-1 text-xs font-semibold text-ink/60 hover:text-ink">
+            <X size={14} /> Mark all seen
+          </button>
+        )}
+      </div>
+      <p className="px-4 -mt-1 mb-2 text-[11px] text-ink/55">Oldest first. A queue leaves this list once everything in it is decided.</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 px-4 pb-4">
+        {groups.map((g, idx) => {
+          const tone = TONES[g.tone];
+          const Icon = g.icon;
+          const days = waitingDays(g.oldest);
+          return (
+            <Link
+              key={g.key}
+              to={g.to}
+              className={`group flex items-center gap-4 bg-paper rounded-sm px-3.5 py-3 border hover:border-jade-500 hover:shadow-stamp transition-all ${idx === 0 ? "border-ledger-800 border-l-4" : "border-ink/[0.07]"}`}
+            >
+              <span className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${tone.chip}`}><Icon size={17} /></span>
+              <span className="min-w-0">
+                <span className="flex items-baseline gap-1.5">
+                  <span className="font-display text-2xl text-ink font-nums leading-none">{g.items.length}</span>
+                  <span className="text-sm text-ink truncate">{g.items.length === 1 ? g.singular : g.plural}</span>
+                  {g.fresh.length > 0 && (
+                    <span className="rounded-full bg-rust-500 text-white text-[10px] font-bold px-1.5 py-px font-nums whitespace-nowrap">{g.fresh.length} new</span>
+                  )}
+                </span>
+                {days != null && (
+                  <span className={`block text-[11px] font-nums mt-0.5 ${days > 3 ? "text-rust-600" : "text-ink/55"}`}>
+                    {days === 0 ? "Oldest from today" : `Oldest waiting ${days} day${days === 1 ? "" : "s"}`}
+                  </span>
+                )}
+                <span className={`block text-xs font-semibold mt-1 ${tone.text} group-hover:underline`}>{idx === 0 ? "Start here: " : ""}{g.cta} →</span>
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function CelebrationsPanel({ birthdays, anniversaries }) {
+  if (!birthdays.length && !anniversaries.length) return null;
+  const when = (days) => (days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days}d`);
+  return (
+    <div className="bg-paper rounded-sm shadow-card px-5 py-4 mb-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+      {birthdays.length > 0 && (
+        <div>
+          <p className="text-[11px] font-semibold text-ink/70 mb-3 flex items-center gap-1.5">
+            <Cake size={13} /> Upcoming birthdays (HQ)
+          </p>
+          <ul className="space-y-1.5">
+            {birthdays.map((b) => {
+              const days = daysUntilAnnualDate(b.date_of_birth);
+              return (
+                <li key={b.employee_id} className="text-sm flex items-baseline justify-between gap-4">
+                  <span className="text-ink font-medium truncate">{b.name}</span>
+                  <span className={`font-nums text-xs whitespace-nowrap ${days === 0 ? "text-jade-700 font-semibold" : "text-ink/70"}`}>
+                    {formatDate(b.date_of_birth)} · {when(days)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {anniversaries.length > 0 && (
+        <div>
+          <p className="text-[11px] font-semibold text-ink/70 mb-3 flex items-center gap-1.5">
+            <Award size={13} /> Upcoming work anniversaries (HQ)
+          </p>
+          <ul className="space-y-1.5">
+            {anniversaries.map((a) => {
+              const { days, years } = nextAnniversary(a.date_of_joining);
+              return (
+                <li key={a.employee_id} className="text-sm flex items-baseline justify-between gap-4">
+                  <span className="text-ink font-medium truncate">{a.name}</span>
+                  <span className={`font-nums text-xs whitespace-nowrap ${days === 0 ? "text-jade-700 font-semibold" : "text-ink/70"}`}>
+                    {years} yr{years === 1 ? "" : "s"} · {when(days)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ClocksPanel({ clocks }) {
   const { aip, probation, notice } = clocks;
   if (aip.length === 0 && probation.length === 0 && notice.length === 0) return null;
@@ -152,6 +291,12 @@ export default function Dashboard() {
   const canAttendance = can("attendance.view") && !canPayroll;
   // Right-rail Late arrivals panel — anyone who can see attendance, incl. Accounts.
   const showLateRail = can("attendance.view");
+  // Anyone who reviews at least one approval queue sees the "Waiting for
+  // you" panel, including its all-clear state.
+  const canReview = can(
+    "disputes.manage", "leave.manage", "payslip_approvals.manage", "onboarding.manage",
+    "absence.manage", "wfh.approve", "market_visits.review", "careers.manage", "loans.manage",
+  );
 
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
@@ -174,7 +319,7 @@ export default function Dashboard() {
   // before rendering counts from them.
   const {
     pendingDisputes = [], pendingLeave = [], pendingPayslipApprovals = [], pendingOnboarding = [],
-    pendingWorkAbsence = [], pendingWfh = [], pendingMarketVisits = [], pendingCareers = [], pendingAccessRevoke = [],
+    pendingWorkAbsence = [], pendingWfh = [], pendingMarketVisits = [], pendingCareers = [], pendingAccessRevoke = [], pendingLoans = [], pendingLoaded = false,
   } = useOutletContext() || {};
 
   useEffect(() => {
@@ -260,12 +405,11 @@ export default function Dashboard() {
   const pendingByType = {
     leave: pendingLeave, disputes: pendingDisputes, payslipApprovals: pendingPayslipApprovals,
     onboarding: pendingOnboarding, workAbsence: pendingWorkAbsence, wfh: pendingWfh,
-    marketVisits: pendingMarketVisits, careers: pendingCareers,
+    marketVisits: pendingMarketVisits, careers: pendingCareers, loans: pendingLoans,
   };  // accessRevoke is shown by its own persistent panel below, not this dismissible list
-  const NOTIFICATION_GROUPS = NOTIFICATION_TYPES
-    .map((t) => ({ ...t, items: (pendingByType[t.key] || []).filter((i) => itemTime(i) > seenAt) }))
-    .filter((g) => g.items.length > 0);
-  const hasNew = !dismissed && NOTIFICATION_GROUPS.length > 0;
+  const syncAgeMs = lastSync ? Date.now() - Date.parse(lastSync.run_at) : null;
+  const syncStale = syncAgeMs != null && Number.isFinite(syncAgeMs) && syncAgeMs > 3 * 3600000;
+  const anyPending = Object.values(pendingByType).some((l) => l.length > 0);
 
   const dismiss = () => {
     markAllSeen();
@@ -320,7 +464,7 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center gap-4">
           <Link
             to="/admin/my-leave"
-            className="flex items-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-jade-700 transition-colors whitespace-nowrap"
+            className="flex items-center gap-1.5 border border-jade-600 text-jade-700 px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-jade-50 transition-colors whitespace-nowrap"
           >
             <CalendarPlus size={13} /> Apply leave
           </Link>
@@ -349,46 +493,18 @@ export default function Dashboard() {
         </div>
       </div>
       {canBiometric && (
-        <p className="text-xs text-ink/70 font-nums mb-6">
+        <p className={`text-xs font-nums mb-6 ${syncStale ? "text-ochre-700" : "text-ink/70"}`}>
           {lastSync
             ? `Last biometric sync ${new Date(lastSync.run_at).toLocaleString("en-IN")} — ${lastSync.inserted} new punches`
             : "No biometric sync has run yet."}
+          {syncStale && " · Over 3 hours old, so today’s attendance and late arrivals may be behind."}
         </p>
       )}
 
-      {hasNew && (
-        <section className="rise-in mb-6 rounded-sm border border-ochre-400/50 bg-ochre-50 shadow-card" aria-labelledby="new-items-title">
-          <div className="flex items-center justify-between gap-4 px-4 pt-3 pb-2">
-            <h3 id="new-items-title" className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <span className="relative flex w-2.5 h-2.5">
-                <span className="absolute inline-flex h-full w-full rounded-full bg-rust-500 opacity-60 animate-ping motion-reduce:hidden" />
-                <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-rust-500" />
-              </span>
-              New since you last checked
-            </h3>
-            <button onClick={dismiss} className="flex items-center gap-1 text-xs font-semibold text-ink/60 hover:text-ink">
-              <X size={14} /> Mark all seen
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 px-4 pb-4">
-            {NOTIFICATION_GROUPS.map((g) => {
-              const tone = TONES[g.tone];
-              const Icon = g.icon;
-              return (
-                <Link key={g.key} to={g.to} className="group flex items-center gap-4 bg-paper rounded-sm px-3.5 py-3 border border-ink/[0.07] hover:border-jade-500 hover:shadow-stamp transition-all">
-                  <span className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${tone.chip}`}><Icon size={17} /></span>
-                  <span className="min-w-0">
-                    <span className="flex items-baseline gap-1.5">
-                      <span className="font-display text-2xl text-ink font-nums leading-none">{g.items.length}</span>
-                      <span className="text-sm text-ink truncate">new {g.items.length === 1 ? g.singular : g.plural}</span>
-                    </span>
-                    <span className={`block text-xs font-semibold mt-1 ${tone.text} group-hover:underline`}>{g.cta} →</span>
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
+      {/* Most urgent first: access to revoke, then the approval queues. */}
+      <AccessRevokePanel items={pendingAccessRevoke} />
+      {pendingLoaded && (canReview || anyPending) && (
+        <WaitingPanel pendingByType={pendingByType} seenAt={seenAt} showFresh={!dismissed} onMarkSeen={dismiss} />
       )}
 
       <div className={showLateRail ? "grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start" : ""}>
@@ -398,52 +514,9 @@ export default function Dashboard() {
         </aside>
       )}
       <div className="order-2 xl:order-1 min-w-0">
-      {showLateRail && <PresentTodayPanel />}
-      {upcomingBirthdays.length > 0 && (
-        <div className="bg-paper rounded-sm shadow-card px-5 py-4 mb-6">
-          <p className="text-[11px] font-semibold text-ink/70 mb-3 flex items-center gap-1.5">
-            <Cake size={13} /> Upcoming Birthdays (HQ)
-          </p>
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {upcomingBirthdays.map((b) => {
-              const days = daysUntilAnnualDate(b.date_of_birth);
-              return (
-                <div key={b.employee_id} className="text-sm">
-                  <span className="text-ink font-medium">{b.name}</span>
-                  <span className="text-ink/70 ml-1.5 font-nums text-xs">
-                    {formatDate(b.date_of_birth)} · {days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days}d`}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {upcomingAnniversaries.length > 0 && (
-        <div className="bg-paper rounded-sm shadow-card px-5 py-4 mb-6">
-          <p className="text-[11px] font-semibold text-ink/70 mb-3 flex items-center gap-1.5">
-            <Award size={13} /> Upcoming Work Anniversaries (HQ)
-          </p>
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {upcomingAnniversaries.map((a) => {
-              const { days, years } = nextAnniversary(a.date_of_joining);
-              return (
-                <div key={a.employee_id} className="text-sm">
-                  <span className="text-ink font-medium">{a.name}</span>
-                  <span className="text-ink/70 ml-1.5 font-nums text-xs">
-                    {years} yr{years === 1 ? "" : "s"} · {days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days}d`}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <AccessRevokePanel items={pendingAccessRevoke} />
-
       {canEmployees && <ClocksPanel clocks={clocks} />}
+      {showLateRail && <PresentTodayPanel />}
+      <CelebrationsPanel birthdays={upcomingBirthdays} anniversaries={upcomingAnniversaries} />
 
       {error && <p className="text-sm text-rust-500 mb-4 border-l-2 border-rust-500 pl-2.5">{error}</p>}
 
@@ -543,7 +616,7 @@ export default function Dashboard() {
           )}
           <div className="bg-paper rounded-sm shadow-card px-6 py-10 text-center">
             <p className="text-sm text-ink/70">Payroll &amp; <abbr className="acr">OT</abbr> figures are managed by Accounts.</p>
-            <p className="text-xs text-ink/65 mt-1">Use Disputes and Leave in the sidebar for pending approvals.</p>
+            <p className="text-xs text-ink/65 mt-1">Pending approvals are listed under “Waiting for you” at the top of this page.</p>
           </div>
         </>
       )}

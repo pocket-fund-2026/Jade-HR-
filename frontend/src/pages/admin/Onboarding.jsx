@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 
@@ -387,13 +387,9 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
       const { data } = await api.put(`/api/onboarding/submissions/${id}`, {
         action, admin_note: note, employee_code: employeeCode, password, employee_category: employeeCategory,
       });
-      if (data.issued) {
-        window.alert(
-          `Employee created.\n\nEmployee ID: ${data.issued.employee_code}` +
-          (data.issued.password ? `\nTemporary password: ${data.issued.password}\n\nNot emailed to the candidate — send the login with the offer letter once they have signed and returned it.` : "")
-        );
-      }
-      onResolved();
+      // The result (incl. any issued login) is shown on the list as a
+      // success card that stays until dismissed, instead of a browser alert.
+      onResolved({ action, name: submission?.full_name || "", issued: data.issued || null });
     } catch (err) {
       setError(err.response?.data?.detail || "Failed to resolve");
     } finally {
@@ -615,6 +611,7 @@ export default function Onboarding() {
   const [rows, setRows] = useState(() => (hasLayoutData ? layoutPending : []));
   const [loading, setLoading] = useState(!hasLayoutData);
   const [selectedId, setSelectedId] = useState(null);
+  const [result, setResult] = useState(null);
   const skipNextLoad = useRef(hasLayoutData);
 
   const load = () => {
@@ -636,7 +633,7 @@ export default function Onboarding() {
       <SubmissionDetail
         id={selectedId}
         onBack={() => setSelectedId(null)}
-        onResolved={() => { setSelectedId(null); load(); }}
+        onResolved={(r) => { setResult(r || null); setSelectedId(null); load(); }}
         canViewSalary={canViewSalary}
       />
     );
@@ -654,7 +651,38 @@ export default function Onboarding() {
         </a>
       </div>
 
-      <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex gap-1 mb-4" />
+      <SlidingTabs
+        tabs={TABS.map((t) => (t.key === "pending" && tab === "pending" && !loading ? { ...t, label: `Pending · ${rows.length}` } : t))}
+        value={tab}
+        onChange={(t) => { setTab(t); setResult(null); }}
+        className="flex gap-1 mb-4"
+      />
+
+      {result && (
+        <div role="status" className="rise-in mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-3 text-sm text-ink">
+          <div className="flex items-start justify-between gap-4">
+            <p className="flex items-center gap-2 font-semibold text-jade-700">
+              <CheckCircle2 size={15} className="flex-shrink-0" />
+              {result.action === "approve"
+                ? `${result.name || "The joiner"} is approved${result.issued ? " and added as an employee" : ""}.`
+                : `${result.name || "The joining form"} was rejected.`}
+              {tab === "pending" && !loading && ` ${rows.length ? `${rows.length} still waiting.` : "No forms left to review."}`}
+            </p>
+            <button type="button" onClick={() => setResult(null)} className="text-xs text-ink/60 hover:text-ink whitespace-nowrap">Dismiss</button>
+          </div>
+          {result.issued && (
+            <div className="mt-2 pl-6 space-y-0.5">
+              <p>Employee ID: <span className="font-nums font-semibold">{result.issued.employee_code}</span></p>
+              {result.issued.password && (
+                <>
+                  <p>Temporary password: <span className="font-nums font-semibold select-all">{result.issued.password}</span></p>
+                  <p className="text-xs text-ink/70">Not emailed to the candidate. Send the login with the offer letter once they have signed and returned it. Note it now: it is not shown again after you dismiss this.</p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {tab === "form" ? <><Locations /><BuiltInFields /><FormFields /></> : (
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
@@ -674,9 +702,10 @@ export default function Onboarding() {
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={7}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
             ) : rows.length === 0 ? (
-              <tr><td colSpan={7}><EmptyState title={`No ${tab} joining forms`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Forms show here once a candidate submits the joining form.</EmptyState></td></tr>
+              <tr><td colSpan={7}><EmptyState title={tab === "pending" ? "All caught up" : `No ${tab} joining forms`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Forms show here once a candidate submits the joining form.</EmptyState></td></tr>
             ) : (
-              rows.map((r) => (
+              // Pending: soonest joining date first (they need an ID before day one).
+              (tab === "pending" ? [...rows].sort((a, b) => String(a.date_of_joining || "9").localeCompare(String(b.date_of_joining || "9"))) : rows).map((r) => (
                 <tr
                   key={r.id}
                   className="border-b border-ink/[0.06] last:border-0 cursor-pointer hover:bg-manila/30"

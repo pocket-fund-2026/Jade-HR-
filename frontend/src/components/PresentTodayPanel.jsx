@@ -13,6 +13,9 @@ function Bar({ percent }) {
 
 function DepartmentRow({ d }) {
   const [open, setOpen] = useState(false);
+  // Who is not in is what HR acts on, so they lead the list.
+  const people = [...d.employees].sort((a, b) => Number(a.present) - Number(b.present) || String(a.name).localeCompare(String(b.name)));
+  const notIn = d.total - d.present;
   return (
     <li className="border-t border-ink/[0.07] first:border-t-0">
       <button
@@ -26,13 +29,16 @@ function DepartmentRow({ d }) {
             <ChevronDown size={14} className={`flex-shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
             <span className="truncate">{d.department}</span>
           </span>
-          <span className="font-nums text-ink/70 whitespace-nowrap">{d.percent}% · {d.present}/{d.total}</span>
+          <span className="font-nums text-ink/70 whitespace-nowrap">
+            {notIn > 0 && <span className="text-rust-600 mr-1.5">{notIn} not in ·</span>}
+            {d.percent}% · {d.present}/{d.total}
+          </span>
         </div>
         <Bar percent={d.percent} />
       </button>
       {open && (
         <ul className="pb-3 pl-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
-          {d.employees.map((e) => (
+          {people.map((e) => (
             <li key={e.employee_code} className="flex items-center justify-between gap-2 text-sm">
               <span className="truncate text-ink">{e.name} <span className="text-ink/50 font-nums">{e.employee_code}</span></span>
               <span className={`text-xs font-semibold ${e.present ? "text-jade-700" : "text-rust-600"}`}>
@@ -82,7 +88,8 @@ export default function PresentTodayPanel() {
       </button>
       {open && (
         <ul className="mt-3">
-          {data.departments.map((d) => <DepartmentRow key={d.department} d={d} />)}
+          {/* Lowest attendance first: the departments worth a call lead. */}
+          {[...data.departments].sort((a, b) => a.percent - b.percent).map((d) => <DepartmentRow key={d.department} d={d} />)}
         </ul>
       )}
     </div>

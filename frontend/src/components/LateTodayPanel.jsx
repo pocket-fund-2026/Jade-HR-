@@ -83,7 +83,7 @@ export default function LateTodayPanel() {
           <p className="font-display text-3xl text-ink font-nums leading-none">{loading && !data ? "–" : rows.length}</p>
           <p className="text-[11px] text-ink/60 mt-1">{rows.length === 1 ? "person" : "people"} in after their cutoff</p>
         </div>
-        <button type="button" onClick={load} disabled={loading} title="Refresh" className="text-ink/50 hover:text-ink disabled:opacity-40 mb-1">
+        <button type="button" onClick={load} disabled={loading} title="Refresh" aria-label="Refresh late arrivals" className="text-ink/50 hover:text-ink disabled:opacity-40 mb-1">
           <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
         </button>
       </div>
@@ -112,7 +112,9 @@ export default function LateTodayPanel() {
                   <span className="font-nums text-sm font-semibold text-rust-600 w-[66px] flex-shrink-0">{r.time}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm text-ink truncate">{r.name}</span>
-                    <span className="block text-[11px] text-ink/55 truncate">{r.department || r.location || r.employee_code}</span>
+                    <span className="block text-[11px] text-ink/55 truncate">
+                      <span className="font-nums">{r.employee_code}</span>{(r.department || r.location) ? ` · ${r.department || r.location}` : ""}
+                    </span>
                   </span>
                   <span className="flex flex-col items-end gap-0.5 flex-shrink-0">
                     {r.late_card && CARD_STYLES[r.late_card] && (

@@ -15,14 +15,18 @@ function ChecklistRow({ item, exitId, onUpdated }) {
   const [signedBy, setSignedBy] = useState(item.signed_by || "");
   const [notes, setNotes] = useState(item.notes || "");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const save = async (status) => {
     setBusy(true);
+    setError("");
     try {
       const { data } = await api.put(`/api/exit-records/${exitId}/checklist/${item.id}`, {
         status, signed_by: signedBy, notes,
       });
       onUpdated(data);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save. Try again.");
     } finally {
       setBusy(false);
     }
@@ -69,6 +73,7 @@ function ChecklistRow({ item, exitId, onUpdated }) {
           </button>
         )}
         {item.signed_at && <div className="text-[10px] text-ink/50 mt-0.5">{formatDate(item.signed_at)}</div>}
+        {error && <div role="alert" className="text-[11px] text-rust-500 mt-0.5">{error}</div>}
       </td>
     </tr>
   );
@@ -310,10 +315,24 @@ function ExitDetail({ id }) {
       </div>
 
       <div className="bg-paper rounded-sm shadow-card overflow-hidden mb-6">
-        <div className="px-5 py-3 border-b border-ink/10 flex items-center justify-between">
-          <p className="text-xs font-semibold text-ink/70">
+        <div className="px-5 py-3 border-b border-ink/10 flex items-center justify-between gap-4">
+          <p className="text-xs font-semibold text-ink/70 whitespace-nowrap">
             Departmental Clearance ({completedCount}/{record.checklist.length})
           </p>
+          {record.checklist.length > 0 && (
+            <div className="flex items-center gap-2 flex-1 max-w-xs">
+              <div
+                className="h-1.5 flex-1 rounded-full bg-ink/10 overflow-hidden"
+                role="progressbar" aria-label="Clearance progress"
+                aria-valuenow={completedCount} aria-valuemin={0} aria-valuemax={record.checklist.length}
+              >
+                <div className="h-full bg-jade-600 transition-all" style={{ width: `${(completedCount / record.checklist.length) * 100}%` }} />
+              </div>
+              <span className="text-[11px] text-ink/60 font-nums whitespace-nowrap">
+                {completedCount === record.checklist.length ? "All signed" : `${record.checklist.length - completedCount} to go`}
+              </span>
+            </div>
+          )}
         </div>
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left">
@@ -347,7 +366,7 @@ function ExitDetail({ id }) {
           <p className="text-sm text-ink/70">
             {record.all_completed
               ? "All departments have signed off. Ready for Final Authorization."
-              : `${record.checklist.length - completedCount} department(s) still pending.`}
+              : `${record.checklist.length - completedCount} of ${record.checklist.length} clearance item${record.checklist.length === 1 ? "" : "s"} still pending. Final Authorization unlocks when all are complete.`}
           </p>
           <button
             onClick={finalize}
@@ -608,8 +627,6 @@ function ExitList() {
       </div>
       <p className="text-sm text-ink/70 mb-6">Departmental clearance checklist and exit interview, matching the Final Settlement Form.</p>
 
-      <SignerConfig />
-
       <div className="bg-paper rounded-sm shadow-card overflow-hidden mb-6">
         <div className="px-5 py-3 border-b border-ink/10 flex items-center justify-between">
           <p className="text-xs font-semibold text-ink/70">Exiting Soon ({soon.length})</p>
@@ -620,7 +637,7 @@ function ExitList() {
         ) : (
           <table className="w-full text-sm tabular-nums">
             <tbody>
-              {soon.map((r) => {
+              {[...soon].sort((a, b) => (b.overdue ? 1 : 0) - (a.overdue ? 1 : 0) || String(a.exit_on || "9").localeCompare(String(b.exit_on || "9"))).map((r) => {
                 const days = r.exit_on ? Math.round((new Date(r.exit_on) - new Date(new Date().toISOString().slice(0, 10))) / 86400000) : null;
                 return (
                   <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0">
@@ -662,7 +679,7 @@ function ExitList() {
             key={key} onClick={() => setTab(key)}
             className={`px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-medium transition-colors ${tab === key ? "bg-ledger-800 text-manila" : "bg-paper text-ink/70 hover:text-ink"}`}
           >
-            {label}
+            {label}{tab === key && !loading ? <span className="font-nums opacity-80"> · {records.length}</span> : null}
           </button>
         ))}
         <input
@@ -694,6 +711,11 @@ function ExitList() {
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Occasional set-up, so it sits below the daily lists. */}
+      <div className="mt-6">
+        <SignerConfig />
       </div>
 
       {showModal && (

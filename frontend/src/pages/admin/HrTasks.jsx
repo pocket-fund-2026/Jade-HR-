@@ -1,9 +1,11 @@
 import EmptyState from "../../components/EmptyState.jsx";
-import { BarChart3, Check, Pencil, Plus, Trash2 } from "lucide-react";
+import { BarChart3, Check, CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
+import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import api from "../../lib/api.js";
+import { useAuth } from "../../lib/auth.jsx";
 import { formatFullDate } from "../../lib/format.js";
 
 const EMPTY = { title: "", description: "", assigned_to: "", due_date: "", priority: "normal" };
@@ -16,6 +18,8 @@ const PRIORITIES = [
 ];
 const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p.value, i]));
 const PRIORITY_META = Object.fromEntries(PRIORITIES.map((p) => [p.value, p]));
+const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const isOverdue = (t) => t.status !== "done" && t.due_date && t.due_date < todayIso();
 
 function PriorityBadge({ value }) {
   const meta = PRIORITY_META[value] || PRIORITY_META.normal;
@@ -28,12 +32,15 @@ function PriorityBadge({ value }) {
 // the HR team can create, reassign, reprioritize, or close any task — this
 // is a shared team tracker, not per-person ownership.
 export default function HrTasks() {
+  const { user } = useAuth();
+  const askConfirm = useConfirm();
+  const [flash, setFlash] = useState("");
   const [tasks, setTasks] = useState([]);
   const [hrPeople, setHrPeople] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("open");
   const [priorityFilter, setPriorityFilter] = useState("all");
-  const [assignmentFilter, setAssignmentFilter] = useState("all"); // all | assigned | unassigned
+  const [assignmentFilter, setAssignmentFilter] = useState("all"); // all | mine | assigned | unassigned
   const [form, setForm] = useState(EMPTY);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -48,6 +55,11 @@ export default function HrTasks() {
 
   useEffect(load, [filter]);
   useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(""), 6000);
+    return () => clearTimeout(t);
+  }, [flash]);
+  useEffect(() => {
     api.get("/api/employees", { params: { lite: true } })
       .then(({ data }) => setHrPeople(data.filter((e) => e.role === "hr" && e.is_active)))
       .catch(() => {});
@@ -55,6 +67,7 @@ export default function HrTasks() {
 
   const visibleTasks = useMemo(() => {
     let rows = priorityFilter === "all" ? tasks : tasks.filter((t) => t.priority === priorityFilter);
+    if (assignmentFilter === "mine") rows = rows.filter((t) => user?.id && t.assigned_to === user.id);
     if (assignmentFilter === "assigned") rows = rows.filter((t) => t.assigned_to);
     if (assignmentFilter === "unassigned") rows = rows.filter((t) => !t.assigned_to);
     return [...rows].sort((a, b) => {
@@ -66,7 +79,11 @@ export default function HrTasks() {
       if (b.due_date) return 1;
       return a.created_at < b.created_at ? 1 : -1;
     });
-  }, [tasks, priorityFilter, assignmentFilter]);
+  }, [tasks, priorityFilter, assignmentFilter, user?.id]);
+  const openTasks = tasks.filter((t) => t.status !== "done");
+  const overdueCount = openTasks.filter(isOverdue).length;
+  const unassignedCount = openTasks.filter((t) => !t.assigned_to).length;
+  const doneCount = tasks.filter((t) => t.status === "done").length;
 
   const startCreate = () => {
     setForm(EMPTY);
@@ -105,6 +122,7 @@ export default function HrTasks() {
     try {
       if (editingId) await api.put(`/api/hr-tasks/${editingId}`, payload);
       else await api.post("/api/hr-tasks", payload);
+      setFlash(editingId ? `Saved changes to “${form.title.trim()}”.` : `Added “${form.title.trim()}” to the team list.`);
       setForm(EMPTY);
       setEditingId(null);
       setShowForm(false);
@@ -119,14 +137,19 @@ export default function HrTasks() {
     setTasks((ts) => ts.map((t) => (t.id === task.id ? { ...t, status } : t)));
     try {
       await api.put(`/api/hr-tasks/${task.id}`, { status });
+      if (status === "done") {
+        const left = openTasks.filter((t) => t.id !== task.id).length;
+        setFlash(`Done: “${task.title}”. ${left ? `${left} open task${left === 1 ? "" : "s"} left.` : "No open tasks left."}`);
+      }
     } catch {
       load();
     }
   };
 
   const remove = async (task) => {
-    if (!confirm(`Delete "${task.title}"?`)) return;
+    if (!(await askConfirm(`Delete “${task.title}”? This removes it for the whole HR team.`, { danger: true, confirmLabel: "Delete task" }))) return;
     await api.delete(`/api/hr-tasks/${task.id}`);
+    setFlash(`Deleted “${task.title}”.`);
     load();
   };
 
@@ -145,6 +168,7 @@ export default function HrTasks() {
             className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
           >
             <option value="all">Assigned + Unassigned</option>
+            <option value="mine">Assigned to me</option>
             <option value="assigned">Assigned only</option>
             <option value="unassigned">Unassigned only</option>
           </select>
@@ -172,7 +196,7 @@ export default function HrTasks() {
         </div>
       </div>
 
-      <div className="flex gap-1 mb-4">
+      <div className="flex flex-wrap items-center gap-1 mb-4">
         {[["open", "Open"], ["done", "Done"], ["all", "All tasks"]].map(([key, label]) => (
           <button
             key={key}
@@ -182,9 +206,25 @@ export default function HrTasks() {
             }`}
           >
             {label}
+            {!loading && filter === key && (
+              <span className="font-nums opacity-80"> · {key === "open" ? openTasks.length : key === "done" ? doneCount : tasks.length}</span>
+            )}
           </button>
         ))}
+        {!loading && filter !== "done" && openTasks.length > 0 && (
+          <span className="ml-3 text-xs text-ink/60 font-nums">
+            {overdueCount > 0 && <span className="text-rust-500 font-semibold">{overdueCount} overdue</span>}
+            {overdueCount > 0 && unassignedCount > 0 && " · "}
+            {unassignedCount > 0 && <button type="button" onClick={() => setAssignmentFilter("unassigned")} className="hover:underline">{unassignedCount} unassigned</button>}
+          </span>
+        )}
       </div>
+
+      {flash && (
+        <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
+          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+        </p>
+      )}
 
       {showForm && (
         <form onSubmit={submit} className="bg-paper rounded-sm shadow-card p-5 mb-6 space-y-4">
@@ -192,6 +232,8 @@ export default function HrTasks() {
           <div>
             <label htmlFor="task_title" className="block text-xs font-semibold text-ink/70 mb-1.5">Title</label>
             <input id="task_title"
+              autoFocus
+              placeholder="e.g. Collect Aadhaar copy from new joiner"
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
               className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
@@ -296,7 +338,10 @@ export default function HrTasks() {
                   <td className="px-4 py-3 text-ink/50 text-xs">
                     {t.assigner ? `${t.assigner.first_name} ${t.assigner.last_name || ""}` : "—"}
                   </td>
-                  <td className="px-4 py-3 text-ink/70 font-nums">{t.due_date ? formatFullDate(t.due_date) : "—"}</td>
+                  <td className={`px-4 py-3 font-nums ${isOverdue(t) ? "text-rust-500 font-semibold" : "text-ink/70"}`}>
+                    {t.due_date ? formatFullDate(t.due_date) : "—"}
+                    {isOverdue(t) && <div className="text-[11px]">Overdue</div>}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <button onClick={() => startEdit(t)} aria-label="Edit task" className="text-ink/40 hover:text-jade-600 transition-colors">
