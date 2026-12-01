@@ -1,8 +1,9 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import MonthRangePicker from "../../../components/MonthRangePicker.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 
@@ -73,17 +74,11 @@ export default function CtcAsPerPayslipReport() {
           <p className="text-xs text-ink/70 mt-1">Actual cost for the selected period — gross earnings plus employer <abbr className="acr">PF</abbr>/<abbr className="acr">ESIC</abbr>/<abbr className="acr">LWF</abbr> contributions from real payslips, not the Salary Structure’s snapshot.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          <button
-            onClick={() => exportExcel(rows, fromYear, fromMonth, toYear, toMonth)}
-            disabled={!rows.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
           <MonthRangePicker
             fromYear={fromYear} fromMonth={fromMonth} toYear={toYear} toMonth={toMonth}
             onChange={(fy, fm, ty, tm) => { setFromYear(fy); setFromMonth(fm); setToYear(ty); setToMonth(tm); }}
           />
+          <ExportButton onExport={() => exportExcel(rows, fromYear, fromMonth, toYear, toMonth)} disabled={!rows.length} />
         </div>
       </div>
 

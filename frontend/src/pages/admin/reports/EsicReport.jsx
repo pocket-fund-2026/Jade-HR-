@@ -1,15 +1,15 @@
-import { ArrowLeft, FileSpreadsheet, Settings2 } from "lucide-react";
+import { ArrowLeft, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import MonthPicker from "../../../components/MonthPicker.jsx";
+import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
 import StatutoryFlagsImportModal from "../../../components/StatutoryFlagsImportModal.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 import { useAuth } from "../../../lib/auth.jsx";
 
 import EmptyState from "../../../components/EmptyState.jsx";
-const today = new Date();
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -52,8 +52,7 @@ async function exportExcel(rows, year, month) {
 }
 
 export default function EsicReport() {
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [year, month, setPeriod] = usePayMonth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const { can } = useAuth();
@@ -82,13 +81,7 @@ export default function EsicReport() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mt-2 mb-6">
         <h2 className="font-display text-2xl text-ink"><abbr className="acr">ESIC</abbr> Sheet &amp; Challan</h2>
         <div className="flex flex-wrap items-center gap-4">
-          <button
-            onClick={() => exportExcel(rows, year, month)}
-            disabled={!rows.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
+          <MonthPicker year={year} month={month} onChange={setPeriod} />
           {can("salary.edit") && (
             <button
               onClick={() => setShowFlagsImport(true)}
@@ -97,7 +90,7 @@ export default function EsicReport() {
               <Settings2 size={15} /> Set applicability
             </button>
           )}
-          <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+          <ExportButton onExport={() => exportExcel(rows, year, month)} disabled={!rows.length} />
         </div>
       </div>
 

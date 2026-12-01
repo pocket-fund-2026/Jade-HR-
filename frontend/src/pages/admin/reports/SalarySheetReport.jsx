@@ -1,13 +1,13 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import MonthPicker from "../../../components/MonthPicker.jsx";
+import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatFullDate, formatINR } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
-const today = new Date();
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -154,8 +154,7 @@ function round2(n) {
 }
 
 export default function SalarySheetReport() {
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [year, month, setPeriod] = usePayMonth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [location, setLocation] = useState("all");
@@ -189,6 +188,7 @@ export default function SalarySheetReport() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mt-2 mb-6">
         <h2 className="font-display text-2xl text-ink">Salary sheet</h2>
         <div className="flex flex-wrap items-center gap-4">
+          <MonthPicker year={year} month={month} onChange={setPeriod} />
           <select
             aria-label="Filter by location"
             value={location}
@@ -198,14 +198,7 @@ export default function SalarySheetReport() {
             <option value="all">All locations</option>
             {locations.map((loc) => <option key={loc} value={loc}>{loc}</option>)}
           </select>
-          <button
-            onClick={() => exportExcel(filtered, year, month)}
-            disabled={!filtered.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
-          <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+          <ExportButton onExport={() => exportExcel(filtered, year, month)} disabled={!filtered.length} />
         </div>
       </div>
 

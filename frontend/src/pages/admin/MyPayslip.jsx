@@ -19,6 +19,7 @@ export default function MyPayslip() {
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [submitMsg, setSubmitMsg] = useState(null); // { ok, text } after a submit
 
   const load = () => {
     setLoading(true);
@@ -42,9 +43,13 @@ export default function MyPayslip() {
 
   const submit = async () => {
     setSubmitting(true);
+    setSubmitMsg(null);
     try {
       await api.post("/api/me/payslip-approvals", { period_year: year, period_month: month });
+      setSubmitMsg({ ok: true, text: "Sent to Accounts for sign-off. You’ll see Approved here once they sign it." });
       load();
+    } catch (e) {
+      setSubmitMsg({ ok: false, text: typeof e?.response?.data?.detail === "string" ? e.response.data.detail : "Could not submit. Try again." });
     } finally {
       setSubmitting(false);
     }
@@ -57,7 +62,7 @@ export default function MyPayslip() {
           <h2 className="font-display text-2xl text-ink">My payslip</h2>
           {isHr && <p className="text-xs text-ink/70 mt-0.5">Your own payslip — submit each period to Accounts for sign-off.</p>}
         </div>
-        <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+        <MonthPicker year={year} month={month} onChange={(y, m) => { setSubmitMsg(null); setYear(y); setMonth(m); }} />
       </div>
 
       {isHr && !loading && (
@@ -73,6 +78,11 @@ export default function MyPayslip() {
               </div>
             ) : (
               <p className="text-sm text-ink/70">Not yet submitted for this period.</p>
+            )}
+            {submitMsg && (
+              <p role={submitMsg.ok ? "status" : "alert"} className={`text-xs mt-1.5 flex items-center gap-1 ${submitMsg.ok ? "text-jade-700" : "text-rust-500"}`}>
+                {submitMsg.ok && <CheckCircle2 size={13} />} {submitMsg.text}
+              </p>
             )}
           </div>
           {(!currentSubmission || currentSubmission.status === "rejected") && (

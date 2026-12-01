@@ -1,7 +1,8 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 
@@ -64,13 +65,7 @@ export default function GratuityReport() {
             onChange={(e) => setAsOf(e.target.value)}
             className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm font-nums text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
           />
-          <button
-            onClick={() => exportExcel(filtered)}
-            disabled={!filtered.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
+          <ExportButton onExport={() => exportExcel(filtered)} disabled={!filtered.length} />
         </div>
       </div>
 

@@ -1,7 +1,8 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 
@@ -94,13 +95,7 @@ export default function BonusReport() {
           >
             {fyOptions().map((fy) => <option key={fy} value={fy}>FY {fy}</option>)}
           </select>
-          <button
-            onClick={() => exportExcel(rows, financialYear)}
-            disabled={!rows.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
+          <ExportButton onExport={() => exportExcel(rows, financialYear)} disabled={!rows.length} />
         </div>
       </div>
 

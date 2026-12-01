@@ -1,13 +1,14 @@
-import { FileSpreadsheet, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Check, Columns3, Search } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 
-import MonthPicker from "../../components/MonthPicker.jsx";
+import ExportButton from "../../components/ExportButton.jsx";
+import MonthPicker, { usePayMonth } from "../../components/MonthPicker.jsx";
 import api from "../../lib/api.js";
+import { useAuth } from "../../lib/auth.jsx";
 import { formatHoursMins, formatINR } from "../../lib/format.js";
 
 import EmptyState from "../../components/EmptyState.jsx";
-const today = new Date();
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -41,13 +42,149 @@ async function exportExcel(rows, year, month) {
   XLSX.writeFile(wb, `jade-hr-payroll-${MONTH_NAMES[month - 1]}-${year}.xlsx`);
 }
 
+// On-screen columns, in the same order as before. `extra` columns are the
+// supporting detail (rates, week-offs, WFH...) — hidden until HR asks for
+// them, so the default view reads attendance -> OT -> payable at a glance.
+// The Excel export always carries every column regardless of this toggle.
+const TH = "px-5 py-3 font-semibold text-[11px] text-ink/70";
+const TD = "px-5 py-3.5 font-nums";
+const COLUMNS = [
+  { key: "base", extra: true, head: "Base day", cell: (r) => <td className={`${TD} text-ink/70`}>{r.days_in_month}</td> },
+  { key: "present", head: "Present", cell: (r) => <td className={`${TD} text-jade-700`}>{r.present_days}</td> },
+  { key: "weekoff", extra: true, head: "Weekoff", cell: (r) => <td className={`${TD} text-ink/70`}>{r.weekoff_days}</td> },
+  { key: "pl", head: "PL", cell: (r) => <td className={`${TD} text-ink/70`}>{r.pl_days}</td> },
+  { key: "absent", head: "Absent", cell: (r) => <td className={`${TD} text-rust-500`}>{r.absent_days}</td> },
+  { key: "wfh", extra: true, head: <abbr className="acr">WFH</abbr>, cell: (r) => <td className={`${TD} text-ink/70`}>{r.wfh_days}</td> },
+  { key: "paid", head: "Paid days", cell: (r) => <td className={`${TD} font-semibold text-ink`}>{r.paid_days}</td> },
+  { key: "late", head: "Late", cell: (r) => <td className={`${TD} text-rust-500`}>{r.late_days}</td> },
+  { key: "ontime", extra: true, head: "On time", cell: (r) => <td className={`${TD} text-jade-700`}>{r.on_time_days}</td> },
+  { key: "gross", head: "Gross (B+H+C)", cell: (r) => <td className={TD}>{formatINR(r.basic + r.hra + r.conveyance)}</td> },
+  { key: "perday", extra: true, head: "Per day", cell: (r) => <td className={`${TD} text-ink/70`}>{formatINR(r.per_day_salary)}</td> },
+  { key: "perhour", extra: true, head: "Per hour", cell: (r) => <td className={`${TD} text-ink/70`}>{formatINR(r.per_hour_salary)}</td> },
+  { key: "othours", head: <><abbr className="acr">OT</abbr> Hours</>, cell: (r) => <td className={TD}>{formatHoursMins(r.total_ot_hours)}</td> },
+  { key: "otamount", head: <><abbr className="acr">OT</abbr> Amount</>, cell: (r) => <td className={`${TD} font-semibold text-ochre-700`}>{formatINR(r.ot_amount)}</td> },
+  { key: "payable", head: "Total payable", cell: (r) => <td className={`${TD} font-semibold text-ink`}>{r.calc_error ? <span className="text-rust-500">—</span> : formatINR(r.total_payable)}</td> },
+];
+const EXTRA_COUNT = COLUMNS.filter((c) => c.extra).length;
+
+const COLS_KEY = "jadehr.payroll.allColumns";
+function readShowAll() {
+  try { return window.localStorage.getItem(COLS_KEY) === "1"; } catch { return false; }
+}
+function writeShowAll(v) {
+  try { window.localStorage.setItem(COLS_KEY, v ? "1" : "0"); } catch { /* per-viewer convenience only */ }
+}
+
+// The monthly close at a glance: which steps for this pay month are done and
+// which are still open. Only steps the app actually tracks get a done/open
+// state; the rest are plain links so nothing claims progress it can't see.
+function CloseProgress({ year, month, rows, loading, failedCount }) {
+  const { can } = useAuth();
+  const { pendingPayslipApprovals, pendingLoaded } = useOutletContext() || {};
+  const [paid, setPaid] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    setPaid(null);
+    api.get("/api/reports/salary-paid", { params: { year, month } })
+      .then(({ data }) => { if (live) setPaid({ done: data.filter((r) => r.paid).length, total: data.length }); })
+      .catch(() => { if (live) setPaid(null); });
+    return () => { live = false; };
+  }, [year, month]);
+
+  const showApprovals = can("payslip_approvals.manage") && pendingLoaded;
+  const pendingForMonth = showApprovals
+    ? (pendingPayslipApprovals || []).filter((a) => a.period_year === year && a.period_month === month).length
+    : 0;
+
+  const steps = [
+    {
+      label: "Payroll calculated",
+      tracked: true,
+      done: !loading && rows.length > 0 && failedCount === 0,
+      warn: failedCount > 0,
+      note: loading ? "Checking…" : failedCount > 0 ? `${failedCount} failed` : rows.length ? `${rows.length} employees` : "No rows yet",
+    },
+    showApprovals && {
+      label: "HR payslips signed off",
+      tracked: true,
+      done: pendingForMonth === 0,
+      note: pendingForMonth ? `${pendingForMonth} pending` : "None pending",
+      to: "/admin/payslip-approvals",
+    },
+    { label: "Bank transfer file", tracked: false, note: "Export the file", to: "/admin/reports/bank-transfer" },
+    paid && {
+      label: "Salaries marked paid",
+      tracked: true,
+      done: paid.total > 0 && paid.done === paid.total,
+      note: `${paid.done} / ${paid.total}`,
+      to: "/admin/reports/salary-paid",
+    },
+    { label: "Statutory challans", tracked: false, note: "PF · ESIC · PT", to: "/admin/reports/pf" },
+  ].filter(Boolean);
+
+  const tracked = steps.filter((s) => s.tracked);
+  const doneCount = tracked.filter((s) => s.done).length;
+
+  return (
+    <section aria-label="Monthly payroll close" className="bg-paper rounded-sm shadow-card px-5 py-4 mb-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+        <p className="text-xs font-semibold text-ink/70">{MONTH_NAMES[month - 1]} {year} close</p>
+        <p className="text-xs font-nums text-ink/70">{doneCount} of {tracked.length} tracked steps done</p>
+      </div>
+      <div className="h-1 bg-ink/10 rounded-sm mb-4 overflow-hidden" aria-hidden="true">
+        <div className="h-full bg-ledger-800 transition-all" style={{ width: `${tracked.length ? (doneCount / tracked.length) * 100 : 0}%` }} />
+      </div>
+      <ol className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {steps.map((s, i) => {
+          const dot = s.done
+            ? "bg-jade-600 text-white"
+            : s.warn
+              ? "bg-rust-500 text-white"
+              : s.tracked ? "bg-ochre-700/15 text-ochre-700" : "bg-ink/10 text-ink/70";
+          const body = (
+            <>
+              <span className={`w-5 h-5 flex-shrink-0 rounded-full flex items-center justify-center text-[10px] font-semibold ${dot}`}>
+                {s.done ? <Check size={11} /> : i + 1}
+              </span>
+              <span className="leading-tight min-w-0">
+                <span className="block text-xs font-semibold text-ink">{s.label}</span>
+                <span className={`block text-[11px] font-nums ${s.warn ? "text-rust-500" : "text-ink/70"}`}>{s.note}</span>
+              </span>
+            </>
+          );
+          return (
+            <li key={s.label}>
+              {s.to ? (
+                <Link to={s.to} className="flex items-start gap-2 rounded-sm -m-1 p-1 hover:bg-manila/60 transition-colors">{body}</Link>
+              ) : (
+                <div className="flex items-start gap-2">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 export default function Payroll() {
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [params] = useSearchParams();
+  const [year, month, setPeriod] = usePayMonth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [location, setLocation] = useState("all");
   const [query, setQuery] = useState("");
+  const [showAll, setShowAll] = useState(readShowAll);
+
+  // Arriving from "Back to payroll" (or a shared link) with ?year&month opens
+  // that exact cycle rather than whatever was last picked.
+  useEffect(() => {
+    const y = Number(params.get("year"));
+    const m = Number(params.get("month"));
+    if (y && m >= 1 && m <= 12 && (y !== year || m !== month)) setPeriod(y, m);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -71,6 +208,9 @@ export default function Payroll() {
   }, [rows, location, query]);
 
   const failedRows = useMemo(() => rows.filter((r) => r.calc_error), [rows]);
+  const columns = showAll ? COLUMNS : COLUMNS.filter((c) => !c.extra);
+  const colSpan = columns.length + 2;
+  const toggleColumns = () => setShowAll((v) => { writeShowAll(!v); return !v; });
 
   return (
     <div>
@@ -88,36 +228,49 @@ export default function Payroll() {
             OT = (Basic + HRA + Conveyance) &divide; days in month &divide; hours &times; OT hours
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="relative">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/65" />
-            <input
-              aria-label="Search employees by name or code"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name or code"
-              className="rounded-sm border border-ink/15 bg-paper pl-9 pr-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500 focus:border-jade-500"
-            />
-          </div>
-          <select
-            aria-label="Filter by location"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
-          >
-            <option value="all">All locations</option>
-            {locations.map((loc) => (
-              <option key={loc} value={loc}>{loc}</option>
-            ))}
-          </select>
-          <button
-            onClick={() => exportExcel(filtered, year, month)}
-            disabled={!filtered.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
-          <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+        <MonthPicker year={year} month={month} onChange={setPeriod} />
+      </div>
+
+      <CloseProgress year={year} month={month} rows={rows} loading={loading} failedCount={failedRows.length} />
+
+      <div className="flex flex-wrap items-center gap-4 mb-4">
+        <div className="relative">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/65" />
+          <input
+            aria-label="Search employees by name or code"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search name or code"
+            className="rounded-sm border border-ink/15 bg-paper pl-9 pr-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500 focus:border-jade-500"
+          />
+        </div>
+        <select
+          aria-label="Filter by location"
+          value={location}
+          onChange={(e) => setLocation(e.target.value)}
+          className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
+        >
+          <option value="all">All locations</option>
+          {locations.map((loc) => (
+            <option key={loc} value={loc}>{loc}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={toggleColumns}
+          aria-pressed={showAll}
+          title="Base day, Weekoff, WFH, On time, Per day and Per hour"
+          className={`flex items-center gap-2 rounded-sm border px-4 py-2 text-sm transition-colors ${showAll ? "bg-ledger-800 border-ledger-800 text-manila" : "bg-paper border-ink/15 text-ink hover:border-jade-500"}`}
+        >
+          <Columns3 size={15} /> {showAll ? "Fewer columns" : `All columns (+${EXTRA_COUNT})`}
+        </button>
+        {!loading && (
+          <span className="text-xs text-ink/70 font-nums">
+            {filtered.length === rows.length ? `${rows.length} employees` : `${filtered.length} of ${rows.length} employees`}
+          </span>
+        )}
+        <div className="lg:ml-auto">
+          <ExportButton onExport={() => exportExcel(filtered, year, month)} disabled={!filtered.length} rowCount={filtered.length} />
         </div>
       </div>
 
@@ -125,30 +278,16 @@ export default function Payroll() {
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left sticky top-0 z-10 bg-paper shadow-edge">
             <tr className="border-b-2 border-ink/10">
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Employee</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Base day</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Present</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Weekoff</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">PL</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Absent</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70"><abbr className="acr">WFH</abbr></th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Paid days</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Late</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">On time</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Gross (B+H+C)</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Per day</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Per hour</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70"><abbr className="acr">OT</abbr> Hours</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70"><abbr className="acr">OT</abbr> Amount</th>
-              <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Total payable</th>
+              <th className={TH}>Employee</th>
+              {columns.map((c) => <th key={c.key} className={TH}>{c.head}</th>)}
               <th></th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={17}>Loading ledger…</td></tr>
+              <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={colSpan}>Loading ledger…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={17}><EmptyState title="No employees match" action={{ label: "Clear filters", onClick: () => { setQuery(""); setLocation("all"); } }}>Try a different name or location.</EmptyState></td></tr>
+              <tr><td colSpan={colSpan}><EmptyState title="No employees match" action={{ label: "Clear filters", onClick: () => { setQuery(""); setLocation("all"); } }}>Try a different name or location.</EmptyState></td></tr>
             ) : (
               filtered.map((r) => (
                 <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">
@@ -173,21 +312,7 @@ export default function Payroll() {
                     ) : null}
                     <div className="text-xs text-ink/70 font-nums">{r.employee_code}</div>
                   </td>
-                  <td className="px-5 py-3.5 font-nums text-ink/70">{r.days_in_month}</td>
-                  <td className="px-5 py-3.5 font-nums text-jade-700">{r.present_days}</td>
-                  <td className="px-5 py-3.5 font-nums text-ink/70">{r.weekoff_days}</td>
-                  <td className="px-5 py-3.5 font-nums text-ink/70">{r.pl_days}</td>
-                  <td className="px-5 py-3.5 font-nums text-rust-500">{r.absent_days}</td>
-                  <td className="px-5 py-3.5 font-nums text-ink/70">{r.wfh_days}</td>
-                  <td className="px-5 py-3.5 font-nums font-semibold text-ink">{r.paid_days}</td>
-                  <td className="px-5 py-3.5 font-nums text-rust-500">{r.late_days}</td>
-                  <td className="px-5 py-3.5 font-nums text-jade-700">{r.on_time_days}</td>
-                  <td className="px-5 py-3.5 font-nums">{formatINR(r.basic + r.hra + r.conveyance)}</td>
-                  <td className="px-5 py-3.5 font-nums text-ink/70">{formatINR(r.per_day_salary)}</td>
-                  <td className="px-5 py-3.5 font-nums text-ink/70">{formatINR(r.per_hour_salary)}</td>
-                  <td className="px-5 py-3.5 font-nums">{formatHoursMins(r.total_ot_hours)}</td>
-                  <td className="px-5 py-3.5 font-nums font-semibold text-ochre-700">{formatINR(r.ot_amount)}</td>
-                  <td className="px-5 py-3.5 font-nums font-semibold text-ink">{r.calc_error ? <span className="text-rust-500">—</span> : formatINR(r.total_payable)}</td>
+                  {columns.map((c) => <Fragment key={c.key}>{c.cell(r)}</Fragment>)}
                   <td className="px-5 py-3.5">
                     <Link
                       to={`/admin/payroll/${r.employee_id}?year=${year}&month=${month}`}

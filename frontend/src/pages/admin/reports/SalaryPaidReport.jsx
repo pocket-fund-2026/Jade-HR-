@@ -3,16 +3,14 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import AddArrearModal from "../../../components/AddArrearModal.jsx";
-import MonthPicker from "../../../components/MonthPicker.jsx";
+import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
 import api from "../../../lib/api.js";
 import { formatDate } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
-const today = new Date();
 
 export default function SalaryPaidReport() {
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [year, month, setPeriod] = usePayMonth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [arrearFor, setArrearFor] = useState(null);
@@ -49,7 +47,7 @@ export default function SalaryPaidReport() {
             Check off each employee once their salary for the month is paid out. If a past month wasn’t paid, add it as an arrear.
           </p>
         </div>
-        <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+        <MonthPicker year={year} month={month} onChange={setPeriod} />
       </div>
 
       <div className="bg-ledger-800 rounded-sm shadow-card p-6 relative overflow-hidden mb-6">
