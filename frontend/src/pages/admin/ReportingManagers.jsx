@@ -543,7 +543,7 @@ export default function ReportingManagers() {
               <div className="flex flex-wrap gap-1 mt-3">
                 {members.slice(0, 12).map((r) => (
                   <span key={r.id} title={subline(r)}
-                    className={`rounded-full px-2 py-0.5 text-xs ${r.changed ? "bg-jade-500/15 text-jade-700" : "bg-manila/60 text-ink/80"}`}>
+                    className={`rounded-sm px-2 py-0.5 text-xs ${r.changed ? "bg-jade-500/15 text-jade-700" : "bg-manila/60 text-ink/80"}`}>
                     {r.name}
                   </span>
                 ))}

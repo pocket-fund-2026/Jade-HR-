@@ -21,12 +21,16 @@ const TABS = [
 function ResolveRow({ visit, onResolved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const resolve = async (action) => {
     setBusy(true);
+    setError("");
     try {
       await api.post(`/api/market-visits/${visit.id}/resolve`, { action, note });
       onResolved();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save — try again");
     } finally {
       setBusy(false);
     }
@@ -85,6 +89,7 @@ function ResolveRow({ visit, onResolved }) {
             <X size={13} /> Reject check-in
           </button>
         </div>
+        {error && <p className="text-xs text-rust-500 mt-2">{error}</p>}
       </td>
     </tr>
   );
@@ -142,18 +147,22 @@ export default function MarketVisits() {
   const [visits, setVisits] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const load = () => {
-    setLoading(true);
-    api.get("/api/market-visits", { params: { status: tab } }).then(({ data }) => setVisits(data)).finally(() => setLoading(false));
+  // Pending: oldest first, so the longest wait is decided first. After a decision
+  // the list refreshes quietly instead of flashing "Loading…".
+  const load = (silent) => {
+    if (!silent) setLoading(true);
+    api.get("/api/market-visits", { params: { status: tab } })
+      .then(({ data }) => setVisits(tab === "pending" ? [...data].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at))) : data))
+      .finally(() => setLoading(false));
   };
 
-  useEffect(load, [tab]);
+  useEffect(() => { load(); }, [tab]);
 
   return (
     <div>
       <div className="mb-6">
         <h2 className="font-display text-2xl text-ink">Market Visit Check-ins</h2>
-        <p className="text-xs text-ink/70 font-nums mt-0.5">Geotagged field check-ins — photo + location logged as-is, no verification against a known location</p>
+        <p className="text-xs text-ink/70 font-nums mt-0.5">Geotagged field check-ins with photo and location. Pending ones are listed oldest first.</p>
       </div>
 
       <GeofencePanel />
@@ -179,7 +188,7 @@ export default function MarketVisits() {
             ) : visits.length === 0 ? (
               <tr><td colSpan={6}><EmptyState title={`No ${tab} check-ins`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Check-ins show here once an employee checks in at a market visit.</EmptyState></td></tr>
             ) : tab === "pending" ? (
-              visits.map((v) => <ResolveRow key={v.id} visit={v} onResolved={load} />)
+              visits.map((v) => <ResolveRow key={v.id} visit={v} onResolved={() => load(true)} />)
             ) : (
               visits.map((v) => (
                 <tr key={v.id} className="border-b border-ink/[0.06] last:border-0">

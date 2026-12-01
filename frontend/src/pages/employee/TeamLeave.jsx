@@ -4,9 +4,9 @@ import { useOutletContext } from "react-router-dom";
 
 import EmptyState from "../../components/EmptyState.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
-import { ApprovalCard, CardList, DecisionBar, PageHeader, TeamTabs } from "../../components/TeamUI.jsx";
+import { AllCaughtUp, ApprovalCard, CardList, DecisionBar, MoreText, PageHeader, ReviewProgress, TeamTabs, Waiting, oldestFirst, useReviewSession } from "../../components/TeamUI.jsx";
 import api from "../../lib/api.js";
-import { formatDate } from "../../lib/format.js";
+import { formatHolidayDate } from "../../lib/format.js";
 import { LEAVE_LABELS } from "../../lib/leaveTypes.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
@@ -17,7 +17,10 @@ const TABS = [
 ];
 
 const dayCount = (r) => (r.leave_type === "half_day" ? 0.5 : (new Date(r.end_date) - new Date(r.start_date)) / 86400000 + 1);
-const range = (r) => (r.start_date === r.end_date ? formatDate(r.start_date) : `${formatDate(r.start_date)} – ${formatDate(r.end_date)}`);
+// Weekday written out ("Mon, 08 Dec") so the manager need not open a calendar.
+const range = (r) => (r.start_date === r.end_date ? formatHolidayDate(r.start_date) : `${formatHolidayDate(r.start_date)} – ${formatHolidayDate(r.end_date)}`);
+
+const REJECT_REASONS = ["Too many of the team are already off on these dates", "Short-staffed: please pick other dates", "Please give more notice next time", "Please attach the medical certificate / proof"];
 
 function LeaveCard({ request, onResolved }) {
   const [note, setNote] = useState("");
@@ -26,12 +29,12 @@ function LeaveCard({ request, onResolved }) {
   const days = dayCount(request);
   const pending = request.status === "pending";
 
-  const resolve = async (action) => {
+  const resolve = async (action, adminNote) => {
     setBusy(true);
     setError("");
     try {
-      await api.put(`/api/leave-requests/${request.id}`, { action, admin_note: note });
-      onResolved();
+      await api.put(`/api/leave-requests/${request.id}`, { action, admin_note: adminNote });
+      onResolved(request.id);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not save — try again");
     } finally {
@@ -42,17 +45,17 @@ function LeaveCard({ request, onResolved }) {
   return (
     <ApprovalCard
       person={request.hr_employees}
-      meta={[LEAVE_LABELS[request.leave_type] || request.leave_type, request.hr_employees?.location].filter(Boolean).join(" · ")}
+      meta={<>{[LEAVE_LABELS[request.leave_type] || request.leave_type, request.hr_employees?.location].filter(Boolean).join(" · ")}{pending && request.created_at && <> · <Waiting since={request.created_at} /></>}</>}
       title={`${range(request)} · ${days} day${days === 1 ? "" : "s"}`}
       aside={!pending && <StampBadge status={request.status}>{request.status}</StampBadge>}
       footer={pending && (
         <>
-          <DecisionBar note={note} onNote={setNote} busy={busy} onReject={() => resolve("reject")} onApprove={() => resolve("approve")} rejectLabel="Reject" approveLabel="Approve leave" />
+          <DecisionBar note={note} onNote={setNote} busy={busy} onReject={(n) => resolve("reject", n)} onApprove={(n) => resolve("approve", n)} rejectLabel="Reject" approveLabel="Approve leave" rejectReasons={REJECT_REASONS} />
           {error && <p className="text-xs text-rust-500 mt-2">{error}</p>}
         </>
       )}
     >
-      {request.reason && <p>{request.reason}</p>}
+      <MoreText text={request.reason} />
       <LeaveProofLink request={request} />
       {!pending && request.admin_note && <p className="text-xs text-ink/60">Remark: {request.admin_note}</p>}
     </ApprovalCard>
@@ -66,17 +69,21 @@ export default function TeamLeave() {
   const [tab, setTab] = useState("pending");
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reviewed, markReviewed] = useReviewSession(tab);
 
   const load = (silent) => {
     if (!silent) setLoading(true);
     api
       .get("/api/me/team-leave-requests", { params: { status: tab } })
-      .then(({ data }) => setRequests(data))
+      .then(({ data }) => setRequests(tab === "pending" ? [...data].sort(oldestFirst("created_at")) : data))
       .finally(() => setLoading(false));
   };
 
-  const onResolved = () => {
-    load();
+  // Drop the card at once (no full-list reload flash), then refresh quietly.
+  const onResolved = (id) => {
+    setRequests((rs) => rs.filter((r) => r.id !== id));
+    markReviewed();
+    load(true);
     refetchPendingCount?.();
   };
 
@@ -90,8 +97,12 @@ export default function TeamLeave() {
   return (
     <div>
       <TeamTabs />
-      <PageHeader title="Team leave" subtitle="Leave requests from people who report to you. Add a short remark, then approve or reject." />
+      <PageHeader title="Team leave" subtitle="Leave requests from people who report to you, longest-waiting first." />
       <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex gap-1 mb-4" />
+      {tab === "pending" && !loading && <ReviewProgress reviewed={reviewed} remaining={requests.length} noun="leave request" />}
+      {tab === "pending" && !loading && reviewed > 0 && requests.length === 0 ? (
+        <AllCaughtUp reviewed={reviewed} noun="leave request" />
+      ) : (
       <CardList
         loading={loading}
         empty={
@@ -105,6 +116,7 @@ export default function TeamLeave() {
       >
         {requests.map((r) => <LeaveCard key={r.id} request={r} onResolved={onResolved} />)}
       </CardList>
+      )}
     </div>
   );
 }

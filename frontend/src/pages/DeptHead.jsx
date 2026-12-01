@@ -6,13 +6,17 @@ import EmptyState from "../components/EmptyState.jsx";
 import SlidingTabs from "../components/SlidingTabs.jsx";
 import StampBadge from "../components/StampBadge.jsx";
 import api from "../lib/api.js";
-import { formatDate } from "../lib/format.js";
+import { formatHolidayDate } from "../lib/format.js";
+import { LEAVE_LABELS } from "../lib/leaveTypes.js";
+import { MoreText } from "../components/TeamUI.jsx";
 
 const KINDS = [
   { key: "disputes", label: "Disputes" },
   { key: "leave", label: "Leave" },
   { key: "absence", label: "Work absence" },
 ];
+
+const sentenceCase = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 
 function who(r) {
   const e = r.hr_employees || r;
@@ -26,8 +30,12 @@ function Row({ kind, r, onDone }) {
   const [error, setError] = useState("");
   const w = who(r);
   const to = r.status === "approved" ? "reject" : "approve";
-  const day = kind === "disputes" ? formatDate(r.date) : `${formatDate(r.start_date)}–${formatDate(r.end_date)}`;
-  const what = kind === "disputes" ? `${(r.issue_type || "").replace(/_/g, " ")}: ${r.reason}` : kind === "leave" ? `${r.leave_type}: ${r.reason}` : r.details;
+  // Weekday written out and the type in words, not the stored code ("sick_leave").
+  const day = kind === "disputes" || r.start_date === r.end_date
+    ? formatHolidayDate(r.date || r.start_date)
+    : `${formatHolidayDate(r.start_date)} – ${formatHolidayDate(r.end_date)}`;
+  const label = kind === "disputes" ? sentenceCase((r.issue_type || "").replace(/_/g, " ")) : kind === "leave" ? LEAVE_LABELS[r.leave_type] || r.leave_type : "";
+  const what = r.reason || r.details || "";
   const go = async () => {
     setBusy(true);
     setError("");
@@ -46,7 +54,8 @@ function Row({ kind, r, onDone }) {
       <td className="px-4 py-3"><span className="text-ink font-medium">{w.name}</span><div className="text-xs text-ink/70 font-nums">{w.code}</div></td>
       <td className="px-4 py-3 font-nums text-ink/70 whitespace-nowrap">{day}</td>
       <td className="px-4 py-3 text-ink/70 max-w-sm">
-        {what}
+        {label && <p className="text-xs font-semibold text-ink">{label}</p>}
+        <MoreText text={what} />
         {r.admin_note && <p className="text-xs text-ink/60 mt-1">Note: {r.admin_note}</p>}
       </td>
       <td className="px-4 py-3"><StampBadge status={r.status}>{r.status}</StampBadge></td>
