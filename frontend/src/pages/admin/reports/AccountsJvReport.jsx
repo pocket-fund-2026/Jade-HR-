@@ -1,13 +1,13 @@
-import { ArrowLeft, FileSpreadsheet, Pencil } from "lucide-react";
+import { ArrowLeft, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import MonthPicker from "../../../components/MonthPicker.jsx";
+import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
-const today = new Date();
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -48,8 +48,7 @@ async function exportExcel(entries, year, month) {
 }
 
 export default function AccountsJvReport() {
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [year, month, setPeriod] = usePayMonth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [accounts, setAccounts] = useState(loadAccountNames);
@@ -118,20 +117,14 @@ export default function AccountsJvReport() {
           <p className="text-xs text-ink/70 mt-1">Account names are generic defaults — edit them to match your chart of accounts. Saved to this browser only.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
+          <MonthPicker year={year} month={month} onChange={setPeriod} />
           <button
             onClick={() => setEditing((v) => !v)}
             className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 transition-colors"
           >
             <Pencil size={14} /> {editing ? "Done Editing" : "Edit Account Names"}
           </button>
-          <button
-            onClick={() => exportExcel(entries, year, month)}
-            disabled={!entries.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
-          <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+          <ExportButton onExport={() => exportExcel(entries, year, month)} disabled={!entries.length} />
         </div>
       </div>
 

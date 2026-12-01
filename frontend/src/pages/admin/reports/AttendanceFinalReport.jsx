@@ -1,8 +1,9 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import EmptyState from "../../../components/EmptyState.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -72,10 +73,7 @@ export default function AttendanceFinalReport() {
             <select aria-label="Month" value={month} onChange={(e) => setMonth(Number(e.target.value))} className={FIELD}>{MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}</select></label>
           <label className="block"><span className="block text-[11px] font-semibold text-ink/50 mb-1">Year</span>
             <select aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))} className={FIELD}>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
-          <button type="button" onClick={() => exportExcel(rows, year, month)} disabled={!rows.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-600 disabled:opacity-40">
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
+          <ExportButton onExport={() => exportExcel(rows, year, month)} disabled={!rows.length} />
         </div>
       </div>
 

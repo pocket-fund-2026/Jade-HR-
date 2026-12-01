@@ -1,13 +1,13 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import MonthPicker from "../../../components/MonthPicker.jsx";
+import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
-const today = new Date();
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -30,8 +30,7 @@ async function exportExcel(rows, year, month) {
 }
 
 export default function BankTransferReport() {
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [year, month, setPeriod] = usePayMonth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -55,14 +54,8 @@ export default function BankTransferReport() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mt-2 mb-6">
         <h2 className="font-display text-2xl text-ink">Bank Transfer — Salary</h2>
         <div className="flex flex-wrap items-center gap-4">
-          <button
-            onClick={() => exportExcel(byTransfer, year, month)}
-            disabled={!byTransfer.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
-          <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+          <MonthPicker year={year} month={month} onChange={setPeriod} />
+          <ExportButton onExport={() => exportExcel(byTransfer, year, month)} disabled={!byTransfer.length} />
         </div>
       </div>
 

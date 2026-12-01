@@ -1,8 +1,9 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import MonthRangePicker from "../../../components/MonthRangePicker.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 
@@ -99,17 +100,11 @@ export default function YearlySalaryReport() {
             <option value="all">All locations</option>
             {locations.map((loc) => <option key={loc} value={loc}>{loc}</option>)}
           </select>
-          <button
-            onClick={() => exportExcel(filtered, fromYear, fromMonth, toYear, toMonth)}
-            disabled={!filtered.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
           <MonthRangePicker
             fromYear={fromYear} fromMonth={fromMonth} toYear={toYear} toMonth={toMonth}
             onChange={(fy, fm, ty, tm) => { setFromYear(fy); setFromMonth(fm); setToYear(ty); setToMonth(tm); }}
           />
+          <ExportButton onExport={() => exportExcel(filtered, fromYear, fromMonth, toYear, toMonth)} disabled={!filtered.length} />
         </div>
       </div>
 

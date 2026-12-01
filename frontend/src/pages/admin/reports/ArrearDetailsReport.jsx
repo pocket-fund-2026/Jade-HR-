@@ -1,8 +1,9 @@
-import { ArrowLeft, Check, FileSpreadsheet, Plus, Search, Ban } from "lucide-react";
+import { ArrowLeft, Check, Plus, Search, Ban } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import AddArrearModal, { ARREAR_REASONS, MONTHS } from "../../../components/AddArrearModal.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { useAuth } from "../../../lib/auth.jsx";
 import { formatFullDate, formatINR } from "../../../lib/format.js";
@@ -111,9 +112,7 @@ export default function ArrearDetailsReport() {
               <Plus size={15} /> Add arrear
             </button>
           )}
-          <button onClick={() => exportExcel(shown)} disabled={!shown.length} className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors">
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
+          <ExportButton onExport={() => exportExcel(shown)} disabled={!shown.length} variant="secondary" />
         </div>
       </div>
 

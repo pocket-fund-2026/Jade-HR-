@@ -1,7 +1,8 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatFullDate, formatINR } from "../../../lib/format.js";
 
@@ -48,13 +49,6 @@ export default function CtcAsPerSalaryReport() {
           <p className="text-xs text-ink/70 mt-1">Each employee’s most recent Salary Structure revision — not a recomputation from actual payslips.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          <button
-            onClick={() => exportExcel(rows)}
-            disabled={!rows.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
           <label className="flex items-center gap-2 bg-paper rounded-sm shadow-card px-3 py-2">
             <span className="text-xs text-ink/70 font-medium">As of</span>
             <input
@@ -64,6 +58,7 @@ export default function CtcAsPerSalaryReport() {
               className="rounded-sm border border-ink/15 bg-manila/40 px-4 py-1 text-sm font-nums text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
             />
           </label>
+          <ExportButton onExport={() => exportExcel(rows)} disabled={!rows.length} />
         </div>
       </div>
 

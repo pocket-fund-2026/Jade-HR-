@@ -1,10 +1,11 @@
-import { ArrowLeft, FileSpreadsheet, Pencil, Upload } from "lucide-react";
+import { ArrowLeft, Pencil, Upload } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import AttendanceImportModal from "../../../components/AttendanceImportModal.jsx";
 import DateRangePicker from "../../../components/DateRangePicker.jsx";
-import MonthPicker from "../../../components/MonthPicker.jsx";
+import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { useAuth } from "../../../lib/auth.jsx";
 import { LEAVE_LABELS } from "../../../lib/leaveTypes.js";
@@ -12,7 +13,6 @@ import { dayCode, dayNumber, dayRemark, parseRemarkNumber, exportAttendanceExcel
 import { formatHoursMins, formatTime, lateAllowanceInfo } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
-const today = new Date();
 
 const STATUS_CLASS = {
   present: "bg-jade-50 text-jade-700", absent: "bg-rust-50 text-rust-600", weekoff: "bg-ink/5 text-ink/70",
@@ -254,8 +254,7 @@ const SUMMARY_COLS = [
 export default function AttendanceReport() {
   const { can } = useAuth();
   const canEdit = can("disputes.manage");
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [year, month, setPeriod] = usePayMonth();
   const [mode, setMode] = useState("month"); // "month" | "range"
   const [rangeFrom, setRangeFrom] = useState("");
   const [rangeTo, setRangeTo] = useState("");
@@ -335,20 +334,8 @@ export default function AttendanceReport() {
               <Upload size={15} /> Import attendance
             </button>
           )}
-          <button
-            onClick={() => exportAttendanceExcel(rows, year, month, exportLabel)}
-            disabled={!rows.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
-          <button
-            onClick={() => exportAttendanceTimingsExcel(rows, year, month, exportLabel)}
-            disabled={!rows.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Timings (Datewise)
-          </button>
+          <ExportButton onExport={() => exportAttendanceExcel(rows, year, month, exportLabel)} disabled={!rows.length} />
+          <ExportButton onExport={() => exportAttendanceTimingsExcel(rows, year, month, exportLabel)} disabled={!rows.length} label="Export Timings (Datewise)" variant="secondary" />
         </div>
       </div>
 
@@ -377,7 +364,7 @@ export default function AttendanceReport() {
           </button>
         </div>
         {mode === "month" ? (
-          <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+          <MonthPicker year={year} month={month} onChange={setPeriod} />
         ) : (
           <>
             <DateRangePicker from={rangeFrom} to={rangeTo} onChange={(f, t) => { setRangeFrom(f); setRangeTo(t); }} disabled={loading} />

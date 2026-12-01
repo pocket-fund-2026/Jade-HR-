@@ -1,4 +1,4 @@
-import { Check, X } from "lucide-react";
+import { Check, CircleCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
@@ -22,13 +22,21 @@ const TABS = [
 function ResolveRow({ approval, onResolved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const employee = approval.hr_employees;
 
   const resolve = async (action) => {
     setBusy(true);
+    setError("");
     try {
       await api.put(`/api/payslip-approvals/${approval.id}`, { action, admin_note: note });
-      onResolved();
+      onResolved({
+        action,
+        name: `${employee?.first_name || ""} ${employee?.last_name || ""}`.trim() || employee?.employee_code || "Employee",
+        period: `${MONTH_NAMES[approval.period_month - 1]} ${approval.period_year}`,
+      });
+    } catch (e) {
+      setError(e?.response?.data?.detail && typeof e.response.data.detail === "string" ? e.response.data.detail : "Could not save. Try again.");
     } finally {
       setBusy(false);
     }
@@ -53,7 +61,7 @@ function ResolveRow({ approval, onResolved }) {
         />
       </td>
       <td className="px-5 py-3.5">
-        <div className="flex gap-6">
+        <div className="flex gap-3">
           <button
             disabled={busy}
             onClick={() => resolve("approve")}
@@ -69,6 +77,7 @@ function ResolveRow({ approval, onResolved }) {
             <X size={13} /> Reject payslip
           </button>
         </div>
+        {error && <p role="alert" className="text-xs text-rust-500 mt-1.5">{error}</p>}
       </td>
     </tr>
   );
@@ -81,10 +90,16 @@ export default function PayslipApprovals() {
   const [rows, setRows] = useState(() => (hasLayoutData ? layoutPending : []));
   const [loading, setLoading] = useState(!hasLayoutData);
   const skipNextLoad = useRef(hasLayoutData);
+  const [lastDone, setLastDone] = useState(null);
 
   const load = () => {
     setLoading(true);
     api.get("/api/payslip-approvals", { params: { status: tab } }).then(({ data }) => setRows(data)).finally(() => setLoading(false));
+  };
+
+  const onResolved = (done) => {
+    setLastDone(done);
+    load();
   };
 
   useEffect(() => {
@@ -102,7 +117,21 @@ export default function PayslipApprovals() {
         <p className="text-xs text-ink/70 font-nums mt-0.5"><abbr className="acr">HR</abbr> team’s own payslip submissions, awaiting Accounts sign-off</p>
       </div>
 
-      <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex gap-1 mb-4" />
+      <SlidingTabs tabs={TABS} value={tab} onChange={(t) => { setLastDone(null); setTab(t); }} className="flex gap-1 mb-4" />
+
+      {lastDone && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm border border-jade-500/40 bg-paper px-4 py-3 text-sm text-ink shadow-card">
+          <CircleCheck size={16} className={lastDone.action === "approve" ? "text-jade-600" : "text-rust-500"} />
+          <span>
+            {lastDone.action === "approve" ? "Approved" : "Rejected"} {lastDone.name}’s payslip for {lastDone.period}.
+            {tab === "pending" && !loading && rows.length === 0 ? " Nothing left to review." : ""}
+          </span>
+          <button type="button" onClick={() => { setLastDone(null); setTab(lastDone.action === "approve" ? "approved" : "rejected"); }}
+            className="text-xs font-semibold text-jade-600 hover:text-jade-700 hover:underline">
+            View {lastDone.action === "approve" ? "approved" : "rejected"}
+          </button>
+        </div>
+      )}
 
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
@@ -123,7 +152,7 @@ export default function PayslipApprovals() {
             ) : rows.length === 0 ? (
               <tr><td colSpan={6}><EmptyState title={`No ${tab} payslip submissions`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Submissions show here once an employee sends a payslip for approval.</EmptyState></td></tr>
             ) : tab === "pending" ? (
-              rows.map((r) => <ResolveRow key={r.id} approval={r} onResolved={load} />)
+              rows.map((r) => <ResolveRow key={r.id} approval={r} onResolved={onResolved} />)
             ) : (
               rows.map((r) => (
                 <tr key={r.id} className="border-b border-ink/[0.06] last:border-0">

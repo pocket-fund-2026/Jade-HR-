@@ -1,4 +1,4 @@
-import { Check, X } from "lucide-react";
+import { Check, CircleCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import StampBadge from "../../components/StampBadge.jsx";
@@ -16,18 +16,25 @@ const TABS = [
 function ResolveRow({ request, onResolved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const employee = request.hr_employees;
 
   const resolve = async (action) => {
     setBusy(true);
+    setError("");
     try {
       await api.put(`/api/loan-requests/${request.id}`, { action, admin_note: note });
-      onResolved();
+      onResolved({
+        action,
+        name: `${employee?.first_name || request.first_name || ""} ${employee?.last_name || request.last_name || ""}`.trim() || request.employee_code || "Employee",
+        amount: request.amount,
+      });
+    } catch (e) {
+      setError(typeof e?.response?.data?.detail === "string" ? e.response.data.detail : "Could not save. Try again.");
     } finally {
       setBusy(false);
     }
   };
-
-  const employee = request.hr_employees;
 
   return (
     <tr className="border-b border-ink/[0.06] last:border-0 align-top">
@@ -54,7 +61,7 @@ function ResolveRow({ request, onResolved }) {
         />
       </td>
       <td className="px-5 py-3.5">
-        <div className="flex gap-6">
+        <div className="flex gap-3">
           <button
             disabled={busy}
             onClick={() => resolve("approve")}
@@ -70,6 +77,7 @@ function ResolveRow({ request, onResolved }) {
             <X size={13} /> Reject loan
           </button>
         </div>
+        {error && <p role="alert" className="text-xs text-rust-500 mt-1.5">{error}</p>}
       </td>
     </tr>
   );
@@ -79,6 +87,7 @@ export default function Loans() {
   const [tab, setTab] = useState("pending");
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [lastDone, setLastDone] = useState(null);
 
   const load = () => {
     setLoading(true);
@@ -87,6 +96,11 @@ export default function Loans() {
 
   useEffect(load, [tab]);
 
+  const onResolved = (done) => {
+    setLastDone(done);
+    load();
+  };
+
   return (
     <div>
       <div className="mb-6">
@@ -94,7 +108,20 @@ export default function Loans() {
         <p className="text-xs text-ink/70 font-nums mt-0.5">Employee salary advance / loan requests</p>
       </div>
 
-      <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex gap-1 mb-4" />
+      <SlidingTabs tabs={TABS} value={tab} onChange={(t) => { setLastDone(null); setTab(t); }} className="flex gap-1 mb-4" />
+
+      {lastDone && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm border border-jade-500/40 bg-paper px-4 py-3 text-sm text-ink shadow-card">
+          <CircleCheck size={16} className={lastDone.action === "approve" ? "text-jade-600" : "text-rust-500"} />
+          <span>
+            {lastDone.action === "approve" ? "Approved" : "Rejected"} {lastDone.name}’s loan request for <span className="font-nums">₹{Number(lastDone.amount).toLocaleString("en-IN")}</span>.
+          </span>
+          <button type="button" onClick={() => { setLastDone(null); setTab(lastDone.action === "approve" ? "approved" : "rejected"); }}
+            className="text-xs font-semibold text-jade-600 hover:text-jade-700 hover:underline">
+            View {lastDone.action === "approve" ? "approved" : "rejected"}
+          </button>
+        </div>
+      )}
 
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
@@ -116,7 +143,7 @@ export default function Loans() {
             ) : requests.length === 0 ? (
               <tr><td colSpan={7}><EmptyState title={`No ${tab} loan requests`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Loan requests show here once an employee applies.</EmptyState></td></tr>
             ) : tab === "pending" ? (
-              requests.map((r) => <ResolveRow key={r.id} request={r} onResolved={load} />)
+              requests.map((r) => <ResolveRow key={r.id} request={r} onResolved={onResolved} />)
             ) : (
               requests.map((r) => (
                 <tr key={r.id} className="border-b border-ink/[0.06] last:border-0">

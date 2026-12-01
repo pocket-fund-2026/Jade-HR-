@@ -1,13 +1,13 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import MonthPicker from "../../../components/MonthPicker.jsx";
+import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
+import ExportButton from "../../../components/ExportButton.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
-const today = new Date();
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -41,8 +41,7 @@ async function exportExcel(rows, year, month, basis) {
 }
 
 export default function SalaryComponentsReport() {
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [year, month, setPeriod] = usePayMonth();
   const [basis, setBasis] = useState("earned");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -68,13 +67,7 @@ export default function SalaryComponentsReport() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          <button
-            onClick={() => exportExcel(rows, year, month, basis)}
-            disabled={!rows.length}
-            className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-40 transition-colors"
-          >
-            <FileSpreadsheet size={15} /> Export Excel
-          </button>
+          <MonthPicker year={year} month={month} onChange={setPeriod} />
           <select aria-label="Basis"
             value={basis}
             onChange={(e) => setBasis(e.target.value)}
@@ -83,7 +76,7 @@ export default function SalaryComponentsReport() {
             <option value="earned">Earned this month</option>
             <option value="rate">Full monthly rate</option>
           </select>
-          <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m); }} />
+          <ExportButton onExport={() => exportExcel(rows, year, month, basis)} disabled={!rows.length} />
         </div>
       </div>
 
