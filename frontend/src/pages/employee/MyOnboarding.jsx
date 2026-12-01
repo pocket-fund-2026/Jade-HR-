@@ -24,7 +24,7 @@ function DetailGroup({ title, children }) {
 function DocLink({ label, url }) {
   if (!url) return null;
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="text-xs text-jade-600 underline block">
+    <a href={url} target="_blank" rel="noreferrer" className="text-xs text-jade-600 underline inline-flex items-center min-h-[44px] sm:min-h-0 sm:py-1">
       {label}
     </a>
   );
@@ -38,6 +38,7 @@ function DocLink({ label, url }) {
 export default function MyOnboarding() {
   const [submission, setSubmission] = useState(null);
   const [notFound, setNotFound] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -45,11 +46,25 @@ export default function MyOnboarding() {
       .then(({ data }) => setSubmission(data))
       .catch((err) => {
         if (err.response?.status === 404) setNotFound(true);
+        // Any other error used to fall through and crash on submission.address_line1.
+        else setFailed(true);
       })
       .finally(() => setLoading(false));
   }, []);
 
   if (loading) return <p className="text-ink/70 text-sm"><span className="t-shimmer" data-text="Loading…">Loading…</span></p>;
+
+  if (failed || (!notFound && !submission)) {
+    return (
+      <div className="bg-paper rounded-sm shadow-card p-6" role="alert">
+        <h2 className="font-display text-2xl text-ink mb-2">My onboarding details</h2>
+        <p className="text-sm text-ink/80 mb-4">Your onboarding details could not be loaded. Check your connection and try again.</p>
+        <button onClick={() => window.location.reload()} className="min-h-[44px] bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors">
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   if (notFound) {
     return (
@@ -107,7 +122,7 @@ export default function MyOnboarding() {
             <DetailField label="Aadhar No" value={submission.aadhar_no} />
             <DetailField label="PAN No" value={submission.pan_no} />
           </div>
-          <div className="space-y-1">
+          <div className="flex flex-col items-start">
             <DocLink label="Aadhar Card — Front" url={submission.aadhar_front_url} />
             <DocLink label="Aadhar Card — Back" url={submission.aadhar_back_url} />
             <DocLink label="PAN Card" url={submission.pan_card_url} />

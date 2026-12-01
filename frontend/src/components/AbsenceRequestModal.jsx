@@ -6,9 +6,11 @@ import { prepareUpload } from "../lib/upload.js";
 import { useAuth } from "../lib/auth.jsx";
 import { formatDate } from "../lib/format.js";
 import RequestSheet, {
-  ErrorNote, FilePick, FilingAs, QuickPick, SectionLabel, SubmitRow,
+  ErrorNote, FilePick, FilingAs, QuickPick, SectionLabel, SubmitRow, SuggestChips,
   dayCount, inputCls, isoDate, shiftDays,
 } from "./RequestSheet.jsx";
+
+const DETAIL_SUGGESTIONS = ["Client visit", "Store event", "Training", "Travel for work"];
 
 // Backdating is open (HR request 27 Nov 2026): any past date, no future dates.
 function dateBounds() {
@@ -110,9 +112,17 @@ export default function AbsenceRequestModal({ onClose, onSubmitted }) {
       eyebrow="Work-related absence"
       title="Away from my desk for work"
       onClose={onClose}
+      progress={{
+        done: (startDate && endDate ? 1 : 0) + (details.trim() ? 1 : 0) + (approverName.trim() && approverEmail.trim() ? 1 : 0),
+        total: 3,
+      }}
       done={done && {
-        title: "Absence reported",
-        text: `${numberOfDays} day${Number(numberOfDays) === 1 ? "" : "s"} from ${formatDate(startDate)}. ${approverName} has been emailed and HR will approve it here. It won't touch your leave balance.`,
+        title: "Thanks, your absence is reported",
+        text: `${numberOfDays} day${Number(numberOfDays) === 1 ? "" : "s"} from ${formatDate(startDate)}. It won't touch your leave balance.`,
+        next: [
+          `${approverName || "Your approver"} has been emailed.`,
+          "HR approves it here, and you'll see the status under My requests.",
+        ],
         onDone: onSubmitted,
       }}
       footer={<SubmitRow form="absence-form" onCancel={onClose} busy={busy} label="Send absence report" />}
@@ -145,17 +155,19 @@ export default function AbsenceRequestModal({ onClose, onSubmitted }) {
         </div>
         <div className="flex items-center gap-2 mb-5">
           <label htmlFor="ab_days" className="text-xs text-ink/60">Number of days</label>
-          <input id="ab_days" type="number" min="0" step="0.5" required className={`${inputCls} font-nums !w-20 !py-1.5`}
+          <input id="ab_days" type="number" inputMode="decimal" min="0" step="0.5" required className={`${inputCls} font-nums !w-20 !py-1.5`}
             value={numberOfDays} onChange={(e) => { setDaysTouched(true); setNumberOfDays(e.target.value); }} />
           <span className="text-[11px] text-ink/50">change to 0.5 for half a day</span>
         </div>
 
         <SectionLabel htmlFor="ab_details" required>Where were you, and what for?</SectionLabel>
+        <SuggestChips options={DETAIL_SUGGESTIONS} value={details} onPick={setDetails} label="Common reasons" />
         <textarea id="ab_details" required rows={2} className={`${inputCls} mb-4`} placeholder="e.g. Client fitting at a customer's home, 11am–4pm"
           value={details} onChange={(e) => setDetails(e.target.value)} />
 
         <button type="button" onClick={() => setShowPunch((v) => !v)}
-          className="flex items-center gap-1 text-xs font-semibold text-jade-700 hover:underline mb-3">
+          aria-expanded={showPunch}
+          className="flex items-center gap-1 min-h-[44px] sm:min-h-0 text-xs font-semibold text-jade-700 hover:underline mb-3">
           <ChevronDown size={14} className={`transition-transform ${showPunch ? "rotate-180" : ""}`} />
           {showPunch ? "Hide punch times" : "Add punch times (optional, for night work)"}
         </button>
@@ -197,7 +209,7 @@ export default function AbsenceRequestModal({ onClose, onSubmitted }) {
               <p className="text-sm font-semibold text-ink truncate">{approverName}</p>
               <p className="text-xs text-ink/60 truncate">{approverEmail}</p>
             </div>
-            <button type="button" onClick={() => setEditApprover(true)} className="flex items-center gap-1 text-xs font-semibold text-jade-700 hover:underline">
+            <button type="button" onClick={() => setEditApprover(true)} className="flex items-center gap-1 min-h-[44px] px-1 text-xs font-semibold text-jade-700 hover:underline">
               <Pencil size={12} /> Change
             </button>
           </div>

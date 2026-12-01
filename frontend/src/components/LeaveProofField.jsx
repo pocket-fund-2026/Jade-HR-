@@ -16,7 +16,7 @@ export default function LeaveProofField({ file, onChange }) {
         <span className="min-w-0 flex-1">{file ? <MidTruncate text={file.name} tail={12} /> : "Attach a screenshot, photo or PDF of the approval…"}</span>
         <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => onChange(e.target.files?.[0] || null)} />
         {file && (
-          <button type="button" onClick={(e) => { e.preventDefault(); onChange(null); }} className="ml-auto text-xs text-rust-500 hover:underline">Remove</button>
+          <button type="button" onClick={(e) => { e.preventDefault(); onChange(null); }} className="ml-auto text-xs text-rust-500 hover:underline px-2 -my-2 min-h-[44px]">Remove</button>
         )}
       </label>
     </div>

@@ -407,7 +407,7 @@ export default function PayslipDetail({ summary, showDailyAttendance = true, sel
       <div className="flex justify-end no-print">
         <button
           onClick={() => window.print()}
-          className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-3 py-1.5 rounded-sm text-xs font-semibold hover:border-jade-500 transition-colors"
+          className="flex items-center gap-2 min-h-[44px] sm:min-h-0 bg-paper border border-ink/15 text-ink px-3 py-1.5 rounded-sm text-xs font-semibold hover:border-jade-500 transition-colors"
         >
           <Printer size={14} /> Print / Save as PDF
         </button>
@@ -447,8 +447,12 @@ export default function PayslipDetail({ summary, showDailyAttendance = true, sel
           <div className="bg-paper rounded-sm shadow-card border border-ink/15 px-5 py-4">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-ink/70 mb-2">Paid leave ledger</p>
             <div className="grid grid-cols-4 gap-3 text-center">
-              {[["Opening", pl.opening], ["Debit", pl.debit], ["Credit", pl.credit], ["Closing", pl.closing]].map(([k, v]) => (
-                <div key={k}><p className="text-[10px] uppercase tracking-wider text-ink/60">{k}</p><p className="font-nums text-ink text-base mt-0.5">{v}</p></div>
+              {[["Opening", pl.opening, "at start"], ["Debit", pl.debit, "taken"], ["Credit", pl.credit, "added"], ["Closing", pl.closing, "left"]].map(([k, v, hint]) => (
+                <div key={k}>
+                  <p className="text-[10px] uppercase tracking-wider text-ink/60">{k}</p>
+                  <p className="font-nums text-ink text-base mt-0.5">{v}</p>
+                  <p className="text-[10px] text-ink/50">{hint}</p>
+                </div>
               ))}
             </div>
           </div>

@@ -3,6 +3,34 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "../lib/auth.jsx";
 import api from "../lib/api.js";
+
+// First-login steps, in the order App.jsx shows the gates. Each gate only
+// appears once the ones before it are done, so earlier steps are always ticked.
+function GateSteps({ current }) {
+  const { user, policyAck, personalInfo } = useAuth();
+  const steps = [
+    { key: "policy", label: "Read the policy", done: !policyAck || policyAck.acknowledged },
+    { key: "info", label: "Your details", done: !!personalInfo?.complete },
+    { key: "password", label: "New password", done: !!user?.password_changed_by_employee },
+  ];
+  const idx = steps.findIndex((s) => s.key === current);
+  return (
+    <ol className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-3 text-[11px]" aria-label="Setup steps">
+      {steps.map((s, i) => {
+        const state = s.key === current ? "current" : i < idx || s.done ? "done" : "todo";
+        return (
+          <li key={s.key} className={`flex items-center gap-1.5 ${state === "current" ? "text-manila font-semibold" : state === "done" ? "text-manila/70" : "text-manila/45"}`}
+            aria-current={state === "current" ? "step" : undefined}>
+            <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-nums ${state === "current" ? "bg-manila text-ledger-800" : state === "done" ? "bg-jade-500 text-white" : "border border-manila/40"}`}>
+              {state === "done" ? "✓" : i + 1}
+            </span>
+            {s.label}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 import { drawQuizQuestions, QUIZ_PASS_RATIO, QUIZ_POLICY_VERSION } from "../lib/policyQuiz.js";
 import { POLICY_TABS, PolicyNotice } from "./PolicyDocument.jsx";
 
@@ -14,6 +42,7 @@ function PolicyQuiz({ employeeCategory, onPassed, onFailed }) {
   const [error, setError] = useState("");
 
   const allAnswered = questions.every((q) => selected[q.id] !== undefined);
+  const answeredCount = questions.filter((q) => selected[q.id] !== undefined).length;
 
   const submit = async () => {
     setSubmitting(true);
@@ -90,7 +119,7 @@ function PolicyQuiz({ employeeCategory, onPassed, onFailed }) {
                 return (
                   <label
                     key={idx}
-                    className={`flex items-center gap-2.5 text-sm rounded-sm border px-3 py-2 transition-colors ${result ? "cursor-default" : "cursor-pointer"} ${cls}`}
+                    className={`flex items-center gap-2.5 min-h-[44px] text-sm rounded-sm border px-3 py-2 transition-colors ${result ? "cursor-default" : "cursor-pointer"} ${cls}`}
                   >
                     <input
                       type="radio"
@@ -112,9 +141,14 @@ function PolicyQuiz({ employeeCategory, onPassed, onFailed }) {
         ))}
       </div>
 
-      {error && <p className="text-sm text-rust-500 mt-4">{error}</p>}
+      {error && <p role="alert" className="text-sm text-rust-500 mt-4">{error}</p>}
 
-      <div className="mt-5">
+      <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3">
+        {!result && (
+          <p className={`text-xs font-nums sm:order-2 ${allAnswered ? "text-jade-700" : "text-ink/60"}`} aria-live="polite">
+            {allAnswered ? "All answered. Submit when ready." : `${answeredCount} of ${questions.length} answered`}
+          </p>
+        )}
         {result ? (
           result.passed ? (
             <button
@@ -125,7 +159,7 @@ function PolicyQuiz({ employeeCategory, onPassed, onFailed }) {
                 // again via the post-login popup too.
                 api.post("/api/policy/acknowledgement/popup-seen").catch(() => {}).then(onPassed);
               }}
-              className="flex items-center justify-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 transition-colors"
+              className="min-h-[44px] flex items-center justify-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 transition-colors"
             >
               <ShieldCheck size={15} /> Continue to the console
             </button>
@@ -133,7 +167,7 @@ function PolicyQuiz({ employeeCategory, onPassed, onFailed }) {
             <button
               type="button"
               onClick={onFailed}
-              className="flex items-center justify-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 transition-colors"
+              className="min-h-[44px] flex items-center justify-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 transition-colors"
             >
               Re-read the policy
             </button>
@@ -143,7 +177,7 @@ function PolicyQuiz({ employeeCategory, onPassed, onFailed }) {
             type="button"
             onClick={submit}
             disabled={!allAnswered || submitting}
-            className="flex items-center justify-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 disabled:opacity-40 transition-colors"
+            className="min-h-[44px] flex items-center justify-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 disabled:opacity-40 transition-colors"
           >
             <ShieldCheck size={15} />
             {submitting ? "Checking…" : "Submit quiz answers"}
@@ -254,6 +288,7 @@ export default function PolicyAcknowledgement() {
               ? "One last step before the console unlocks."
               : `${user?.name ? `${user.name}, before` : "Before"} you use the HR Console, please read the policy document below and confirm that you’ve read and understood it. This is recorded against your employee record.`}
           </p>
+          <GateSteps current="policy" />
         </div>
       </header>
 
@@ -309,7 +344,7 @@ export default function PolicyAcknowledgement() {
         </div>
 
         <div className="bg-paper rounded-sm shadow-card p-5 mt-5">
-          <label className="flex items-start gap-4 text-sm text-ink cursor-pointer">
+          <label className={`flex items-start gap-4 text-sm text-ink ${allRead ? "cursor-pointer" : "cursor-not-allowed"}`}>
             <input
               type="checkbox"
               checked={confirmed}
@@ -323,12 +358,13 @@ export default function PolicyAcknowledgement() {
                 : `I confirm that I have read and understood all ${tabs.length} policy documents above, including the Attendance, Punctuality, Leave & WFH Policy effective from the 23 Aug 2026 pay cycle, and I accept them.`}
             </span>
           </label>
-          {error && <p className="text-sm text-rust-500 mt-3">{error}</p>}
+          {!allRead && <p className="text-[11px] text-ink/60 mt-2 ml-8">Unlocks once you reach the end of the document above.</p>}
+          {error && <p role="alert" className="text-sm text-rust-500 mt-3">{error}</p>}
           <button
             type="button"
             onClick={submit}
             disabled={!allRead || !confirmed || submitting}
-            className="mt-4 w-full sm:w-auto flex items-center justify-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 disabled:opacity-40 transition-colors"
+            className="mt-4 w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 disabled:opacity-40 transition-colors"
           >
             <ShieldCheck size={15} />
             {submitting ? "Recording…" : "Acknowledge and continue"}
