@@ -1,4 +1,4 @@
-import { ArrowLeft, KeyRound, LogOut, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, KeyRound, LogOut, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
@@ -1210,6 +1210,8 @@ export default function EmployeeDetails() {
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [flash, setFlash] = useState("");
+  const askConfirm = useConfirm();
   const [employeesList, setEmployeesList] = useState([]);
   // Falls back to the 4 slots always registered in payroll.py until this
   // loads, so the field never renders empty.
@@ -1260,6 +1262,7 @@ export default function EmployeeDetails() {
   };
 
   useEffect(() => {
+    setFlash("");
     if (isNew) {
       setForm(EMPTY_FORM);
       setMode("edit");
@@ -1332,6 +1335,7 @@ export default function EmployeeDetails() {
         navigate(`/admin/employees/${employeeId}`, { replace: true });
         if (employeeId === id) {
           setMode("view");
+          setFlash(`Saved changes to ${`${form.first_name} ${form.last_name || ""}`.trim()}’s record.`);
           load();
         }
       }
@@ -1352,15 +1356,16 @@ export default function EmployeeDetails() {
   };
 
   const deleteEmployee = async () => {
-    if (!confirm("Deactivate this employee? Their attendance/payroll history is kept — this does not erase their record.")) return;
+    if (!(await askConfirm("Deactivate this employee? Their attendance/payroll history is kept — this does not erase their record.", { danger: true, confirmLabel: "Deactivate" }))) return;
     await api.delete(`/api/employees/${id}`);
     navigate("/admin/employees");
   };
 
   const reactivateEmployee = async () => {
-    if (!confirm("Reactivate this employee? They’ll be able to log in again and show up as an active employee.")) return;
+    if (!(await askConfirm("Reactivate this employee? They’ll be able to log in again and show up as an active employee.", { confirmLabel: "Reactivate" }))) return;
     await api.put(`/api/employees/${id}/reactivate`);
     setField("is_active", true);
+    setFlash("Reactivated. They can log in again and count as active.");
     load();
   };
 
@@ -1394,6 +1399,12 @@ export default function EmployeeDetails() {
         <ArrowLeft size={13} /> Back to employees
       </Link>
 
+      {flash && !editing && (
+        <p role="status" className="rise-in flex items-center justify-between gap-4 mb-3 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
+          <span className="flex items-center gap-2"><CheckCircle2 size={15} className="flex-shrink-0" /> {flash}</span>
+          <button type="button" onClick={() => setFlash("")} aria-label="Dismiss" className="text-ink/50 hover:text-ink"><X size={14} /></button>
+        </p>
+      )}
       <div className="bg-paper rounded-sm shadow-card border-t-4 border-jade-500 overflow-hidden">
         {/* Header: identity + account fields, always visible regardless of active tab */}
         <div className="p-7 border-b border-ink/10">
@@ -1447,7 +1458,10 @@ export default function EmployeeDetails() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-2xl text-ink">{form.first_name} {form.last_name}</h2>
-                <p className="text-xs text-ink/70 font-nums mt-0.5">{form.employee_code}</p>
+                <p className="text-xs text-ink/70 mt-0.5">
+                  <span className="font-nums">{form.employee_code}</span>
+                  {[form.designation, form.department, form.location].filter(Boolean).map((v) => <span key={v}> · {v}</span>)}
+                </p>
               </div>
               <div className="flex items-center gap-4">
                 {canEditSalary && !isNew && (
@@ -1759,26 +1773,28 @@ export default function EmployeeDetails() {
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => save("stay")}
-                  className="bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-50 transition-colors"
-                >
-                  {saving ? "Saving…" : "Save changes"}
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
                   onClick={() => save("list")}
                   className="bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-50 transition-colors"
                 >
                   Save and go to list
                 </button>
+                {isNew && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => save("new")}
+                    className="bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 disabled:opacity-50 transition-colors"
+                  >
+                    Save and add another
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => save("new")}
-                  className="flex items-center gap-2 bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 disabled:opacity-50 transition-colors"
+                  onClick={() => save("stay")}
+                  className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 disabled:opacity-50 transition-colors"
                 >
-                  Save and add another
+                  {saving ? "Saving…" : isNew ? "Save employee" : "Save changes"}
                 </button>
               </>
             )}

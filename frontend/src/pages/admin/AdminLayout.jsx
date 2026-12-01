@@ -96,6 +96,19 @@ const SECTION_INDEX = [
   ),
 ];
 
+// Recently opened search results (sections and people), newest first, kept
+// per browser so the box can offer them before anything is typed.
+const RECENT_KEY = "jadehr.search.recent";
+function readRecent() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]").slice(0, 5); } catch { return []; }
+}
+function pushRecent(entry) {
+  try {
+    const next = [entry, ...readRecent().filter((r) => r.to !== entry.to)].slice(0, 5);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch { /* private mode */ }
+}
+
 // Sidebar search — finds a SECTION (any page in the left panel, including
 // Reports sub-pages that don't otherwise appear there) by name, and
 // secondarily an employee by name/code, so either "salary paid" or "Nimit"
@@ -128,7 +141,6 @@ function SidebarSearch({ user, can, onNavigate }) {
         if (hrOnly && !canSeeHrTasks(user)) return false;
         if (nimitOnly && !(user?.employee_code === "14456" || can("requests.view_all"))) return false;
         if (requiresApprover && !user?.is_leave_approver) return false;
-    if (requiresHead && !user?.is_dept_head) return false;
         if (requiresHead && !user?.is_dept_head) return false;
         if (permission && !can(...[].concat(permission))) return false;
         return label.toLowerCase().includes(q);
@@ -138,7 +150,9 @@ function SidebarSearch({ user, can, onNavigate }) {
     ? employees.filter((e) => `${e.first_name} ${e.last_name}`.toLowerCase().includes(q) || e.employee_code.toLowerCase().includes(q)).slice(0, 6)
     : [];
 
-  const go = (to) => {
+  const [recent, setRecent] = useState(readRecent);
+  const go = (to, label, sub) => {
+    if (label) { pushRecent({ to, label, sub: sub || "" }); setRecent(readRecent()); }
     setQuery("");
     setOpen(false);
     navigate(to);
@@ -153,15 +167,43 @@ function SidebarSearch({ user, can, onNavigate }) {
           value={query}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); loadEmployeesIfNeeded(); }}
           onFocus={() => { setOpen(true); loadEmployeesIfNeeded(); }}
-          placeholder="Search sections…"
-          aria-label="Search sections"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { setOpen(false); e.currentTarget.blur(); }
+            if (e.key === "Enter") {
+              const s = sectionMatches[0];
+              const emp = employeeMatches[0];
+              if (s) go(s.to, s.label, s.group);
+              else if (emp) go(`/admin/employees/${emp.id}`, `${emp.first_name} ${emp.last_name}`, emp.employee_code);
+            }
+          }}
+          placeholder="Search pages or people…"
+          aria-label="Search pages or people by name or employee code"
           className="w-full rounded-sm bg-manila/10 border border-manila/15 pl-8 pr-2 py-2 min-h-[44px] md:min-h-0 text-base md:text-xs text-manila placeholder:text-manila/55 focus:outline-none focus:ring-2 focus:ring-jade-500 focus:border-jade-500"
         />
       </div>
+      {open && !q && recent.length > 0 && (
+        <div className="pop-in absolute left-3 right-3 mt-1 bg-paper rounded-sm shadow-stamp overflow-hidden z-20 max-h-80 overflow-y-auto">
+          <p className="px-3 pt-2 pb-1 text-[10px] font-semibold text-ink/50">Recent</p>
+          {recent.map((r) => (
+            <button
+              key={r.to}
+              type="button"
+              onClick={() => go(r.to, r.label, r.sub)}
+              className="w-full text-left px-3 py-2 text-sm hover:bg-manila/50 active:bg-manila/70 transition-colors min-h-[44px] md:min-h-0 border-b border-ink/[0.06] last:border-0"
+            >
+              <span className="text-ink font-medium">{r.label}</span>
+              {r.sub && <span className="ml-1.5 text-[11px] text-ink/50 font-nums">{r.sub}</span>}
+            </button>
+          ))}
+          <p className="px-3 py-1.5 text-[10.5px] text-ink/45 bg-manila/40">Type a page name, a person’s name or an employee code. Enter opens the first match.</p>
+        </div>
+      )}
       {open && q && (
         <div className="pop-in absolute left-3 right-3 mt-1 bg-paper rounded-sm shadow-stamp overflow-hidden z-20 max-h-80 overflow-y-auto">
           {sectionMatches.length === 0 && employeeMatches.length === 0 ? (
-            <p className="px-3 py-2.5 text-xs text-ink/60">No matches</p>
+            <p className="px-3 py-2.5 text-xs text-ink/60">
+              No page or person matches “{query.trim()}”.{canSearchEmployees ? " Try part of a first name or the employee code." : ""}
+            </p>
           ) : (
             <>
               {sectionMatches.length > 0 && (
@@ -171,7 +213,7 @@ function SidebarSearch({ user, can, onNavigate }) {
                     <button
                       key={s.to}
                       type="button"
-                      onClick={() => go(s.to)}
+                      onClick={() => go(s.to, s.label, s.group)}
                       className="w-full text-left px-3 py-2 text-sm hover:bg-manila/50 active:bg-manila/70 transition-colors min-h-[44px] md:min-h-0 border-b border-ink/[0.06] last:border-0"
                     >
                       <span className="text-ink font-medium">{s.label}</span>
@@ -187,7 +229,7 @@ function SidebarSearch({ user, can, onNavigate }) {
                     <button
                       key={e.id}
                       type="button"
-                      onClick={() => go(`/admin/employees/${e.id}`)}
+                      onClick={() => go(`/admin/employees/${e.id}`, `${e.first_name} ${e.last_name}`, e.employee_code)}
                       className="w-full text-left px-3 py-2 text-sm hover:bg-manila/50 active:bg-manila/70 transition-colors min-h-[44px] md:min-h-0 border-b border-ink/[0.06] last:border-0"
                     >
                       <span className="text-ink font-medium">{e.first_name} {e.last_name}</span>
@@ -209,6 +251,7 @@ function SidebarContent({ user, can, logout, pendingCounts, onNavigate, bell }) 
     if (hrOnly) return canSeeHrTasks(user);
     if (nimitOnly && !(user?.employee_code === "14456" || can("requests.view_all"))) return false;
     if (requiresApprover && !user?.is_leave_approver) return false;
+    if (requiresHead && !user?.is_dept_head) return false;
     return permission ? can(...[].concat(permission)) : true;
   });
   const [showPw, setShowPw] = useState(false);
@@ -493,7 +536,7 @@ export default function AdminLayout() {
           <Outlet
             context={{
               pendingDisputes, pendingLeave, pendingPayslipApprovals, pendingOnboarding, pendingWorkAbsence,
-              pendingWfh, pendingMarketVisits, pendingCareers, pendingAccessRevoke, pendingLoaded,
+              pendingWfh, pendingMarketVisits, pendingCareers, pendingAccessRevoke, pendingLoans, pendingLoaded,
             }}
           />
           </div>

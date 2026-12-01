@@ -13,11 +13,16 @@ const PRIORITY_CLASS = {
   low: "text-ink/40",
 };
 
-function Stat({ label, value, sub, tone }) {
+function Stat({ label, value, sub, tone, progress }) {
   return (
     <div className="bg-paper rounded-sm shadow-card px-4 py-3">
       <p className="text-[11px] font-semibold text-ink/70">{label}</p>
       <p className={`font-display text-2xl font-nums mt-0.5 ${tone || "text-ink"}`}>{value}</p>
+      {progress != null && (
+        <div className="h-1.5 rounded-full bg-ink/10 overflow-hidden mt-1.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full bg-jade-600" style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} />
+        </div>
+      )}
       {sub && <p className="text-[11px] text-ink/60 mt-0.5">{sub}</p>}
     </div>
   );
@@ -35,7 +40,7 @@ function TaskList({ icon: Icon, title, blurb, tasks, note, empty }) {
         {blurb && <p className="text-[11px] text-ink/60 mt-1">{blurb}</p>}
       </div>
       {tasks.length === 0 ? (
-        <EmptyState title={empty} action={{ label: "Open HR tasks", to: "/admin/hr-tasks" }} />
+        <EmptyState title={empty} />
       ) : (
         <table className="w-full text-sm tabular-nums">
           <tbody>
@@ -93,7 +98,7 @@ export default function HrTasksReport() {
           tone={totals.unassigned > 0 ? "text-ochre-700" : "text-ink"}
           sub="no owner"
         />
-        <Stat label="Completed" value={totals.done} sub={`${totals.completion_rate}% of all tasks`} />
+        <Stat label="Completed" value={totals.done} progress={Number(totals.completion_rate) || 0} sub={`${totals.completion_rate}% of all tasks`} />
         <Stat
           label="Median turnaround"
           value={turn.median != null ? `${turn.median}d` : "—"}

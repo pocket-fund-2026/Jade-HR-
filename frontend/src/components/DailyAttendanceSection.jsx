@@ -1,4 +1,4 @@
-import { Download, Flag, Paperclip } from "lucide-react";
+import { CheckCircle2, Download, Flag, Paperclip } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import AppealModal from "./AppealModal.jsx";
@@ -29,6 +29,12 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
   const [noteErr, setNoteErr] = useState("");
   const [disputeDate, setDisputeDate] = useState(null);
   const [appealing, setAppealing] = useState(null);
+  const [flash, setFlash] = useState("");
+  useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(""), 8000);
+    return () => clearTimeout(t);
+  }, [flash]);
   const loadDisputes = () => {
     if (selfService) api.get("/api/me/disputes").then(({ data }) => setDisputes(data)).catch(() => {});
   };
@@ -54,6 +60,14 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
   const inRangeMode = rangeDaily !== null;
   const daily = inRangeMode ? rangeDaily : monthDaily;
   const activeLabel = inRangeMode ? `${from} to ${to}` : rangeLabel;
+  // One-line tally of the rows on screen, so the month reads at a glance.
+  const tally = (daily || []).reduce((t, d) => {
+    if (d.status === "present") t.present += 1;
+    else if (d.status === "absent" || d.weekoff_forfeited) t.absent += 1;
+    else if (d.status === "leave") t.leave += 1;
+    if (d.late) t.late += 1;
+    return t;
+  }, { present: 0, absent: 0, leave: 0, late: 0 });
 
   const applyRange = async () => {
     if (!from || !to) return;
@@ -134,7 +148,24 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
           </button>
         </div>
       </div>
+      {daily?.length > 0 && (
+        <p className="px-5 pb-1 text-[11px] text-ink/60 font-nums no-print">
+          {activeLabel ? `${activeLabel}: ` : ""}
+          {tally.present} present
+          {tally.absent > 0 && <span className="text-rust-600"> · {tally.absent} absent</span>}
+          {tally.leave > 0 && <> · {tally.leave} on leave</>}
+          {tally.late > 0 && <span className="text-rust-500"> · {tally.late} late</span>}
+        </p>
+      )}
       {error && <p className="px-5 pb-2 text-xs text-rust-500 no-print">{error}</p>}
+      {flash && (
+        <p role="status" className="mx-5 mt-2 flex items-center gap-2 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2 text-sm text-jade-700 no-print">
+          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+        </p>
+      )}
+      {daily && daily.length === 0 && (
+        <p className="px-5 py-6 text-sm text-ink/60">No attendance days in this {inRangeMode ? "date range" : "pay period"} yet.</p>
+      )}
       <ul className="md:hidden divide-y divide-ink/[0.06] mt-2 no-print">
         {daily?.map((d) => (
           <li key={d.date} className="px-4 py-2.5">
@@ -230,10 +261,10 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
           date={disputeDate}
           defaultIssue={(() => { const r = (daily || []).find((z) => z.date === disputeDate); return r?.status === "leave" ? "leave" : r?.weekoff_forfeited ? "weekly_off" : r?.late ? "late_coming" : undefined; })()}
           onClose={() => setDisputeDate(null)}
-          onSubmitted={() => { setDisputeDate(null); loadDisputes(); }}
+          onSubmitted={() => { setFlash(`Dispute for ${formatDate(disputeDate)} sent. Track it under “My attendance disputes” below.`); setDisputeDate(null); loadDisputes(); }}
         />
       )}
-      {appealing && <AppealModal dispute={appealing} onClose={() => setAppealing(null)} onSubmitted={() => { setAppealing(null); loadDisputes(); }} />}
+      {appealing && <AppealModal dispute={appealing} onClose={() => setAppealing(null)} onSubmitted={() => { setFlash(`Appeal for ${formatDate(appealing.date)} sent for a fresh decision.`); setAppealing(null); loadDisputes(); }} />}
     </div>
   );
 }
