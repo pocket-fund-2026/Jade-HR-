@@ -1,27 +1,17 @@
-import { X } from "lucide-react";
-import { cloneElement, isValidElement, useId, useState } from "react";
+import { ChevronDown, Wallet } from "lucide-react";
+import { useState } from "react";
 
 import api from "../lib/api.js";
 import { useAuth } from "../lib/auth.jsx";
+import RequestSheet, {
+  ErrorNote, FilingAs, QuickPick, SectionLabel, SubmitRow, inputCls,
+} from "./RequestSheet.jsx";
 
-function Field({ label, required, children }) {
-  const fid = useId();
-  const child = isValidElement(children) && !children.props.id ? cloneElement(children, { id: fid }) : children;
-  return (
-    <div>
-      <label htmlFor={fid} className="block text-xs font-semibold text-ink/70 mb-1.5">
-        {label} {required && <span className="text-rust-500 normal-case font-normal">*Required</span>}
-      </label>
-      {child}
-    </div>
-  );
-}
+const MONTH_OPTIONS = [1, 2, 3, 6, 12];
 
-const inputCls =
-  "w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
-const readOnlyCls =
-  "w-full rounded-sm border border-ink/10 bg-ink/[0.04] px-3 py-2.5 text-sm text-ink/70";
-
+// Same bottom-sheet shell as the other request forms. Name, code and
+// department are shown as one "Filing as" line instead of three greyed-out
+// boxes; they are still sent exactly as before.
 export default function LoanRequestModal({ onClose, onSubmitted }) {
   const { user } = useAuth();
   const [amount, setAmount] = useState("");
@@ -31,8 +21,10 @@ export default function LoanRequestModal({ onClose, onSubmitted }) {
   const [guarantorEmployeeCode, setGuarantorEmployeeCode] = useState("");
   const [guarantorDetails, setGuarantorDetails] = useState("");
   const [pdcDetails, setPdcDetails] = useState("");
+  const [showPdc, setShowPdc] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -53,7 +45,7 @@ export default function LoanRequestModal({ onClose, onSubmitted }) {
         guarantor_details: guarantorDetails,
         pdc_details: pdcDetails,
       });
-      onSubmitted();
+      setDone(true);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not submit — try again");
     } finally {
@@ -61,85 +53,85 @@ export default function LoanRequestModal({ onClose, onSubmitted }) {
     }
   };
 
+  const months = Number(repaymentMonths);
+
   return (
-    <div className="fixed inset-0 bg-ledger-900/60 flex items-center justify-center px-4 z-50 overflow-y-auto py-8">
-      <div className="bg-paper rounded-sm shadow-stamp w-full max-w-lg p-6 border-t-4 border-jade-500 relative my-auto">
-        <button onClick={onClose} aria-label="Close" className="absolute top-4 right-4 text-ink/70 hover:text-ink transition-colors">
-          <X size={18} />
-        </button>
-        <p className="text-xs font-semibold text-jade-600 mb-1">Salary advance</p>
-        <p className="font-display text-lg text-ink mb-5">Loan request</p>
+    <RequestSheet
+      icon={Wallet}
+      eyebrow="Salary advance"
+      title="Loan request"
+      onClose={onClose}
+      progress={{ done: (Number(amount) > 0 ? 1 : 0) + (months > 0 ? 1 : 0) + (reason.trim() ? 1 : 0), total: 3 }}
+      done={done && {
+        title: "Your loan request is in",
+        text: `₹${Number(amount).toLocaleString("en-IN")} over ${months} month${months === 1 ? "" : "s"}.`,
+        next: [
+          "HR reviews the request.",
+          "You'll see the decision and any note under My requests.",
+        ],
+        onDone: onSubmitted,
+      }}
+      footer={<SubmitRow form="loan-form" onCancel={onClose} busy={busy} label="Submit loan request" />}
+    >
+      <form id="loan-form" onSubmit={submit}>
+        <FilingAs person={user} extra={user?.department && <> · {user.department}</>} />
 
-        <form onSubmit={submit} className="space-y-6">
-          <div className="space-y-4">
-            <p className="text-xs font-semibold text-ink/70">Employee details</p>
-            <Field label="Employee code">
-              <input className={readOnlyCls} value={user?.employee_code || ""} disabled />
-            </Field>
-            <Field label="Name">
-              <input className={readOnlyCls} value={`${user?.first_name || ""} ${user?.last_name || ""}`.trim()} disabled />
-            </Field>
-            <Field label="Department">
-              <input className={readOnlyCls} value={user?.department || ""} disabled />
-            </Field>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+          <div>
+            <SectionLabel htmlFor="loan_amount" required>Amount (₹)</SectionLabel>
+            <input id="loan_amount" type="number" inputMode="numeric" min="1" step="1" required
+              className={`${inputCls} font-nums`} value={amount} onChange={(e) => setAmount(e.target.value)} />
           </div>
+          <div>
+            <SectionLabel htmlFor="loan_months" required>Repay over (months)</SectionLabel>
+            <input id="loan_months" type="number" inputMode="numeric" min="1" step="1" required
+              className={`${inputCls} font-nums`} value={repaymentMonths} onChange={(e) => setRepaymentMonths(e.target.value)} />
+          </div>
+        </div>
+        <div className="mb-5 -mt-2">
+          <QuickPick
+            value={months}
+            onPick={setRepaymentMonths}
+            options={MONTH_OPTIONS.map((m) => ({ value: m, label: `${m} mo` }))}
+          />
+        </div>
 
-          <div className="space-y-4">
-            <p className="text-xs font-semibold text-ink/70">Loan details</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Amount (₹)" required>
-                <input
-                  type="number" min="1" step="1" required className={`${inputCls} font-nums`}
-                  value={amount} onChange={(e) => setAmount(e.target.value)}
-                />
-              </Field>
-              <Field label="Repayment (months)" required>
-                <input
-                  type="number" min="1" step="1" required className={`${inputCls} font-nums`}
-                  value={repaymentMonths} onChange={(e) => setRepaymentMonths(e.target.value)}
-                />
-              </Field>
+        <SectionLabel htmlFor="loan_reason" required>Reason</SectionLabel>
+        <textarea id="loan_reason" required rows={2} className={`${inputCls} mb-5`}
+          value={reason} onChange={(e) => setReason(e.target.value)} />
+
+        <fieldset className="rounded-sm border border-ink/10 p-3 space-y-3">
+          <legend className="px-1 text-xs font-semibold text-ink/75">Guarantor</legend>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="loan_g_name" className="block text-[11px] text-ink/60 mb-1">Name</label>
+              <input id="loan_g_name" className={inputCls} value={guarantorName} onChange={(e) => setGuarantorName(e.target.value)} />
             </div>
-            <Field label="Reason" required>
-              <textarea
-                required className={`${inputCls} min-h-[70px]`}
-                value={reason} onChange={(e) => setReason(e.target.value)}
-              />
-            </Field>
+            <div>
+              <label htmlFor="loan_g_code" className="block text-[11px] text-ink/60 mb-1">Employee code</label>
+              <input id="loan_g_code" className={`${inputCls} font-nums`} value={guarantorEmployeeCode} onChange={(e) => setGuarantorEmployeeCode(e.target.value)} />
+            </div>
           </div>
-
-          <div className="space-y-4">
-            <p className="text-xs font-semibold text-ink/70">Guarantor details</p>
-            <Field label="Guarantor name">
-              <input className={inputCls} value={guarantorName} onChange={(e) => setGuarantorName(e.target.value)} />
-            </Field>
-            <Field label="Guarantor employee code">
-              <input className={inputCls} value={guarantorEmployeeCode} onChange={(e) => setGuarantorEmployeeCode(e.target.value)} />
-            </Field>
-            <Field label="Guarantor details (dept / contact)">
-              <input className={inputCls} value={guarantorDetails} onChange={(e) => setGuarantorDetails(e.target.value)} />
-            </Field>
-            <Field label="PDC / cheque security details (optional)">
-              <input className={inputCls} value={pdcDetails} onChange={(e) => setPdcDetails(e.target.value)} />
-            </Field>
+          <div>
+            <label htmlFor="loan_g_details" className="block text-[11px] text-ink/60 mb-1">Department / contact</label>
+            <input id="loan_g_details" className={inputCls} value={guarantorDetails} onChange={(e) => setGuarantorDetails(e.target.value)} />
           </div>
+        </fieldset>
 
-          {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5">{error}</p>}
-
-          <div className="flex justify-end gap-4 pt-1">
-            <button type="button" onClick={onClose} className="text-sm text-ink/70 hover:text-ink px-2">
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 disabled:opacity-50 transition-colors"
-            >
-              {busy ? "Submitting…" : "Submit loan request"}
-            </button>
+        <button type="button" onClick={() => setShowPdc((v) => !v)} aria-expanded={showPdc}
+          className="flex items-center gap-1 min-h-[44px] mt-2 text-xs font-semibold text-jade-700 hover:underline">
+          <ChevronDown size={14} className={`transition-transform ${showPdc ? "rotate-180" : ""}`} />
+          {showPdc ? "Hide cheque security" : "Add PDC / cheque security details (optional)"}
+        </button>
+        {showPdc && (
+          <div>
+            <label htmlFor="loan_pdc" className="sr-only">PDC / cheque security details</label>
+            <input id="loan_pdc" className={inputCls} placeholder="Cheque number, bank" value={pdcDetails} onChange={(e) => setPdcDetails(e.target.value)} />
           </div>
-        </form>
-      </div>
-    </div>
+        )}
+
+        <ErrorNote>{error}</ErrorNote>
+      </form>
+    </RequestSheet>
   );
 }

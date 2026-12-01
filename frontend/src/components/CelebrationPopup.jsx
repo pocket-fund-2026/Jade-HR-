@@ -1,5 +1,5 @@
 import { Award, Cake, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import api from "../lib/api.js";
 
@@ -19,10 +19,19 @@ function read(key) {
 export default function CelebrationPopup() {
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(true);
+  const dismissRef = useRef(null);
 
   useEffect(() => {
     api.get("/api/employees/celebrations").then(({ data }) => setData(data)).catch(() => {});
   }, []);
+
+  // Escape closes it like the other dialogs (keyboard users had no way out but Tab).
+  useEffect(() => {
+    if (!data || !open) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") dismissRef.current?.(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [data, open]);
 
   if (!data || !open) return null;
   const today = todayIso();
@@ -37,11 +46,12 @@ export default function CelebrationPopup() {
     } catch { /* storage blocked — popup just closes for this view */ }
     setOpen(false);
   };
+  dismissRef.current = dismiss;
 
   return (
     <div className="fixed inset-0 bg-ledger-900/60 flex items-center justify-center px-4 z-[90]">
-      <div className="bg-paper rounded-sm shadow-stamp w-full max-w-sm p-7 border-t-4 border-jade-500 relative text-center max-h-[90vh] overflow-y-auto">
-        <button onClick={dismiss} aria-label="Close" className="absolute top-4 right-4 text-ink/70 hover:text-ink transition-colors">
+      <div role="dialog" aria-modal="true" aria-label="Celebrations today" className="bg-paper rounded-sm shadow-stamp w-full max-w-sm p-7 border-t-4 border-jade-500 relative text-center max-h-[90vh] overflow-y-auto">
+        <button onClick={dismiss} aria-label="Close" className="absolute top-1.5 right-1.5 w-11 h-11 flex items-center justify-center text-ink/70 hover:text-ink transition-colors">
           <X size={18} />
         </button>
         {birthdays.length > 0 && (
@@ -67,8 +77,8 @@ export default function CelebrationPopup() {
           </div>
         )}
         <button
-          onClick={dismiss}
-          className="mt-6 bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors"
+          onClick={dismiss} autoFocus
+          className="mt-6 min-h-[44px] bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors"
         >
           Dismiss
         </button>

@@ -26,6 +26,8 @@ export default function TaxDeclaration() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   const load = () => {
     setLoading(true);
@@ -46,13 +48,18 @@ export default function TaxDeclaration() {
       .catch(() => setProjection(null));
   }, [loading, form.financial_year, form.regime, form.rent_paid_annual, form.section_80c, form.section_80d, form.home_loan_interest, form.other_deductions]);
 
-  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setSaved(false); };
+  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setSaved(false); setDirty(true); setSaveError(""); };
 
   const save = async () => {
     setSaving(true);
+    setSaveError("");
     try {
       await api.put("/api/me/tax-declaration", form);
       setSaved(true);
+      setDirty(false);
+    } catch (err) {
+      // Failures used to be silent, so people thought it had saved.
+      setSaveError(err.response?.data?.detail || "Could not save — please try again.");
     } finally {
       setSaving(false);
     }
@@ -71,11 +78,11 @@ export default function TaxDeclaration() {
         <div>
           <p className="block text-xs font-semibold text-ink/70 mb-2" id="tax_regime_label">Tax regime</p>
           <div className="flex gap-4" role="radiogroup" aria-labelledby="tax_regime_label">
-            <label className="flex items-center gap-2 text-sm text-ink">
+            <label className="flex items-center gap-2 min-h-[44px] text-sm text-ink cursor-pointer">
               <input type="radio" name="regime" checked={form.regime === "new"} onChange={() => setField("regime", "new")} className="accent-jade-600" />
               New Regime (default)
             </label>
-            <label className="flex items-center gap-2 text-sm text-ink">
+            <label className="flex items-center gap-2 min-h-[44px] text-sm text-ink cursor-pointer">
               <input type="radio" name="regime" checked={form.regime === "old"} onChange={() => setField("regime", "old")} className="accent-jade-600" />
               Old regime
             </label>
@@ -89,42 +96,47 @@ export default function TaxDeclaration() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="tax_rent" className="block text-xs font-semibold text-ink/70 mb-1.5">Annual Rent Paid (₹)</label>
-                <input id="tax_rent" type="number" className={inputClass} value={form.rent_paid_annual} onChange={(e) => setField("rent_paid_annual", Number(e.target.value))} />
+                <input id="tax_rent" type="number" inputMode="numeric" className={inputClass} value={form.rent_paid_annual} onChange={(e) => setField("rent_paid_annual", Number(e.target.value))} />
               </div>
               <div>
                 <label htmlFor="tax_pan" className="block text-xs font-semibold text-ink/70 mb-1.5">Landlord <abbr className="acr">PAN</abbr> (if rent &gt; ₹1L/yr)</label>
-                <input id="tax_pan" className={inputClass} value={form.landlord_pan} onChange={(e) => setField("landlord_pan", e.target.value)} />
+                <input id="tax_pan" autoCapitalize="characters" spellCheck={false} className={`${inputClass} font-nums`} value={form.landlord_pan} onChange={(e) => setField("landlord_pan", e.target.value)} />
               </div>
               <div>
                 <label htmlFor="tax_80c" className="block text-xs font-semibold text-ink/70 mb-1.5">Section 80C (<abbr className="acr">PF</abbr>/ELSS/Insurance/PPF)</label>
-                <input id="tax_80c" type="number" className={inputClass} value={form.section_80c} onChange={(e) => setField("section_80c", Number(e.target.value))} />
+                <input id="tax_80c" type="number" inputMode="numeric" className={inputClass} value={form.section_80c} onChange={(e) => setField("section_80c", Number(e.target.value))} />
                 <p className="text-[11px] text-ink/65 mt-1">Capped at ₹1,50,000</p>
               </div>
               <div>
                 <label htmlFor="tax_80d" className="block text-xs font-semibold text-ink/70 mb-1.5">Section 80D (Health Insurance)</label>
-                <input id="tax_80d" type="number" className={inputClass} value={form.section_80d} onChange={(e) => setField("section_80d", Number(e.target.value))} />
+                <input id="tax_80d" type="number" inputMode="numeric" className={inputClass} value={form.section_80d} onChange={(e) => setField("section_80d", Number(e.target.value))} />
                 <p className="text-[11px] text-ink/65 mt-1">Capped at ₹1,00,000</p>
               </div>
               <div>
                 <label htmlFor="tax_hli" className="block text-xs font-semibold text-ink/70 mb-1.5">Home Loan Interest (Sec 24b)</label>
-                <input id="tax_hli" type="number" className={inputClass} value={form.home_loan_interest} onChange={(e) => setField("home_loan_interest", Number(e.target.value))} />
+                <input id="tax_hli" type="number" inputMode="numeric" className={inputClass} value={form.home_loan_interest} onChange={(e) => setField("home_loan_interest", Number(e.target.value))} />
                 <p className="text-[11px] text-ink/65 mt-1">Capped at ₹2,00,000 (self-occupied)</p>
               </div>
               <div>
                 <label htmlFor="tax_other" className="block text-xs font-semibold text-ink/70 mb-1.5">Other deductions</label>
-                <input id="tax_other" type="number" className={inputClass} value={form.other_deductions} onChange={(e) => setField("other_deductions", Number(e.target.value))} />
+                <input id="tax_other" type="number" inputMode="numeric" className={inputClass} value={form.other_deductions} onChange={(e) => setField("other_deductions", Number(e.target.value))} />
                 <p className="text-[11px] text-ink/65 mt-1">e.g. 80CCD(1B) NPS, 80E education loan interest</p>
               </div>
             </div>
           </div>
         )}
 
-        {saved && <p className="text-sm text-jade-700">Declaration saved.</p>}
-        <div className="flex justify-end">
+        {saveError && <p role="alert" className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5">{saveError}</p>}
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3">
+          <p className="text-xs sm:mr-auto" aria-live="polite">
+            {saved
+              ? <span className="text-jade-700 font-semibold">Saved. Your monthly TDS is worked out from this.</span>
+              : dirty ? <span className="text-ochre-700">You have unsaved changes</span> : null}
+          </p>
           <button
             onClick={save}
             disabled={saving}
-            className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 disabled:opacity-50 transition-colors"
+            className="min-h-[44px] bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 disabled:opacity-50 transition-colors"
           >
             {saving ? "Saving…" : "Save tax declaration"}
           </button>

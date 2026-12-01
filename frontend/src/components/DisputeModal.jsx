@@ -5,7 +5,7 @@ import api from "../lib/api.js";
 import { prepareUpload } from "../lib/upload.js";
 import { formatDate } from "../lib/format.js";
 import RequestSheet, {
-  ChoiceCard, ErrorNote, FilePick, QuickPick, SectionLabel, SubmitRow, inputCls, shiftDays,
+  ChoiceCard, ErrorNote, FilePick, QuickPick, SectionLabel, SubmitRow, SuggestChips, inputCls, shiftDays,
 } from "./RequestSheet.jsx";
 
 const ISSUES = [
@@ -18,10 +18,12 @@ const ISSUES = [
   { value: "other", icon: HelpCircle, title: "Something else" },
 ];
 
+const REASON_SUGGESTIONS = ["Biometric wasn't working", "Signed the register instead", "Forgot to punch", "Was at another store"];
+
 // Explicit hour / minute / AM-PM selects. A native <input type="time"> only shows
 // AM/PM when the device locale is 12-hour, so many people could not pick AM/PM.
 // Value in/out is "HH:MM" in 24-hour form (what the API expects), "" when unset.
-const selectCls = "rounded-sm border border-ink/15 bg-manila/40 px-2 py-2.5 text-sm font-nums text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
+const selectCls = "min-h-[44px] rounded-sm border border-ink/15 bg-manila/40 px-2 py-2.5 text-sm font-nums text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
 function TimeAmPm({ id, value, onChange }) {
   const [h24, m] = value ? value.split(":").map(Number) : [null, null];
   const hour12 = h24 == null ? "" : h24 % 12 === 0 ? 12 : h24 % 12;
@@ -46,7 +48,8 @@ function TimeAmPm({ id, value, onChange }) {
       <div className="flex rounded-sm border border-ink/15 overflow-hidden" role="group" aria-label="AM or PM">
         {["AM", "PM"].map((p) => (
           <button key={p} type="button" onClick={() => emit(hour12 || 12, minute, p)}
-            className={`px-2.5 text-xs font-semibold transition-colors ${ampm === p ? "bg-ledger-800 text-manila" : "bg-manila/40 text-ink/70 hover:text-ink"}`}>
+            aria-pressed={ampm === p}
+            className={`px-2.5 min-w-[44px] text-xs font-semibold transition-colors ${ampm === p ? "bg-ledger-800 text-manila" : "bg-manila/40 text-ink/70 hover:text-ink"}`}>
             {p}
           </button>
         ))}
@@ -144,9 +147,19 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
       eyebrow="Fix my attendance"
       title={`Something wrong on ${formatDate(date)}?`}
       onClose={onClose}
+      progress={!rejected && {
+        done: (reason.trim() ? 1 : 0) + (photoOptional ? 0 : photo ? 1 : 0)
+          + (needsDelay && delayWords >= minWords && delayReason.trim().length >= 40 ? 1 : 0),
+        total: 1 + (photoOptional ? 0 : 1) + (needsDelay ? 1 : 0),
+      }}
       done={done && {
-        title: "Sent to HR",
-        text: `"${issueTitle}" for ${formatDate(date)}. You'll see HR's decision under My reported issues, and the day is marked Reported meanwhile.`,
+        title: "Thanks, HR has it",
+        text: `"${issueTitle}" for ${formatDate(date)}.`,
+        next: [
+          "The day shows as Reported in your attendance meanwhile.",
+          "HR's decision appears under My attendance disputes.",
+          "If it is rejected, you can appeal once from that list.",
+        ],
         onDone: onSubmitted,
       }}
       footer={!rejected && <SubmitRow form="dispute-form" onCancel={onClose} busy={busy} label="Send to HR" />}
@@ -204,7 +217,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
                 <div>
                   <SectionLabel htmlFor="claimed_out">I actually left at</SectionLabel>
                   <TimeAmPm id="claimed_out" value={claimedOut} onChange={setClaimedOut} />
-                  <label className="flex items-center gap-2 mt-2 text-[11px] text-ink/65">
+                  <label className="flex items-center gap-2 mt-1 py-2 text-[11px] text-ink/65 cursor-pointer">
                     <input type="checkbox" checked={outDate !== date}
                       onChange={(e) => setOutDate(e.target.checked ? shiftDays(date, 1) : date)} />
                     Left after midnight (next day)
@@ -215,6 +228,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
           )}
 
           <SectionLabel htmlFor="dispute_reason" required>What happened?</SectionLabel>
+          <SuggestChips options={REASON_SUGGESTIONS} value={reason} onPick={setReason} label="Common reasons" />
           <textarea id="dispute_reason" required rows={2} className={`${inputCls} mb-4`}
             placeholder="e.g. Biometric wasn't working, signed the register instead"
             value={reason} onChange={(e) => setReason(e.target.value)} />

@@ -74,7 +74,14 @@ function MyRequests({ leave, absence, loans, wfh }) {
     ...wfh.map((w) => ({ id: `w-${w.id}`, kind: "wfh", label: "WFH", when: range(w.start_date, w.end_date), sort: w.created_at || w.start_date, text: w.reason, status: w.status, note: wfhNote(w) })),
     ...loans.map((l) => ({ id: `n-${l.id}`, kind: "loan", label: "Loan", when: `₹${Number(l.amount).toLocaleString("en-IN")} · ${l.repayment_months} months`, sort: l.created_at || "", text: l.reason, status: l.status, note: l.admin_note })),
   ].sort((a, b) => String(b.sort).localeCompare(String(a.sort)));
-  if (!rows.length) return null;
+  if (!rows.length) {
+    return (
+      <div className="bg-paper rounded-sm shadow-card px-4 sm:px-5 py-4 mt-6 no-print">
+        <p className="text-xs font-semibold text-ink/70">My requests</p>
+        <p className="text-sm text-ink/60 mt-1">Nothing yet. Leave, work absence, WFH and loan requests you send show up here with their status.</p>
+      </div>
+    );
+  }
   const kinds = [["all", "All"], ["leave", "Leave"], ["absence", "Work absence"], ["wfh", "WFH"], ["loan", "Loans"]]
     .filter(([k]) => k === "all" || rows.some((r) => r.kind === k));
   const filtered = rows.filter((r) => kind === "all" || r.kind === kind);
@@ -89,8 +96,8 @@ function MyRequests({ leave, absence, loans, wfh }) {
         {kinds.length > 2 && (
           <div className="flex flex-wrap gap-1">
             {kinds.map(([k, l]) => (
-              <button key={k} onClick={() => { setKind(k); setShowAll(false); }}
-                className={`rounded-sm px-2.5 py-1 text-[11px] font-semibold border transition-colors ${kind === k ? "bg-ledger-800 text-manila border-ledger-800" : "border-ink/15 text-ink/65 hover:text-ink"}`}>
+              <button key={k} onClick={() => { setKind(k); setShowAll(false); }} aria-pressed={kind === k}
+                className={`rounded-sm px-2.5 py-1 min-h-[44px] sm:min-h-[28px] text-[11px] font-semibold border transition-colors ${kind === k ? "bg-ledger-800 text-manila border-ledger-800" : "border-ink/15 text-ink/65 hover:text-ink"}`}>
                 {l}
               </button>
             ))}
@@ -115,7 +122,7 @@ function MyRequests({ leave, absence, loans, wfh }) {
         ))}
       </ul>
       {filtered.length > 6 && (
-        <button onClick={() => setShowAll((v) => !v)} className="w-full border-t border-ink/[0.06] py-2.5 text-xs font-semibold text-jade-700 hover:bg-manila/40">
+        <button onClick={() => setShowAll((v) => !v)} className="w-full min-h-[44px] border-t border-ink/[0.06] py-2.5 text-xs font-semibold text-jade-700 hover:bg-manila/40">
           {showAll ? "Show fewer" : `Show all ${filtered.length}`}
         </button>
       )}
@@ -148,6 +155,7 @@ export default function Dashboard() {
   const [showSignoffs, setShowSignoffs] = useState(false);
   const [holidays, setHolidays] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [disputeDate, setDisputeDate] = useState(null);
   const [appealing, setAppealing] = useState(null);
   const [showLeaveModal, setShowLeaveModal] = useState(false);
@@ -187,6 +195,7 @@ export default function Dashboard() {
 
   const load = () => {
     setLoading(true);
+    setLoadError(false);
     Promise.all([
       api.get("/api/me/payroll", { params: { year, month } }),
       api.get("/api/me/disputes"),
@@ -214,6 +223,8 @@ export default function Dashboard() {
         setCompOff(compOffRes.data);
         setDismissedNotice(false);
       })
+      // One failed call used to leave "Loading ledger…" on screen for good.
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   };
 
@@ -279,7 +290,7 @@ export default function Dashboard() {
               </button>
             )}
           </div>
-          <button onClick={() => setDismissedNotice(true)} aria-label="Dismiss" className="p-1 -m-1 text-ink/60 hover:text-ink">
+          <button onClick={() => setDismissedNotice(true)} aria-label="Dismiss" className="w-11 h-11 -m-3 flex items-center justify-center flex-shrink-0 text-ink/60 hover:text-ink">
             <X size={16} />
           </button>
         </div>
@@ -294,7 +305,8 @@ export default function Dashboard() {
         <p className="text-xs font-semibold text-ink/70 mb-2">What do you need?</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <RequestTile
-            icon={CalendarDays} tone="jade" title="Apply for leave" text="Paid leave, half day or comp-off"
+            icon={CalendarDays} tone="jade" title="Apply for leave"
+            text={(() => { const p = leaveBalance.find((b) => b.leave_type === "paid"); return p ? `Paid leave · ${p.remaining} day${Number(p.remaining) === 1 ? "" : "s"} left` : "Paid leave from your balance"; })()}
             pending={leaveRequests.filter((l) => l.status === "pending").length}
             onClick={() => setShowLeaveModal(true)}
           />
@@ -310,16 +322,23 @@ export default function Dashboard() {
           />
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-1 mt-2.5">
-          <button onClick={() => setShowWfhModal(true)} className="flex items-center gap-1.5 text-xs font-semibold text-ink/70 hover:text-jade-700">
+          <button onClick={() => setShowWfhModal(true)} className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[28px] text-xs font-semibold text-ink/70 hover:text-jade-700">
             <Home size={13} /> Request WFH
           </button>
-          <button onClick={() => setShowLoanModal(true)} className="flex items-center gap-1.5 text-xs font-semibold text-ink/70 hover:text-jade-700">
+          <button onClick={() => setShowLoanModal(true)} className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[28px] text-xs font-semibold text-ink/70 hover:text-jade-700">
             <Wallet size={13} /> Request loan
           </button>
         </div>
       </div>
 
-      {loading || !summary ? (
+      {loadError && !loading ? (
+        <div role="alert" className="bg-paper rounded-sm shadow-card px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-ink/80">Your attendance and payslip could not be loaded. Check your connection and try again.</p>
+          <button onClick={load} className="min-h-[44px] bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors self-start sm:self-auto">
+            Try again
+          </button>
+        </div>
+      ) : loading || !summary ? (
         <p className="text-ink/70">Loading ledger…</p>
       ) : (
         <div className="print-area flex flex-col">
@@ -416,7 +435,7 @@ export default function Dashboard() {
           <div className="mb-6 order-last mt-2">
             <div className="flex items-center justify-between gap-3 mb-2 no-print">
               <p className="text-xs font-semibold text-ink/70">Your payslip for {SHORT_MONTHS_EMP[month - 1]} {year}</p>
-              <button type="button" onClick={() => setShowPayslip((v) => !v)}
+              <button type="button" onClick={() => setShowPayslip((v) => !v)} aria-expanded={showPayslip}
                 className="bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:border-jade-500 transition-colors">
                 {showPayslip ? "Hide payslip" : "Show payslip"}
               </button>
@@ -480,8 +499,7 @@ export default function Dashboard() {
                 </tbody>
               </table>
               <p className="text-[11px] text-ink/60 mt-3">
-                Earned only by working a weekly off or declared public holiday (up to 4 hours: ½ day; above 4 hours: 1 day). Use within 120 days, up to 2 days at a time; do not club with weekly offs, public holidays or festival breaks. Cannot be encashed or transferred. Apply by
-                requesting leave with type "Comp-Off" — your reporting manager and HR are notified for approval.
+                Earned only by working a weekly off or declared public holiday (up to 4 hours: ½ day; above 4 hours: 1 day). Use within 120 days, up to 2 days at a time; do not club with weekly offs, public holidays or festival breaks. Cannot be encashed or transferred. To apply, tell HR: they add the Comp-Off for you from the Leave section.
               </p>
             </div>
           )}

@@ -9,9 +9,11 @@ import { uploadLeaveProof } from "./LeaveProofField.jsx";
 import { LEAVE_LABELS, selectableLeaveTypes } from "../lib/leaveTypes.js";
 import CompOffPolicy from "./CompOffPolicy.jsx";
 import RequestSheet, {
-  ChoiceCard, ErrorNote, FilePick, FilingAs, QuickPick, SectionLabel, SubmitRow,
+  ChoiceCard, ErrorNote, FilePick, FilingAs, QuickPick, SectionLabel, SubmitRow, SuggestChips,
   dayCount, inputCls, isoDate, shiftDays,
 } from "./RequestSheet.jsx";
+
+const REASON_SUGGESTIONS = ["Family function", "Medical", "Personal work", "Travel", "Festival"];
 
 const TYPE_META = {
   paid: { icon: Plane, title: "Paid Leave", hint: "Full-day leave from your balance" },
@@ -67,6 +69,8 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
 
   const today = isoDate(new Date());
   const tomorrow = shiftDays(today, 1);
+  const dayAfter = shiftDays(today, 2);
+  const singleType = availableTypes.length === 1;
   const days = isHalf ? (startDate ? 0.5 : 0) : dayCount(startDate, endDate || startDate);
   const left = balance[leaveType];
 
@@ -108,9 +112,15 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
       eyebrow={onBehalfOf ? "Red Card exception" : "Apply for leave"}
       title={onBehalfOf ? `Filing for ${onBehalfOf.first_name} ${onBehalfOf.last_name || ""}`.trim() : "Take time off"}
       onClose={onClose}
+      progress={{ done: (startDate ? 1 : 0) + (reason.trim() ? 1 : 0), total: 2 }}
       done={done && {
-        title: "Leave request sent",
-        text: `${LEAVE_LABELS[leaveType]} · ${days} day${days === 1 ? "" : "s"} from ${formatDate(startDate)}. ${approverName ? `${approverName} and HR` : "Your manager and HR"} will review it. You'll see the decision on your dashboard.`,
+        title: onBehalfOf ? "Exception filed" : "All set, your leave request is in",
+        text: `${LEAVE_LABELS[leaveType]} · ${days} day${days === 1 ? "" : "s"} from ${formatDate(startDate)}.`,
+        next: onBehalfOf ? undefined : [
+          `${approverName || "Your reporting manager"} and HR get it now.`,
+          "You'll see their decision at the top of your dashboard and under My requests.",
+          "Your leave balance updates once it is approved.",
+        ],
         onDone: onSubmitted,
       }}
       footer={<SubmitRow form="leave-form" onCancel={onClose} busy={busy} label={onBehalfOf ? "File exception" : "Send leave request"} />}
@@ -120,6 +130,16 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
           <> · goes to <span className="font-semibold text-ink/80">{approverName || "your reporting manager"}</span></>
         )} />
 
+        {singleType ? (
+          // Only one type is offered, so there is nothing to choose: show it
+          // as a single line with the balance instead of a one-card picker.
+          <div className="flex items-center justify-between gap-3 rounded-sm border border-ink/15 bg-manila/40 px-3 py-2.5 mb-5">
+            <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <Plane size={16} className="text-jade-700" /> {(TYPE_META[leaveType] || {}).title || LEAVE_LABELS[leaveType]}
+            </span>
+            {left != null && <span className="text-xs font-nums text-ink/65 whitespace-nowrap">{left} day{left === 1 ? "" : "s"} left</span>}
+          </div>
+        ) : (<>
         <SectionLabel>What kind of leave?</SectionLabel>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-5">
           {availableTypes.map((t) => {
@@ -133,6 +153,7 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
             );
           })}
         </div>
+        </>)}
         {leaveType === "comp_off" && <div className="mb-5"><CompOffPolicy /></div>}
 
         <SectionLabel>{isHalf ? "Which day?" : "When?"}</SectionLabel>
@@ -140,7 +161,11 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
           <QuickPick
             value={startDate}
             onPick={pickStart}
-            options={[{ value: today, label: "Today" }, { value: tomorrow, label: "Tomorrow" }]}
+            options={[
+              { value: today, label: "Today" },
+              { value: tomorrow, label: "Tomorrow" },
+              { value: dayAfter, label: new Date(`${dayAfter}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }) },
+            ].filter((o) => !cutoff?.earliest_date || o.value >= cutoff.earliest_date)}
           />
         </div>
         <div className={`grid gap-3 mb-2 ${isHalf ? "grid-cols-1" : "grid-cols-2"}`}>
@@ -174,10 +199,12 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
         {cutoff && <p className="text-[11px] text-ink/55 mb-5">{cutoffHint(cutoff)}</p>}
 
         <SectionLabel htmlFor="lv_reason" required>Reason</SectionLabel>
+        <SuggestChips options={REASON_SUGGESTIONS} value={reason} onPick={setReason} label="Common reasons" />
         <textarea id="lv_reason" required rows={2} className={`${inputCls} mb-4`} placeholder="e.g. Family function in Pune"
           value={reason} onChange={(e) => setReason(e.target.value)} />
 
         <SectionLabel optional>Proof of approval</SectionLabel>
+        <p className="text-[11px] text-ink/55 -mt-1 mb-1.5">If your manager has already agreed (e.g. on WhatsApp), attach the screenshot.</p>
         <FilePick file={proof} onChange={setProof} accept="image/*,application/pdf" placeholder="Screenshot, photo or PDF" />
 
         <ErrorNote>{error}</ErrorNote>

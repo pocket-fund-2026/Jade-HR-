@@ -4,6 +4,13 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import api from "../lib/api.js";
 
+// Remembers the last employee code typed on this device so returning staff
+// only type their password. Codes are not secret; storage may be blocked.
+const LAST_CODE_KEY = "jade_hr_last_employee_code";
+function readLastCode() {
+  try { return localStorage.getItem(LAST_CODE_KEY) || ""; } catch { return ""; }
+}
+
 import IconSwap from "../components/IconSwap.jsx";
 import { useAuth } from "../lib/auth.jsx";
 
@@ -16,7 +23,8 @@ export default function Login() {
   const [linkMsg, setLinkMsg] = useState("");
   const [showLinkPopup, setShowLinkPopup] = useState(false);
   const navigate = useNavigate();
-  const [employeeCode, setEmployeeCode] = useState("");
+  const [employeeCode, setEmployeeCode] = useState(readLastCode);
+  const rememberedCode = useRef(!!employeeCode).current;
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -29,6 +37,7 @@ export default function Login() {
     setBusy(true);
     try {
       const role = await login(employeeCode, password);
+      try { localStorage.setItem(LAST_CODE_KEY, employeeCode.trim()); } catch { /* storage blocked */ }
       navigate(role === "accounts" || role === "hr" ? "/admin" : "/employee");
     } catch (err) {
       setError(err.response?.data?.detail || "That code and password don’t match our records.");
@@ -107,10 +116,11 @@ export default function Login() {
               <form onSubmit={sendLink} className="space-y-5">
                 <div>
                   <label htmlFor="link_id" className="block text-xs font-semibold text-ink/70 mb-1.5">Employee code or email</label>
-                  <input id="link_id" className={inputCls} value={linkId} onChange={(e) => setLinkId(e.target.value)} autoFocus required />
+                  <input id="link_id" className={inputCls} value={linkId} onChange={(e) => setLinkId(e.target.value)} autoFocus required
+                  autoComplete="username" autoCapitalize="off" spellCheck={false} />
                 </div>
-                <p className="text-xs text-ink/70 bg-manila/60 border-l-2 border-jade-500 pl-2.5 py-1.5">
-                  Note: the sign-in link only works if your email address is registered with HR and linked to your employee code. If you don’t receive it, ask HR to add or correct your email.
+                <p className="text-xs text-ink/70">
+                  Works only if <abbr className="acr">HR</abbr> has your email on your employee record.
                 </p>
                 {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5">{error}</p>}
                 <button type="submit" disabled={busy} className={btnCls}>{busy ? "Sending…" : "Email me a sign-in link"}</button>
@@ -131,7 +141,11 @@ export default function Login() {
                 className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-3 min-h-[44px] text-base font-nums text-ink placeholder:text-ink/40 focus:outline-none focus:ring-2 focus:ring-jade-500 focus:border-jade-500"
                 value={employeeCode}
                 onChange={(e) => setEmployeeCode(e.target.value)}
-                autoFocus
+                autoFocus={!rememberedCode}
+                autoComplete="username"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
                 required
               />
             </div>
@@ -146,6 +160,8 @@ export default function Login() {
                   className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-3 min-h-[44px] pr-12 text-base text-ink focus:outline-none focus:ring-2 focus:ring-jade-500 focus:border-jade-500"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  autoFocus={rememberedCode}
+                  autoComplete="current-password"
                   required
                 />
                 <button

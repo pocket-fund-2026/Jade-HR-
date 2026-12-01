@@ -27,8 +27,13 @@ function Shell({ title, children }) {
   );
 }
 
+// Same key Login.jsx writes after a successful sign-in on this device.
+function lastCode() {
+  try { return localStorage.getItem("jade_hr_last_employee_code") || ""; } catch { return ""; }
+}
+
 export function ForgotPassword() {
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(lastCode);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -50,12 +55,17 @@ export function ForgotPassword() {
   return (
     <Shell title="Forgot your password?">
       {message ? (
-        <p className="text-sm text-ink/80">{message}</p>
+        <div className="space-y-3" role="status">
+          <p className="text-sm text-ink/80">{message}</p>
+          <p className="text-xs text-ink/65">Nothing after a few minutes? Check spam, or ask <abbr className="acr">HR</abbr> to reset your password.</p>
+        </div>
       ) : (
         <form onSubmit={submit} className="space-y-5">
           <div>
             <label htmlFor="employee_code" className={labelCls}>Employee code</label>
-            <input id="employee_code" className={`${inputCls} font-nums`} value={code} onChange={(e) => setCode(e.target.value)} autoFocus required />
+            <input id="employee_code" className={`${inputCls} font-nums`} value={code} onChange={(e) => setCode(e.target.value)} autoFocus required
+              autoComplete="username" autoCapitalize="off" spellCheck={false} />
+            <p className="text-[11px] text-ink/60 mt-1">We email a reset link to the address <abbr className="acr">HR</abbr> has on file for this code.</p>
           </div>
           {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5">{error}</p>}
           <button type="submit" disabled={busy} className={buttonCls}>{busy ? "Sending…" : "Email me a reset link"}</button>
@@ -93,20 +103,24 @@ export function ResetPassword() {
   return (
     <Shell title="Choose a new password">
       {done ? (
-        <p className="text-sm text-ink/80">Your password has been changed. <Link to="/login" className="text-jade-600 underline">Sign in</Link> with the new one.</p>
+        <div className="space-y-4" role="status">
+          <p className="text-sm text-ink/80">Done, your password has been changed. Sign in with the new one.</p>
+          <Link to="/login" className={`${buttonCls} flex items-center justify-center`}>Sign in</Link>
+        </div>
       ) : !token ? (
         <p className="text-sm text-ink/80">This link is incomplete. <Link to="/forgot-password" className="text-jade-600 underline">Request a new one.</Link></p>
       ) : (
         <form onSubmit={submit} className="space-y-5">
           <div>
             <label htmlFor="new_password" className={labelCls}>New password</label>
-            <input id="new_password" type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required />
+            <input id="new_password" type="password" autoComplete="new-password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required />
+            <p className="text-[11px] text-ink/60 mt-1">At least 6 characters.</p>
           </div>
           <div>
             <label htmlFor="confirm_password" className={labelCls}>Confirm password</label>
-            <input id="confirm_password" type="password" className={inputCls} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+            <input id="confirm_password" type="password" autoComplete="new-password" className={inputCls} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </div>
-          {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5">{error}</p>}
+          {error && <p role="alert" className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5">{error}</p>}
           <button type="submit" disabled={busy} className={buttonCls}>{busy ? "Saving…" : "Save new password"}</button>
         </form>
       )}
