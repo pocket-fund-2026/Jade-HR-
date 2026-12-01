@@ -165,7 +165,8 @@ def _engine_report(employee: dict, employee_id: str, year: int) -> dict:
     charged against the balance, and year-end expiry. Same row/total shape as
     the legacy report; uncovered Paid Leave days are listed with zero amounts
     because the payslip counts them as absent."""
-    sim = pl_engine.simulate_for([employee_id], date(year, 12, 31))[employee_id]
+    horizon = min(date(year, 12, 31), datetime.now(timezone.utc).date())  # never project future credits/leave
+    sim = pl_engine.simulate_for([employee_id], horizon)[employee_id]
     prior = [e for e in sim["events"] if e["date"].year < year and e["kind"] != "leave_uncovered"]
     opening_balance = prior[-1]["balance"] if prior else 0.0
     rows = []
