@@ -109,6 +109,30 @@ def _compute_summary(row: dict) -> dict:
     }
 
 
+def _sync_employee_from_latest(employee_id: str) -> None:
+    """hr_employees.basic/hra/... mirror the structure currently in force (the
+    one with the latest effective date). Only that structure may drive them —
+    editing or deleting an older version must not overwrite today's pay, and
+    deleting the latest must fall back to the previous one."""
+    latest = (
+        supabase.table("hr_salary_structure")
+        .select("me_basic,me_hra,me_conv,me_other_allow,me_monthly_bonus,me_retention,me_incentive")
+        .eq("employee_id", employee_id)
+        .order("effective_date", desc=True)
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not latest:
+        return
+    r = latest[0]
+    supabase.table("hr_employees").update({
+        "basic": r["me_basic"], "hra": r["me_hra"],
+        "conveyance": r["me_conv"], "other_allowance": r["me_other_allow"],
+        "monthly_bonus": r["me_monthly_bonus"], "retention": r["me_retention"], "incentive": r["me_incentive"],
+    }).eq("id", employee_id).execute()
+
+
 def _validate_effective_date(employee: dict, effective_date: date) -> None:
     doj = employee.get("date_of_joining")
     if doj and effective_date < date.fromisoformat(doj):
@@ -171,11 +195,7 @@ def create_salary_structure(
 
     inserted = supabase.table("hr_salary_structure").insert(row).execute()
 
-    supabase.table("hr_employees").update({
-        "basic": body.me_basic, "hra": body.me_hra,
-        "conveyance": body.me_conv, "other_allowance": body.me_other_allow,
-        "monthly_bonus": body.me_monthly_bonus, "retention": body.me_retention, "incentive": body.me_incentive,
-    }).eq("id", employee_id).execute()
+    _sync_employee_from_latest(employee_id)
 
     return inserted.data[0]
 
@@ -187,6 +207,17 @@ def update_salary_structure(
 ):
     employee = _get_employee(employee_id)
     _validate_effective_date(employee, body.effective_date)
+
+    clash = (
+        supabase.table("hr_salary_structure")
+        .select("id")
+        .eq("employee_id", employee_id)
+        .eq("effective_date", body.effective_date.isoformat())
+        .neq("id", structure_id)
+        .execute()
+    )
+    if clash.data:
+        raise HTTPException(status_code=409, detail="Another salary structure already exists for this effective date")
 
     updates = body.model_dump()
     updates["effective_date"] = updates["effective_date"].isoformat()
@@ -205,13 +236,27 @@ def update_salary_structure(
     if not resp.data:
         raise HTTPException(status_code=404, detail="Salary structure not found")
 
-    supabase.table("hr_employees").update({
-        "basic": body.me_basic, "hra": body.me_hra,
-        "conveyance": body.me_conv, "other_allowance": body.me_other_allow,
-        "monthly_bonus": body.me_monthly_bonus, "retention": body.me_retention, "incentive": body.me_incentive,
-    }).eq("id", employee_id).execute()
+    _sync_employee_from_latest(employee_id)
 
     return resp.data[0]
+
+
+@router.delete("/{employee_id}/salary-structures/{structure_id}")
+def delete_salary_structure(
+    employee_id: str, structure_id: str, user: dict = Depends(require_permission("salary.edit")),
+):
+    _get_employee(employee_id)
+    resp = (
+        supabase.table("hr_salary_structure")
+        .delete()
+        .eq("id", structure_id)
+        .eq("employee_id", employee_id)
+        .execute()
+    )
+    if not resp.data:
+        raise HTTPException(status_code=404, detail="Salary structure not found")
+    _sync_employee_from_latest(employee_id)
+    return {"deleted": structure_id}
 
 
 @router.put("/{employee_id}/lumpsum")

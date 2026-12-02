@@ -802,6 +802,18 @@ function SalaryStructureSection({ employeeId, dateOfJoining, canView, canEdit, p
   const [subTab, setSubTab] = useState("manual");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const askConfirmSS = useConfirm();
+
+  const removeStructure = async (row) => {
+    if (!(await askConfirmSS(`Delete the salary structure effective ${formatFullDate(row.effective_date)}? This cannot be undone.`, { danger: true, confirmLabel: "Delete" }))) return;
+    try {
+      await api.delete(`/api/employees/${employeeId}/salary-structures/${row.id}`);
+      setMode("list");
+      loadList();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Delete failed");
+    }
+  };
 
   const loadList = () => {
     setLoadingList(true);
@@ -873,6 +885,7 @@ function SalaryStructureSection({ employeeId, dateOfJoining, canView, canEdit, p
             </button>
           )}
         </div>
+        {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mb-3">{error}</p>}
         {loadingList ? (
           <p className="text-sm text-ink/70"><span className="t-shimmer" data-text="Loading…">Loading…</span></p>
         ) : list.length === 0 ? (
@@ -904,6 +917,15 @@ function SalaryStructureSection({ employeeId, dateOfJoining, canView, canEdit, p
                       >
                         {canEdit ? "Edit" : "View"}
                       </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => removeStructure(row)}
+                          className="ml-4 text-rust-500 hover:underline text-xs font-medium"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1003,6 +1025,9 @@ function SalaryStructureSection({ employeeId, dateOfJoining, canView, canEdit, p
 
       {canEdit && (
         <div className="flex justify-end gap-4 mt-5">
+          {recordId && (
+            <button type="button" onClick={() => removeStructure({ id: recordId, effective_date: record.effective_date })} className="mr-auto text-sm text-rust-500 hover:underline px-4 py-2.5">Delete</button>
+          )}
           <button type="button" onClick={() => setMode("list")} className="text-sm text-ink/70 hover:text-ink px-4 py-2.5">Cancel</button>
           <button
             type="button"
