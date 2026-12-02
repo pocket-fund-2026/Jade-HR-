@@ -35,6 +35,12 @@ function totalDed(r) {
 function netSalary(r) {
   return totalErn(r) - totalDed(r);
 }
+// Net Salary on this sheet is shown as a whole rupee: .50 and above goes up to the next rupee, below .50 drops to
+// the previous one. Applies to the Net Salary column only; TotalErn, TotalDed and every deduction stay to the paisa.
+// (Rounded to paise first so a float like 12345.499999999 cannot tip the wrong way.)
+function roundedNet(r) {
+  return Math.floor(Math.round(netSalary(r) * 100) / 100 + 0.5);
+}
 function leaveWithoutPay(r) {
   return Math.max(0, r.without_pay_days - r.absent_days);
 }
@@ -102,7 +108,7 @@ const COLUMNS = [
   { label: "Loan_Int", get: (r) => r.ded_loan_int || 0, money: true },
   { label: "LWF", get: (r) => r.ded_lwf || 0, money: true },
   { label: "TotalDed", get: totalDed, money: true, strong: true },
-  { label: "Net Salary", get: netSalary, money: true, strong: true },
+  { label: "Net Salary", get: roundedNet, money: true, strong: true },
   { label: "Remarks", get: () => "" },
 ];
 
@@ -175,7 +181,7 @@ export default function SalarySheetReport() {
     () => filtered.reduce((acc, r) => ({
       gross: acc.gross + totalErn(r),
       deductions: acc.deductions + totalDed(r),
-      net: acc.net + netSalary(r),
+      net: acc.net + roundedNet(r),
     }), { gross: 0, deductions: 0, net: 0 }),
     [filtered],
   );
