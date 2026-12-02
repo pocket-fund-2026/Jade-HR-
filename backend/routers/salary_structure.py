@@ -55,7 +55,7 @@ def _get_compliance_profile(employee_id: str) -> dict:
 
 def _apply_statutory(row: dict, profile: dict, state: str | None, month: int, as_of: date | None = None) -> dict:
     """PF/ESIC/PT are auto-calculated from the employee's Compliances flags
-    and can't be hand-edited — a non-applicable employee is forced to 0 so a
+    and can't be hand-edited (ESIC also needs Basic within the ceiling) — a non-applicable employee is forced to 0 so a
     stale manual entry can never survive an unrelated save. LWF is left as a
     manual entry here (unlike in the actual monthly payslip) since it's
     deducted half-yearly, not every pay cycle, and this structure isn't tied
@@ -68,7 +68,7 @@ def _apply_statutory(row: dict, profile: dict, state: str | None, month: int, as
         updates.update(ZERO_PF)
 
     gross_wages = sum(row[k] for k in ESIC_WAGE_KEYS)
-    if esic_applies(row.get("me_basic") or row["earn_basic"]):
+    if profile.get("esic_applicable") and esic_applies(row.get("me_basic") or row["earn_basic"]):
         updates.update(compute_esic(esic_wages(row["earn_basic"], row["earn_retention"])))
     else:
         updates.update(ZERO_ESIC)

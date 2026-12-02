@@ -1646,7 +1646,8 @@ def compute_monthly_summary(
     # PT still runs on gross; ESIC now runs on Basic + DA + Retention only,
     # and only while the full monthly Basic is <= 21,000 (Labour Codes).
     esic_gross_wages = basic + hra + conveyance + other_allowance + monthly_bonus + retention + incentive
-    esic = compute_esic(esic_wage_base(basic, retention)) if esic_applies(basic_rate) else ZERO_ESIC
+    # ESIC: only people marked ESIC = yes, and only while the full monthly Basic is within the ceiling.
+    esic = compute_esic(esic_wage_base(basic, retention)) if (employee.get("esic_applicable") and esic_applies(basic_rate)) else ZERO_ESIC
     ded_pf = pf["ded_pf"]
     ded_esic = esic["ded_esic"]
 

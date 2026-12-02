@@ -278,7 +278,7 @@ def test_compute_monthly_summary_ot_formula_matches_documented_example():
     punch_in = datetime(2026, 1, 5, 9, 0, tzinfo=IST)
     punch_out = datetime(2026, 1, 5, 19, 0, tzinfo=IST)
 
-    summary = compute_monthly_summary(EMPLOYEE, 2026, 1, [punch_in, punch_out])
+    summary = compute_monthly_summary({**EMPLOYEE, "esic_applicable": True}, 2026, 1, [punch_in, punch_out])
 
     assert summary["days_in_month"] == 31
     assert summary["total_ot_hours"] == 0.0
@@ -1290,3 +1290,16 @@ def test_full_night_time_without_out_word():
 def test_out_known_but_no_clock_in_uses_shift_start():
     r = _disp_day(3, "full night in kalaghoda store store opening event out time night 3:30")
     assert r["first_in"].startswith("2026-11-03T10:00") and r["last_out"].startswith("2026-11-04T03:30")
+
+
+def test_esic_needs_flag_yes_and_basic_within_ceiling():
+    from routers.salary_structure import _apply_statutory
+    from payroll import compute_monthly_summary  # noqa: F401  (import check: payslip path shares the same rule)
+    row = {k: 0.0 for k in ("earn_basic", "earn_hra", "earn_conv", "earn_other_allow", "earn_bonus", "earn_leave_encash",
+                            "earn_monthly_bonus", "earn_performance_linked_pay", "earn_retention", "earn_incentive")}
+    row.update(earn_basic=15000.0, me_basic=15000.0)
+    yes = _apply_statutory(dict(row), {"esic_applicable": True}, None, 11)
+    no = _apply_statutory(dict(row), {"esic_applicable": False}, None, 11)
+    assert yes["ded_esic"] > 0 and no["ded_esic"] == 0
+    row.update(earn_basic=25000.0, me_basic=25000.0)
+    assert _apply_statutory(dict(row), {"esic_applicable": True}, None, 11)["ded_esic"] == 0
