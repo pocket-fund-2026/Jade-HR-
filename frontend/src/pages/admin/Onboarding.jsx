@@ -368,6 +368,16 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
   }, []);
   const [password, setPassword] = useState("");
   const [employeeCategory, setEmployeeCategory] = useState("factory_retail");
+  // Optional overrides: blank keeps the category default shift and the pay already on the form.
+  const [timeSlot, setTimeSlot] = useState("");
+  const [slotOptions, setSlotOptions] = useState(["10:00 AM – 6:30 PM", "10:00 AM – 7:00 PM", "11:00 AM – 8:00 PM", "Flexible", "Intern (10:00 AM – 6:00 PM)"]);
+  const [payOverride, setPayOverride] = useState({ basic: "", hra: "", conveyance: "", other_allowance: "" });
+  useEffect(() => {
+    api.get("/api/time-slots").then(({ data }) => {
+      const labels = data.map((t) => t.label);
+      setSlotOptions(["Flexible", ...labels.filter((l) => l !== "Flexible"), ...(labels.includes("Intern (10:00 AM – 6:00 PM)") ? [] : ["Intern (10:00 AM – 6:00 PM)"])]);
+    }).catch(() => {});
+  }, []);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -386,6 +396,8 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
     try {
       const { data } = await api.put(`/api/onboarding/submissions/${id}`, {
         action, admin_note: note, employee_code: employeeCode, password, employee_category: employeeCategory,
+        time_slot: timeSlot || null,
+        pay: Object.fromEntries(Object.entries(payOverride).filter(([, v]) => v !== "")),
       });
       // The result (incl. any issued login) is shown on the list as a
       // success card that stays until dismissed, instead of a browser alert.
@@ -560,6 +572,28 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
                 </select>
               </div>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-3">
+              <div>
+                <label htmlFor="fld-slot" className="block text-xs font-semibold text-ink/70 mb-1.5">Shift timing</label>
+                <select id="fld-slot" value={timeSlot} onChange={(e) => setTimeSlot(e.target.value)}
+                  className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500">
+                  <option value="">{employeeCategory === "intern" ? "Default: Intern (10:00 AM – 6:00 PM)" : "Keep default"}</option>
+                  {slotOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </div>
+            </div>
+            {canViewSalary && (
+              <div className="mb-3">
+                <p className="text-xs font-semibold text-ink/70 mb-1.5">Monthly pay / stipend <span className="font-normal">(leave blank to keep the figures on the form)</span></p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  {[["basic", "Basic / stipend"], ["hra", "HRA"], ["conveyance", "Conveyance"], ["other_allowance", "Other allowance"]].map(([k, l]) => (
+                    <input key={k} type="number" min="0" aria-label={l} placeholder={l} value={payOverride[k]}
+                      onChange={(e) => setPayOverride((o) => ({ ...o, [k]: e.target.value }))}
+                      className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm font-nums text-ink focus:outline-none focus:ring-2 focus:ring-jade-500" />
+                  ))}
+                </div>
+              </div>
+            )}
             <input aria-label="Note"
               value={note}
               onChange={(e) => setNote(e.target.value)}

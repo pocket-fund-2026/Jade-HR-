@@ -492,7 +492,7 @@ def _profile_row_from_submission(submission: dict, employee_id: str, time_slot: 
     return row
 
 
-def _attach_submission_to_employee(submission: dict, employee_id: str, category: str = "factory_retail") -> None:
+def _attach_submission_to_employee(submission: dict, employee_id: str, category: str = "factory_retail", time_slot: str | None = None) -> None:
     """Fills in the KYC/personal detail the onboarding form collected (DOB,
     bank, address, ...) onto an hr_employees row that already exists —
     either a bare biometric.py:_auto_provision_employees stub, or a normal
@@ -522,7 +522,7 @@ def _attach_submission_to_employee(submission: dict, employee_id: str, category:
         supabase.table("hr_employees").update(update_body).eq("id", employee_id).execute()
 
     supabase.table("hr_employee_profile").upsert(
-        _profile_row_from_submission(submission, employee_id, INTERN_TIME_SLOT if is_intern else None), on_conflict="employee_id"
+        _profile_row_from_submission(submission, employee_id, time_slot or (INTERN_TIME_SLOT if is_intern else None)), on_conflict="employee_id"
     ).execute()
 
 
@@ -551,7 +551,7 @@ def _create_employee_from_submission(submission: dict, body: OnboardingResolve) 
     inserted = supabase.table("hr_employees").insert(employee_row).execute()
     employee_id = inserted.data[0]["id"]
     supabase.table("hr_employee_profile").upsert(
-        _profile_row_from_submission(submission, employee_id, INTERN_TIME_SLOT if is_intern else None), on_conflict="employee_id"
+        _profile_row_from_submission(submission, employee_id, body.time_slot or (INTERN_TIME_SLOT if is_intern else None)), on_conflict="employee_id"
     ).execute()
     return employee_id
 
@@ -682,6 +682,29 @@ def resolve_submission(
     if body.action == "approve" and body.employee_category not in VALID_APPROVAL_CATEGORIES:
         raise HTTPException(status_code=400, detail=f"employee_category must be one of: {', '.join(VALID_APPROVAL_CATEGORIES)}")
 
+    pay_update: dict = {}
+    if body.action == "approve":
+        slot = (body.time_slot or "").strip()
+        if slot:
+            registered = {r["label"] for r in (supabase.table("hr_time_slots").select("label").execute().data or [])}
+            if slot not in registered | {"Flexible", INTERN_TIME_SLOT}:
+                raise HTTPException(status_code=400, detail=f"Unknown shift timing '{slot}'. Pick one from the list or add it under Policy > Time slots.")
+            body.time_slot = slot
+        else:
+            body.time_slot = None
+        if body.pay:
+            if not user_can(user, "salary.edit"):
+                raise HTTPException(status_code=403, detail="You need salary edit access to set pay at approval")
+            for key in ("basic", "hra", "conveyance", "other_allowance"):
+                if body.pay.get(key) not in (None, ""):
+                    try:
+                        val = float(body.pay[key])
+                    except (TypeError, ValueError):
+                        raise HTTPException(status_code=400, detail=f"{key} must be a number")
+                    if val < 0:
+                        raise HTTPException(status_code=400, detail=f"{key} cannot be negative")
+                    pay_update[key] = val
+
     created_employee_id = None
     issued = None
     if body.action == "approve":
@@ -695,7 +718,7 @@ def resolve_submission(
             # this submission got resolved. Attach the onboarding details
             # to that row rather than trying to create a duplicate.
             created_employee_id = existing.data[0]["id"]
-            _attach_submission_to_employee(submission, created_employee_id, body.employee_category)
+            _attach_submission_to_employee(submission, created_employee_id, body.employee_category, body.time_slot)
         else:
             body.employee_code = code
             generated = not body.password
@@ -707,6 +730,9 @@ def resolve_submission(
             # returned it (HR sends them from the returned `issued` details).
             # Mailing on approval sent credentials too early, with a code that
             # was only a guess until the biometric ID is confirmed.
+
+    if pay_update and created_employee_id:
+        supabase.table("hr_employees").update(pay_update).eq("id", created_employee_id).execute()
 
     supabase.table("hr_onboarding_submissions").update({
         "status": "approved" if body.action == "approve" else "rejected",

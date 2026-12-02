@@ -37,3 +37,38 @@ def test_invalid_category_is_rejected_before_any_write(monkeypatch):
     with pytest.raises(HTTPException) as e:
         onboarding.resolve_submission("s1", OnboardingResolve(action="approve", employee_category="bogus"), {"id": "u"})
     assert e.value.status_code == 400
+
+
+def test_custom_slot_overrides_intern_default_in_profile_row():
+    row = onboarding._profile_row_from_submission({}, "e1", "11:00 AM – 8:00 PM")
+    assert row["time_slot"] == "11:00 AM – 8:00 PM"
+
+
+def test_unknown_shift_timing_rejected_before_any_write(monkeypatch):
+    monkeypatch.setattr(onboarding, "supabase", _Sub([{"label": "10:00 AM – 7:00 PM"}]))
+    # first lookup (the submission) is a dict, the slot lookup a list: serve both
+    calls = {"n": 0}
+    real = _Sub
+    class Multi(real):
+        def execute(self):
+            calls["n"] += 1
+            self.rows = {"id": "s1", "status": "pending"} if calls["n"] == 1 else [{"label": "10:00 AM – 7:00 PM"}]
+            return super().execute()
+    monkeypatch.setattr(onboarding, "supabase", Multi(None))
+    with pytest.raises(HTTPException) as e:
+        onboarding.resolve_submission("s1", OnboardingResolve(action="approve", employee_category="intern", time_slot="3:00 AM – 4:00 AM"), {"id": "u"})
+    assert e.value.status_code == 400 and "Unknown shift timing" in e.value.detail
+
+
+def test_pay_at_approval_needs_salary_edit(monkeypatch):
+    calls = {"n": 0}
+    class Multi(_Sub):
+        def execute(self):
+            calls["n"] += 1
+            self.rows = {"id": "s1", "status": "pending"}
+            return super().execute()
+    monkeypatch.setattr(onboarding, "supabase", Multi(None))
+    monkeypatch.setattr(onboarding, "user_can", lambda u, p: False)
+    with pytest.raises(HTTPException) as e:
+        onboarding.resolve_submission("s1", OnboardingResolve(action="approve", employee_category="intern", pay={"basic": 15000}), {"id": "u"})
+    assert e.value.status_code == 403

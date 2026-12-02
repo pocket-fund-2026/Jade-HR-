@@ -725,6 +725,11 @@ class OnboardingResolve(BaseModel):
     employee_code: Optional[str] = None
     password: Optional[str] = None
     employee_category: str = "factory_retail"  # corporate | factory_retail | intern (preset: factory_retail + is_intern + intern shift)
+    # Optional overrides set in the approve dialog, for any category (interns included).
+    # time_slot: a registered shift label (or "Flexible"); blank keeps the category default.
+    # pay: monthly basic/hra/conveyance/other_allowance; needs salary.edit, blank keeps the form's figures.
+    time_slot: Optional[str] = None
+    pay: Optional[dict] = None
 
 
 class LumpsumSave(BaseModel):
