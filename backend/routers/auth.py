@@ -1,5 +1,6 @@
 import base64
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -162,6 +163,9 @@ def request_magic_link(body: MagicLinkRequest):
     by embedding login_count in the token: verifying bumps it atomically."""
     if not body.identifier:
         return MAGIC_REPLY
+    # The Google token round trip is independent of the lookups below: start it now so they overlap.
+    warm = threading.Thread(target=email_service.prewarm_gmail_token, daemon=True)
+    warm.start()
     employee = _find_for_magic_link(body.identifier)
     if not employee or not employee.get("is_active"):
         return MAGIC_REPLY
@@ -189,6 +193,7 @@ def request_magic_link(body: MagicLinkRequest):
         },
         JWT_SECRET, algorithm=JWT_ALGORITHM,
     )
+    warm.join(timeout=5)
     sent = email_service.send_email(
         recipient,
         "Your JADE HR sign-in link",
@@ -230,10 +235,19 @@ def verify_magic_link(body: MagicLinkVerify, response: Response, request: Reques
         from activity import DISABLED, _mark_day, device_label
         if not DISABLED:
             ua = request.headers.get("user-agent", "")
-            supabase.table("hr_login_events").insert(
-                {"employee_id": employee["id"], "device": device_label(ua), "user_agent": ua[:400]}
-            ).execute()
-            _mark_day(employee["id"], datetime.now(timezone.utc))
+            # Two independent best-effort writes: run them side by side instead of one after the other.
+            def _log_event():
+                supabase.table("hr_login_events").insert(
+                    {"employee_id": employee["id"], "device": device_label(ua), "user_agent": ua[:400]}
+                ).execute()
+            def _day():
+                _mark_day(employee["id"], datetime.now(timezone.utc))
+            with ContextThreadPoolExecutor(max_workers=2) as pool:
+                for f in [pool.submit(_log_event), pool.submit(_day)]:
+                    try:
+                        f.result(timeout=10)
+                    except Exception:
+                        pass
     except Exception:
         pass
     token = create_access_token(employee, via_magic_link=True)

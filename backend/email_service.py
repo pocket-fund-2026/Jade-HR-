@@ -88,6 +88,16 @@ def _gmail_access_token() -> str:
     return _GMAIL_TOKEN["value"]
 
 
+def prewarm_gmail_token() -> None:
+    """Fetch (and cache) the Gmail access token ahead of a send, so a caller can overlap that round trip with
+    its own database lookups. Never raises: if it fails, the real send fetches the token itself and reports the error."""
+    try:
+        if EMAIL_TRANSPORT == "gmail" and gmail_configured():
+            _gmail_access_token()
+    except Exception:
+        logger.warning("Gmail token prewarm failed; the send will retry it", exc_info=True)
+
+
 def _gmail_send(payload: dict) -> str:
     """Send one message through the Gmail API; returns "gmail:<message id>".
     payload uses the same keys as the Resend payload (from/to/cc/reply_to/subject/text/html/attachments)."""
