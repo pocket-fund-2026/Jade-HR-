@@ -455,7 +455,7 @@ def get_submission(submission_id: str, user: dict = Depends(require_permission("
     return _sanitize_submission(submission, user)
 
 
-INTERN_TIME_SLOT = "Intern (10:00 AM – 6:00 PM)"  # must match payroll.SHIFT_START_BY_TIME_SLOT
+INTERN_TIME_SLOT = "10:00 AM – 6:30 PM"  # intern default shift; must match payroll.SHIFT_START_BY_TIME_SLOT. (The older "Intern (10:00 AM – 6:00 PM)" slot stays registered for interns already set up with it.)
 VALID_APPROVAL_CATEGORIES = ("corporate", "factory_retail", "intern")
 
 

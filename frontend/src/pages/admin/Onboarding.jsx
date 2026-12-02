@@ -568,7 +568,7 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
                 >
                   <option value="factory_retail">Factory / Retail</option>
                   <option value="corporate">Corporate</option>
-                  <option value="intern">Intern (10:00 AM – 6:00 PM)</option>
+                  <option value="intern">Intern (10:00 AM – 6:30 PM)</option>
                 </select>
               </div>
             </div>
@@ -577,7 +577,7 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
                 <label htmlFor="fld-slot" className="block text-xs font-semibold text-ink/70 mb-1.5">Shift timing</label>
                 <select id="fld-slot" value={timeSlot} onChange={(e) => setTimeSlot(e.target.value)}
                   className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500">
-                  <option value="">{employeeCategory === "intern" ? "Default: Intern (10:00 AM – 6:00 PM)" : "Keep default"}</option>
+                  <option value="">{employeeCategory === "intern" ? "Default: Intern (10:00 AM – 6:30 PM)" : "Keep default"}</option>
                   {slotOptions.map((o) => <option key={o} value={o}>{o}</option>)}
                 </select>
               </div>

@@ -1824,8 +1824,8 @@ export default function EmployeeDetails() {
                 disabled={!editing}
                 onChange={(e) => {
                   setField("is_intern", e.target.checked);
-                  // Ticking Intern on someone with no shift yet gives them the intern shift (10-6); they can still change it under Time Slot.
-                  if (e.target.checked && !form.time_slot) setField("time_slot", "Intern (10:00 AM – 6:00 PM)");
+                  // Ticking Intern on someone with no shift yet gives them the intern shift (10-6:30); they can still change it under Time Slot.
+                  if (e.target.checked && !form.time_slot) setField("time_slot", "10:00 AM – 6:30 PM");
                 }}
                 className="rounded border-ink/30 text-jade-600 focus:ring-jade-500"
               />
