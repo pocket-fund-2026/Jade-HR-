@@ -19,6 +19,7 @@ import re
 from datetime import date, datetime, time, timedelta
 
 from config import IST
+from deduction_overrides import apply_overrides as _apply_ded_overrides
 from statutory import ZERO_ESIC, ZERO_PF, compute_esic, esic_applies, esic_wages as esic_wage_base, compute_lwf, compute_pf, compute_pt, location_to_state
 
 # ── Late-coming policy generations ──────────────────────────────────────────
@@ -1654,6 +1655,14 @@ def compute_monthly_summary(
     lwf = compute_lwf(state, month) if employee.get("lwf_applicable") else {"ded_lwf": 0.0, "oth_lwf_wages": 0.0}
     ded_lwf = lwf["ded_lwf"]
 
+    # Accounts can fix any of these by hand for this one month (see deduction_overrides.py).
+    _ded, ded_overridden = _apply_ded_overrides(employee.get("id"), year, month, {
+        "ded_pf": ded_pf, "ded_esic": ded_esic, "ded_pt": ded_pt, "ded_lwf": ded_lwf,
+        "ded_tds": round(monthly_tds, 2), "ded_standing_loan": ded_standing_loan,
+    })
+    ded_pf, ded_esic, ded_pt, ded_lwf = _ded["ded_pf"], _ded["ded_esic"], _ded["ded_pt"], _ded["ded_lwf"]
+    monthly_tds, ded_standing_loan = _ded["ded_tds"], _ded["ded_standing_loan"]
+
     # OT divisor always uses the full monthly rate, never the prorated actual
     # (a partial-attendance month doesn't change what an hour of OT is worth).
     rate_gross_for_ot = basic_rate + hra_rate + conveyance_rate
@@ -1761,6 +1770,7 @@ def compute_monthly_summary(
         "ded_lwf": ded_lwf,
         "ded_tds": round(monthly_tds, 2),
         "ded_standing_loan": ded_standing_loan,
+        "ded_overridden": ded_overridden,
         # Employer-side statutory breakdown — not part of the employee's own
         # deductions/take-home, exposed for the PF/ESIC/LWF report/challan pages.
         "pf_wages": pf["oth_pf_wages"],

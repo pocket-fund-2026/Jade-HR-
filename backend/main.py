@@ -8,6 +8,7 @@ from postgrest.exceptions import APIError
 
 from config import ALLOWED_ORIGINS
 from resilience import CircuitOpenError
+from routers import deduction_overrides as deduction_overrides_router
 from routers import (
     tds_admin,
     attendance_register,
@@ -87,6 +88,7 @@ app.include_router(auth.router)
 app.include_router(employees.router)
 app.include_router(employee_profile.router)
 app.include_router(salary_structure.router)
+app.include_router(deduction_overrides_router.router)
 app.include_router(payroll.router)
 app.include_router(reports.router)
 app.include_router(biometric.router)

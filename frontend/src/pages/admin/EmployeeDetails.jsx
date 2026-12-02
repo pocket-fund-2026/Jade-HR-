@@ -749,12 +749,84 @@ function ShiftTimingEditor({ employeeId, currentSlot, onSaved }) {
   );
 }
 
+// Accounts only: set PF/ESIC/PT/LWF/TDS/standing-loan by hand for this one pay month. Blank keeps the calculated figure.
+const DED_OVERRIDE_FIELDS = [["ded_pf", "PF"], ["ded_esic", "ESIC"], ["ded_pt", "PT"], ["ded_lwf", "LWF"], ["ded_tds", "TDS"], ["ded_standing_loan", "Loan EMI"]];
+function DeductionOverridePanel({ employeeId, year, month, summary, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const [vals, setVals] = useState({});
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const overridden = summary?.ded_overridden || [];
+
+  const openPanel = async () => {
+    setMsg("");
+    try {
+      const { data } = await api.get(`/api/employees/${employeeId}/deduction-overrides/${year}/${month}`);
+      setVals(Object.fromEntries(DED_OVERRIDE_FIELDS.map(([k]) => [k, data[k] ?? ""])));
+      setNote(data.note || "");
+    } catch {
+      setVals({}); setNote("");
+    }
+    setOpen(true);
+  };
+  const save = async () => {
+    setBusy(true); setMsg("");
+    try {
+      await api.put(`/api/employees/${employeeId}/deduction-overrides/${year}/${month}`, {
+        values: Object.fromEntries(DED_OVERRIDE_FIELDS.map(([k]) => [k, vals[k] === "" || vals[k] == null ? null : Number(vals[k])])),
+        note,
+      });
+      setOpen(false); onChanged();
+    } catch (e) { setMsg(e?.response?.data?.detail || "Could not save"); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    setBusy(true); setMsg("");
+    try { await api.delete(`/api/employees/${employeeId}/deduction-overrides/${year}/${month}`); setOpen(false); onChanged(); }
+    catch (e) { setMsg(e?.response?.data?.detail || "Could not remove"); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mb-4 rounded-sm border border-ink/10 bg-manila/30 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-ink/70">
+          {overridden.length ? `Manual deductions in force this month: ${overridden.map((k) => k.replace("ded_", "").toUpperCase()).join(", ")}.` : "Deductions are calculated automatically."}
+        </p>
+        {!open && <button type="button" onClick={openPanel} className="text-sm font-semibold text-jade-600 hover:underline">Edit deductions for this month</button>}
+      </div>
+      {open && (
+        <div className="mt-3">
+          <p className="text-xs text-ink/70 mb-2">Type an amount to replace the calculated figure for this month only. Leave a box blank to keep it calculated. A reason is required.</p>
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-3">
+            {DED_OVERRIDE_FIELDS.map(([k, l]) => (
+              <label key={k} className="text-xs font-semibold text-ink/70">{l}
+                <input type="number" min="0" step="0.01" value={vals[k] ?? ""} placeholder={String(summary?.[k] ?? 0)}
+                  onChange={(e) => setVals((v) => ({ ...v, [k]: e.target.value }))}
+                  className="mt-1 w-full rounded-sm border border-ink/15 bg-paper px-3 py-2 text-sm font-nums font-normal text-ink focus:outline-none focus:ring-2 focus:ring-jade-500" />
+              </label>
+            ))}
+          </div>
+          <input aria-label="Reason" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (required, e.g. Employee opted out of PF)"
+            className="w-full rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500 mb-3" />
+          {msg && <p className="text-sm text-rust-500 mb-2">{msg}</p>}
+          <div className="flex gap-4 items-center">
+            <button type="button" disabled={busy || !note.trim()} onClick={save} className="bg-jade-600 text-white px-[1.5em] py-[0.5em] rounded-sm text-sm font-semibold hover:bg-jade-700 disabled:opacity-50">Save for this month</button>
+            {overridden.length > 0 && <button type="button" disabled={busy} onClick={remove} className="text-sm text-rust-500 hover:underline">Remove, go back to calculated</button>}
+            <button type="button" onClick={() => setOpen(false)} className="text-sm text-ink/70 hover:underline">Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EmployeePayslipBreakdown({ employeeId }) {
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const { user: authUser } = useAuth();
 
   useEffect(() => {
     let cancelled = false;
@@ -774,7 +846,7 @@ function EmployeePayslipBreakdown({ employeeId }) {
     return () => {
       cancelled = true;
     };
-  }, [employeeId, year, month]);
+  }, [employeeId, year, month, reload]);
 
   return (
     <div className="mt-8 pt-6 border-t border-ink/10">
@@ -787,7 +859,10 @@ function EmployeePayslipBreakdown({ employeeId }) {
       ) : error ? (
         <p className="text-sm text-rust-500">{error}</p>
       ) : (
-        <PayslipDetail summary={summary} />
+        <>
+          {authUser?.role === "accounts" && <DeductionOverridePanel employeeId={employeeId} year={year} month={month} summary={summary} onChanged={() => setReload((n) => n + 1)} />}
+          <PayslipDetail summary={summary} />
+        </>
       )}
     </div>
   );
@@ -1741,18 +1816,23 @@ export default function EmployeeDetails() {
                 <LogOut size={14} /> Initiate exit
               </button>
             )}
+            {/* Intern is available on a brand-new employee too, so people can be added as interns without any onboarding form. */}
+            <label className={`flex items-center gap-2 text-sm text-ink ${editing ? "cursor-pointer" : "opacity-70"}`}>
+              <input
+                type="checkbox"
+                checked={!!form.is_intern}
+                disabled={!editing}
+                onChange={(e) => {
+                  setField("is_intern", e.target.checked);
+                  // Ticking Intern on someone with no shift yet gives them the intern shift (10-6); they can still change it under Time Slot.
+                  if (e.target.checked && !form.time_slot) setField("time_slot", "Intern (10:00 AM – 6:00 PM)");
+                }}
+                className="rounded border-ink/30 text-jade-600 focus:ring-jade-500"
+              />
+              Intern
+            </label>
             {!isNew && (
               <>
-                <label className={`flex items-center gap-2 text-sm text-ink ${editing ? "cursor-pointer" : "opacity-70"}`}>
-                  <input
-                    type="checkbox"
-                    checked={!!form.is_intern}
-                    disabled={!editing}
-                    onChange={(e) => setField("is_intern", e.target.checked)}
-                    className="rounded border-ink/30 text-jade-600 focus:ring-jade-500"
-                  />
-                  Intern
-                </label>
                 <label className={`flex items-center gap-2 text-sm text-ink ${editing ? "cursor-pointer" : "opacity-70"}`}>
                   <input
                     type="checkbox"
