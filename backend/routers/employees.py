@@ -841,5 +841,8 @@ def permanently_delete_employee(employee_id: str, user: dict = Depends(require_a
     if not data:
         raise HTTPException(status_code=404, detail="Employee not found")
     supabase.table("hr_biometric_punches").delete().eq("employee_code", data["employee_code"]).execute()
+    # An approved joining form keeps a plain (non-cascading) pointer to the employee it created, which blocks the delete.
+    # Clear just the pointer; the submission itself stays on file.
+    supabase.table("hr_onboarding_submissions").update({"created_employee_id": None}).eq("created_employee_id", employee_id).execute()
     supabase.table("hr_employees").delete().eq("id", employee_id).execute()
     return {"ok": True}
