@@ -558,9 +558,10 @@ def _create_employee_from_submission(submission: dict, body: OnboardingResolve) 
 
 
 EMPLOYEE_CODE_FLOOR = 14851           # Zoho's last code was 14850 (confirmed 2026-11-07), so we continue from here
+INTERN_CODE_FLOOR = 21193             # interns have their own series; the last one issued was 21192 (2 Dec 2026)
 
 
-def _next_employee_code() -> str:
+def _next_employee_code(intern: bool = False) -> str:
     """Next code in the Zoho sequence: the lowest unused code at or above
     14851. Deliberately NOT "highest code + 1": stray rows inside the band
     (biometric stubs from mis-enrolled device IDs, test rows such as 16041 /
@@ -569,7 +570,7 @@ def _next_employee_code() -> str:
     must be enrolled on the biometric device with this same ID."""
     rows = supabase.table("hr_employees").select("employee_code").execute().data or []
     used = {int(r["employee_code"]) for r in rows if str(r["employee_code"]).isdigit()}
-    code = EMPLOYEE_CODE_FLOOR
+    code = INTERN_CODE_FLOOR if intern else EMPLOYEE_CODE_FLOOR
     while code in used:
         code += 1
     return str(code)
@@ -661,10 +662,10 @@ def edit_submission_details(
 
 
 @router.get("/next-code")
-def next_code(user: dict = Depends(require_permission("onboarding.manage"))):
+def next_code(category: str = "factory_retail", user: dict = Depends(require_permission("onboarding.manage"))):
     """The ID approval will assign when Employee Code is left blank, so HR sees
     it before approving. Same function approval uses, so they cannot disagree."""
-    return {"employee_code": _next_employee_code()}
+    return {"employee_code": _next_employee_code(intern=_category_fields(category)[1] if category in VALID_APPROVAL_CATEGORIES else False)}
 
 
 @router.put("/submissions/{submission_id}")
@@ -708,7 +709,7 @@ def resolve_submission(
     created_employee_id = None
     issued = None
     if body.action == "approve":
-        code = (body.employee_code or "").strip() or _next_employee_code()
+        code = (body.employee_code or "").strip() or _next_employee_code(intern=_category_fields(body.employee_category)[1])
         existing = (
             supabase.table("hr_employees").select("id").eq("employee_code", code).execute()
         )

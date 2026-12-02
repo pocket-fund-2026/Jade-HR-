@@ -72,3 +72,23 @@ def test_pay_at_approval_needs_salary_edit(monkeypatch):
     with pytest.raises(HTTPException) as e:
         onboarding.resolve_submission("s1", OnboardingResolve(action="approve", employee_category="intern", pay={"basic": 15000}), {"id": "u"})
     assert e.value.status_code == 403
+
+
+class _Codes:
+    def __init__(self, codes): self.codes = codes
+    def table(self, *_): return self
+    def select(self, *_): return self
+    def execute(self):
+        class R: pass
+        r = R(); r.data = [{"employee_code": c} for c in self.codes]; return r
+
+
+def test_intern_codes_come_from_their_own_series(monkeypatch):
+    monkeypatch.setattr(onboarding, "supabase", _Codes(["14851", "14852", "21192", "21185", "70463", "jadehr"]))
+    assert onboarding._next_employee_code(intern=True) == "21193"
+    assert onboarding._next_employee_code() == "14853"
+
+
+def test_intern_code_skips_taken_numbers(monkeypatch):
+    monkeypatch.setattr(onboarding, "supabase", _Codes(["21193", "21194"]))
+    assert onboarding._next_employee_code(intern=True) == "21195"

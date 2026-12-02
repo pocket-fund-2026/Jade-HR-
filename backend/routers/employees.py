@@ -698,7 +698,7 @@ def create_employee(body: EmployeeCreate, notify_joiner: bool = True, user: dict
                 detail=f"{body.first_name} {body.last_name}".strip()
                 + f" already exists as employee {same[0]['employee_code']}. Open that record instead of adding a duplicate.",
             )
-    body.employee_code = body.employee_code.strip() or _next_employee_code()
+    body.employee_code = body.employee_code.strip() or _next_employee_code(intern=bool(body.is_intern))
     generated_password = None
     if not body.password:
         generated_password = body.password = secrets.token_urlsafe(9)

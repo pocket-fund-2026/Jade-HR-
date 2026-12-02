@@ -363,11 +363,12 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
   const [submission, setSubmission] = useState(null);
   const [employeeCode, setEmployeeCode] = useState("");
   const [nextCode, setNextCode] = useState("");
-  useEffect(() => {
-    api.get("/api/onboarding/next-code").then(({ data }) => setNextCode(data.employee_code)).catch(() => {});
-  }, []);
   const [password, setPassword] = useState("");
   const [employeeCategory, setEmployeeCategory] = useState("factory_retail");
+  // Interns draw from their own code series, so the suggested code follows the chosen category.
+  useEffect(() => {
+    api.get("/api/onboarding/next-code", { params: { category: employeeCategory } }).then(({ data }) => setNextCode(data.employee_code)).catch(() => {});
+  }, [employeeCategory]);
   // Optional overrides: blank keeps the category default shift and the pay already on the form.
   const [timeSlot, setTimeSlot] = useState("");
   const [slotOptions, setSlotOptions] = useState(["10:00 AM – 6:30 PM", "10:00 AM – 7:00 PM", "11:00 AM – 8:00 PM", "Flexible", "Intern (10:00 AM – 6:00 PM)"]);
