@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 import email_service
 from config import JWT_SECRET
-from auth import get_current_user, require_permission
+from auth import get_current_user, my_report_ids, require_permission
 from database import maybe_single_data, supabase
 from workflow_log import record_step
 from models import (
@@ -523,6 +523,70 @@ def pending_signoffs_for(user: dict) -> list[dict]:
             })
     out.sort(key=lambda r: (r["last_working_day"], r["employee_name"]))
     return out
+
+
+# --- Reporting-manager sign-off -------------------------------------------------
+# The leaver's reporting manager (or leave approver) can sign the "Department Head / Handover" row for their own
+# report from My team. Only that one row: every other department's sign-off stays with its named owner / HR.
+MANAGER_ROW_DEPARTMENT = "Department Head"
+
+
+def _team_exit_ids(user: dict) -> list[str]:
+    return [i for i in my_report_ids(user) if i != user["id"]]
+
+
+@router.get("/me/team")
+def team_exit_records(user: dict = Depends(get_current_user)):
+    """Exits in progress for the people who report to this user, with their Handover row."""
+    ids = _team_exit_ids(user)
+    if not ids:
+        return []
+    records = (
+        supabase.table("hr_exit_records").select("*").eq("status", "in_progress").in_("employee_id", ids)
+        .order("last_working_day").execute().data or []
+    )
+    out = []
+    for r in records:
+        h = _hydrate(r)
+        item = next((i for i in h["checklist"] if i["department"] == MANAGER_ROW_DEPARTMENT), None)
+        out.append({
+            "id": r["id"], "employee": h["employee"], "resignation_date": r.get("resignation_date"),
+            "last_working_day": r.get("last_working_day"), "handover": item,
+        })
+    return out
+
+
+@router.put("/me/team/{exit_id}/handover")
+def team_exit_handover(exit_id: str, body: ExitChecklistItemUpdate, user: dict = Depends(get_current_user)):
+    """The reporting manager confirms (or reopens) the handover for someone on their team."""
+    if body.status not in ("pending", "completed"):
+        raise HTTPException(status_code=400, detail="status must be 'pending' or 'completed'")
+    record = maybe_single_data(supabase.table("hr_exit_records").select("*").eq("id", exit_id).maybe_single().execute())
+    if not record or record["status"] != "in_progress":
+        raise HTTPException(status_code=404, detail="No exit in progress with that id")
+    if record["employee_id"] not in set(_team_exit_ids(user)):
+        raise HTTPException(status_code=403, detail="This exit is not for someone who reports to you")
+    item = (
+        supabase.table("hr_exit_checklist_items").select("*").eq("exit_id", exit_id)
+        .eq("department", MANAGER_ROW_DEPARTMENT).limit(1).execute().data or [None]
+    )[0]
+    if not item:
+        raise HTTPException(status_code=404, detail="This exit has no Handover row")
+    name = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip() or user.get("employee_code", "")
+    now = datetime.now(timezone.utc).isoformat()
+    done = body.status == "completed"
+    supabase.table("hr_exit_checklist_items").update({
+        "status": body.status,
+        "signed_by": f"{name} (reporting manager)" if done else "",
+        "notes": body.notes,
+        "signed_at": now if done else None,
+        "updated_at": now,
+    }).eq("id", item["id"]).eq("exit_id", exit_id).execute()
+    record_step(
+        "exit", exit_id, "step_completed" if done else "step_reopened", user,
+        employee_id=record["employee_id"], basis={"item_id": item["id"], "signed_by": name, "as": "reporting_manager"},
+    )
+    return {"ok": True}
 
 
 @router.get("/signers")

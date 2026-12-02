@@ -11,7 +11,9 @@ from workflow_log import record_step
 import dispute_policy
 import os
 from routers.market_visits import attach_movement
-from models import AttendanceImportRequest, AttendanceOverrideUpsert, DisputeCreate, DisputePhotoUpload, DisputeResolve
+from models import AttendanceImportRequest, AttendanceOverrideUpsert, DisputeCreate, DisputePhotoUpload, DisputeResolve, HrFileDisputes
+from arrears_calc import ARREAR_NET_PAY_FROM, pay_period_for_date, period_bounds
+import email_service
 
 # Automatic rejection (filing-time policy check, policy-sweep, AI review) is OFF (user request 27 Nov 2026).
 # Every dispute waits for a person. Set DISPUTE_AUTO_REJECT_ENABLED=on to turn it back on.
@@ -305,6 +307,59 @@ def list_disputes(status: str | None = Query(None), admin: dict = Depends(requir
     return resp.data
 
 
+# --- Late disputes are paid as arrears ---------------------------------------------------------------
+# A pay cycle runs 23rd to 22nd. A dispute FILED after the 22nd that closes the cycle its day belongs to cannot change
+# that closed month: when it is approved, the extra pay is raised as an arrear (pending, for Accounts to approve) in the
+# pay period that is open now, and the closed month's attendance is left as it was.
+def dispute_goes_to_arrears(dispute: dict) -> bool:
+    day = date_type.fromisoformat(str(dispute["date"])[:10])
+    cycle_end = period_bounds(*pay_period_for_date(day))[1]
+    return dispute_policy.filed_on(dispute.get("created_at")) > cycle_end
+
+
+_CREDIT = {"present": 1.0, "half_day": 0.5, "absent": 0.0}
+
+
+def _late_dispute_arrear(dispute: dict, status_override: str, actor: dict) -> dict:
+    """Raises the arrear for one approved late dispute. Returns what was done, e.g. {"created": True, "amount": 1234.5, ...}
+    or {"created": False, "note": "..."} when no money is due or it needs a person to work out (never guesses)."""
+    day = date_type.fromisoformat(str(dispute["date"])[:10])
+    from routers.payroll import _attendance_for_range, _get_active_employee
+    from payroll import days_in_month
+    employee = _get_active_employee(dispute["employee_id"])
+    py, pm = pay_period_for_date(day)
+    new_credit = _CREDIT.get(status_override)
+    rows = _attendance_for_range(employee, day, day)
+    old_status = (rows[0].get("status") if rows else None) or "absent"
+    old_credit = _CREDIT.get(old_status)
+    if new_credit is None or old_credit is None:
+        return {"created": False, "note": f"{day}: {old_status} to {status_override} needs Accounts to work out by hand"}
+    gross = sum(float(employee.get(k) or 0) for k in ("basic", "hra", "conveyance", "other_allowance", "monthly_bonus", "retention", "incentive"))
+    if gross <= 0:
+        return {"created": False, "note": f"{day}: no salary on file, so no arrear amount can be worked out"}
+    per_day = gross / days_in_month(py, pm)
+    amount = round(per_day * (new_credit - old_credit), 2)
+    if amount <= 0:
+        return {"created": False, "note": f"{day}: {old_status} to {status_override} adds no pay"}
+    today = datetime.now(timezone.utc).astimezone(dispute_policy.IST).date()
+    pay_year, pay_month = max(pay_period_for_date(today), ARREAR_NET_PAY_FROM)
+    row = {
+        "employee_id": dispute["employee_id"], "pay_year": pay_year, "pay_month": pay_month, "effective_date": day.isoformat(),
+        "arrear_amount": amount, "tds_amount": 0, "reason": "attendance_correction",
+        "period_from": day.isoformat(), "period_to": day.isoformat(),
+        "remarks": f"Late attendance dispute for {day.strftime('%d %b %Y')} approved: {old_status} to {status_override} at {per_day:.2f} per day. "
+                   "Closed pay cycle left unchanged; paid here instead.",
+        "status": "pending", "created_by": actor["id"],
+    }
+    dup = (supabase.table("hr_arrears").select("id").eq("employee_id", row["employee_id"]).eq("effective_date", row["effective_date"])
+           .eq("reason", "attendance_correction").neq("status", "cancelled").execute().data)
+    if dup:
+        return {"created": False, "note": f"{day}: an attendance arrear for this day already exists"}
+    supabase.table("hr_arrears").insert(row).execute()
+    return {"created": True, "amount": amount, "pay_year": pay_year, "pay_month": pay_month, "date": day.isoformat()}
+
+
+
 def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allowed_employee_ids: set[str] | None = None) -> dict:
     """The single settle path for BOTH HR and reporting managers, so the two
     can never behave differently or overlap. The conditional update only
@@ -333,6 +388,7 @@ def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allow
     if body.status_override not in ("present", "absent", "half_day", "weekoff"):
         raise HTTPException(status_code=400, detail="status_override must be present, absent, half_day or weekoff")
 
+    arrear_info = None
     now = datetime.now(timezone.utc).isoformat()
     claimed = (
         supabase.table("hr_attendance_disputes")
@@ -362,7 +418,9 @@ def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allow
             "note": body.admin_note, "first_in": iso(first_in), "last_out": iso(last_out),
             "status_override": body.status_override if body.action == "approve" else None,
         }).execute()
-        if body.action == "approve":
+        if body.action == "approve" and dispute_goes_to_arrears(dispute):
+            arrear_info = _late_dispute_arrear(dispute, body.status_override, actor)
+        elif body.action == "approve":
             override_row = {
                 "employee_id": dispute["employee_id"],
                 "date": dispute["date"],
@@ -395,7 +453,7 @@ def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allow
                "status_override": body.status_override if body.action == "approve" else None},
         note=body.admin_note or "",
     )
-    return {"ok": True}
+    return {"ok": True, "arrear": arrear_info}
 
 
 @router.put("/disputes/{dispute_id}")
@@ -672,3 +730,69 @@ def bulk_import_attendance(
         "not_found": sorted(set(not_found)),
         "invalid_status": invalid_status,
     }
+
+
+@router.post("/disputes/file-for-employee")
+def file_disputes_for_employee(body: HrFileDisputes, admin: dict = Depends(require_permission("disputes.manage"))):
+    """HR files attendance disputes for an employee from a manual register or notes. The disputes are ordinary pending
+    disputes (no auto-rejection); the employee's reporting manager gets one email listing them for approval.
+    Days already disputed (pending or approved) are skipped, so running this twice does not double up."""
+    emp = maybe_single_data(supabase.table("hr_employees").select("id,employee_code,first_name,last_name,is_active,leave_approver_id").eq("employee_code", body.employee_code).maybe_single().execute())
+    if not emp or not emp.get("is_active"):
+        raise HTTPException(status_code=404, detail="No active employee with that code")
+    if not body.entries:
+        raise HTTPException(status_code=400, detail="No days to file")
+    if not body.reason.strip() or len(body.delay_reason.strip()) < 40:
+        raise HTTPException(status_code=400, detail="A reason and a delay reason (at least 40 characters) are required")
+    existing = {
+        str(r["date"])[:10] for r in (
+            supabase.table("hr_attendance_disputes").select("date,status,appeal_of").eq("employee_id", emp["id"]).in_("status", ["pending", "approved"]).execute().data or []
+        ) if not r.get("appeal_of")
+    }
+    created, skipped, lines = [], [], []
+    for e in sorted(body.entries, key=lambda x: x.date):
+        iso = e.date.isoformat()
+        if e.issue_type not in ISSUE_TYPES:
+            raise HTTPException(status_code=400, detail=f"{iso}: issue_type must be one of {sorted(ISSUE_TYPES)}")
+        if iso in existing:
+            skipped.append(iso)
+            continue
+        reason = body.reason.strip() + (f" Register note: {e.note.strip()}" if e.note.strip() else "")
+        row = {
+            "employee_id": emp["id"], "date": iso, "issue_type": e.issue_type,
+            "claimed_in": e.claimed_in.isoformat() if e.claimed_in else None,
+            "claimed_out": e.claimed_out.isoformat() if e.claimed_out else None,
+            "reason": reason, "delay_reason": body.delay_reason.strip(),
+        }
+        if e.claimed_out_date and e.claimed_out_date != e.date:
+            row["claimed_out_date"] = e.claimed_out_date.isoformat()
+        try:
+            supabase.table("hr_attendance_disputes").insert(row).execute()
+        except Exception as exc:
+            if "delay_reason" not in str(exc) and "claimed_out_date" not in str(exc) and "photo" not in str(exc):
+                raise
+            row.pop("delay_reason", None)
+            row.pop("claimed_out_date", None)
+            row["reason"] = f"{reason}\n\nReason for delay: {body.delay_reason.strip()}"
+            supabase.table("hr_attendance_disputes").insert(row).execute()
+        created.append(iso)
+        t = lambda v: v.strftime("%I:%M %p").lstrip("0") if v else "no time"
+        lines.append(f"{e.date.strftime('%a %d %b %Y')}: in {t(e.claimed_in)}, out {t(e.claimed_out)}" + (f" ({e.note.strip()})" if e.note.strip() else ""))
+        existing.add(iso)
+    record_step("dispute_batch", emp["id"], "filed_by_hr", admin, employee_id=emp["id"], basis={"created": len(created), "skipped": len(skipped)}, note=body.reason[:200])
+
+    manager = None
+    if created and body.notify_manager:
+        prof = maybe_single_data(supabase.table("hr_employee_profile").select("reporting_to_id").eq("employee_id", emp["id"]).maybe_single().execute()) or {}
+        mid = prof.get("reporting_to_id") or emp.get("leave_approver_id")
+        m = maybe_single_data(supabase.table("hr_employees").select("first_name,last_name,email,is_active").eq("id", mid).maybe_single().execute()) if mid else None
+        if m and m.get("is_active") and (m.get("email") or "").strip():
+            ok, err = email_service.notify_manager_disputes_filed(
+                m["email"].strip(), f"{m['first_name']} {m.get('last_name') or ''}".strip(),
+                f"{emp['first_name']} {emp.get('last_name') or ''}".strip(), emp["employee_code"], lines,
+            )
+            manager = {"name": f"{m['first_name']} {m.get('last_name') or ''}".strip(), "emailed": ok, "error": err}
+        else:
+            manager = {"name": None, "emailed": False, "error": "no active reporting manager with an email on file"}
+    return {"created": len(created), "skipped": skipped, "manager": manager}
+

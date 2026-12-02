@@ -804,3 +804,19 @@ def notify_exit_initiated(
         f"A separate action email lists each system.\n"
     )
     send_email(hr_email, subject, body, kind="exit_initiated")
+
+
+def notify_manager_disputes_filed(manager_email: str, manager_name: str, employee_name: str, employee_code: str, lines: list[str]) -> tuple[bool, str | None]:
+    """One mail to a reporting manager listing attendance disputes HR filed for someone on their team, with the sign-in link."""
+    first = (manager_name or "").split(" ")[0] or "there"
+    body = (
+        f"Hi {first},\n\n"
+        f"HR has filed {len(lines)} attendance dispute{'s' if len(lines) != 1 else ''} for {employee_name} ({employee_code}), "
+        "from the manual register, for your approval:\n\n"
+        + "\n".join(f"  • {l}" for l in lines)
+        + "\n\nPlease review and approve or reject each one:\n"
+        "Review disputes: https://jade-hr.vercel.app/employee/team-disputes\n\n"
+        "Days from a pay cycle that has already closed are paid as an arrear in the next payroll, not added to the closed month.\n"
+    )
+    return send_email_detailed(manager_email, f"Attendance disputes to approve: {employee_name}", body, kind="dispute_for_approval")
+

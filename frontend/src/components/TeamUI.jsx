@@ -16,6 +16,8 @@ export function TeamTabs() {
     { to: `${base}/team-leave`, label: "Leave", badge: p.leave },
     { to: `${base}/team-disputes`, label: "Disputes", badge: p.disputes },
     { to: `${base}/team-wfh`, label: "WFH" },
+    { to: `${base}/team-absence`, label: "Absence", badge: p.absence },
+    { to: `${base}/team-exits`, label: "Exits", badge: p.exits },
     { to: `${base}/team-market-visits`, label: "Market visits", badge: p.visits },
   ];
   return (

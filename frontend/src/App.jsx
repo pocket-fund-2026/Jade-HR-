@@ -105,6 +105,7 @@ const YearlySalaryReport = lazyWithReload(() => import("./pages/admin/reports/Ye
 const CtcAsPerSalaryReport = lazyWithReload(() => import("./pages/admin/reports/CtcAsPerSalaryReport.jsx"));
 const SalaryComponentsReport = lazyWithReload(() => import("./pages/admin/reports/SalaryComponentsReport.jsx"));
 const CtcAsPerPayslipReport = lazyWithReload(() => import("./pages/admin/reports/CtcAsPerPayslipReport.jsx"));
+const Arrears = lazyWithReload(() => import("./pages/admin/Arrears.jsx"));
 const ArrearDetailsReport = lazyWithReload(() => import("./pages/admin/reports/ArrearDetailsReport.jsx"));
 const SalaryPaidReport = lazyWithReload(() => import("./pages/admin/reports/SalaryPaidReport.jsx"));
 const HrTasks = lazyWithReload(() => import("./pages/admin/HrTasks.jsx"));
@@ -157,6 +158,8 @@ const EmployeeLayout = lazyWithReload(() => import("./pages/employee/EmployeeLay
 const EmployeeDashboard = lazyWithReload(() => import("./pages/employee/Dashboard.jsx"));
 const TeamLeave = lazyWithReload(() => import("./pages/employee/TeamLeave.jsx"));
 const TeamWFH = lazyWithReload(() => import("./pages/employee/TeamWFH.jsx"));
+const TeamAbsence = lazyWithReload(() => import("./pages/employee/TeamAbsence.jsx"));
+const TeamExit = lazyWithReload(() => import("./pages/employee/TeamExit.jsx"));
 const TeamMarketVisits = lazyWithReload(() => import("./pages/employee/TeamMarketVisits.jsx"));
 const MyTeam = lazyWithReload(() => import("./pages/employee/MyTeam.jsx"));
 const TaxDeclaration = lazyWithReload(() => import("./pages/employee/TaxDeclaration.jsx"));
@@ -274,6 +277,7 @@ export default function App() {
             <Route path="reports/ctc-as-per-salary" element={<RequirePermission anyOf={["payroll.view"]}><CtcAsPerSalaryReport /></RequirePermission>} />
             <Route path="reports/salary-components" element={<RequirePermission anyOf={["payroll.view"]}><SalaryComponentsReport /></RequirePermission>} />
             <Route path="reports/ctc-as-per-payslip" element={<RequirePermission anyOf={["payroll.view"]}><CtcAsPerPayslipReport /></RequirePermission>} />
+            <Route path="arrears" element={<RequirePermission anyOf={["payroll.view"]}><Arrears /></RequirePermission>} />
             <Route path="reports/arrears" element={<RequirePermission anyOf={["payroll.view"]}><ArrearDetailsReport /></RequirePermission>} />
             <Route path="reports/salary-paid" element={<RequirePermission anyOf={["payroll.view"]}><SalaryPaidReport /></RequirePermission>} />
             <Route path="reports/full-and-final" element={<RequirePermission anyOf={["payroll.view"]}><FullAndFinalReport /></RequirePermission>} />
@@ -313,6 +317,8 @@ export default function App() {
             <Route path="interview-availability" element={<MyInterviewAvailability />} />
             <Route path="team-leave" element={<TeamLeave />} />
             <Route path="team-wfh" element={<TeamWFH />} />
+            <Route path="team-absence" element={<TeamAbsence />} />
+            <Route path="team-exits" element={<TeamExit />} />
             <Route path="team-disputes" element={<TeamDisputes />} />
             <Route path="team-market-visits" element={<TeamMarketVisits />} />
             <Route path="my-leave" element={<MyLeave />} />
@@ -361,6 +367,8 @@ export default function App() {
             <Route path="interview-availability" element={<MyInterviewAvailability />} />
             <Route path="team-leave" element={<TeamLeave />} />
             <Route path="team-wfh" element={<TeamWFH />} />
+            <Route path="team-absence" element={<TeamAbsence />} />
+            <Route path="team-exits" element={<TeamExit />} />
             <Route path="team-disputes" element={<TeamDisputes />} />
             <Route path="team-market-visits" element={<TeamMarketVisits />} />
             <Route path="tax-declaration" element={<TaxDeclaration />} />

@@ -106,6 +106,24 @@ class BiometricPunch(BaseModel):
     PunchDirection: str = ""
 
 
+class HrDisputeEntry(BaseModel):
+    date: date
+    issue_type: str = "both"
+    claimed_in: Optional[time] = None
+    claimed_out: Optional[time] = None
+    claimed_out_date: Optional[date] = None
+    note: str = ""  # anything written beside this day on the register
+
+
+class HrFileDisputes(BaseModel):
+    """HR files attendance disputes for someone else from a paper register / notes (disputes.manage)."""
+    employee_code: str
+    reason: str
+    delay_reason: str
+    entries: list[HrDisputeEntry]
+    notify_manager: bool = True
+
+
 class DisputeCreate(BaseModel):
     date: date
     issue_type: str  # missed_clock_in | missed_clock_out | both | late_coming | weekly_off | other

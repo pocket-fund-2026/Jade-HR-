@@ -69,6 +69,8 @@ function WaitingForYou() {
     { n: p.leave, label: "leave request", to: `${base}/team-leave` },
     { n: p.disputes, label: "attendance dispute", to: `${base}/team-disputes` },
     { n: p.visits, label: "market-visit check-in", to: `${base}/team-market-visits` },
+    { n: p.absence, label: "work absence request", to: `${base}/team-absence` },
+    { n: p.exits, label: "exit handover", to: `${base}/team-exits` },
   ].filter((i) => i.n > 0);
   if (!items.length) return null;
   return (

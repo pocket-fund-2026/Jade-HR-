@@ -8,7 +8,7 @@ import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
 
 const POLL_MS = 25000;
-const TEAM_PATHS = ["/employee/my-team", "/employee/team-leave", "/employee/team-wfh", "/employee/team-disputes", "/employee/team-market-visits"];
+const TEAM_PATHS = ["/employee/my-team", "/employee/team-leave", "/employee/team-wfh", "/employee/team-disputes", "/employee/team-market-visits", "/employee/team-absence", "/employee/team-exits"];
 
 function NavItem({ to, end, icon: Icon, children, badge, forceActive }) {
   return (
@@ -35,7 +35,7 @@ function NavItem({ to, end, icon: Icon, children, badge, forceActive }) {
 export default function EmployeeLayout() {
   const location = useLocation();
   const { user, logout } = useAuth();
-  const [pendingTeam, setPendingTeam] = useState({ leave: 0, disputes: 0, visits: 0 });
+  const [pendingTeam, setPendingTeam] = useState({ leave: 0, disputes: 0, visits: 0, absence: 0, exits: 0 });
   const [showPw, setShowPw] = useState(false);
   const [interviewer, setInterviewer] = useState(false);
 
@@ -52,8 +52,10 @@ export default function EmployeeLayout() {
       api.get("/api/me/team-leave-requests", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
       api.get("/api/me/team-disputes", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
       api.get("/api/market-visits/my-team", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
-    ]).then(([leave, disputes, visits]) => setPendingTeam((p) => ({
-      leave: leave ?? p.leave, disputes: disputes ?? p.disputes, visits: visits ?? p.visits,
+      api.get("/api/absence-requests/my-team", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
+      api.get("/api/exit-records/me/team").then(({ data }) => data.filter((e) => e.handover && e.handover.status !== "completed").length).catch(() => null),
+    ]).then(([leave, disputes, visits, absence, exits]) => setPendingTeam((p) => ({
+      leave: leave ?? p.leave, disputes: disputes ?? p.disputes, visits: visits ?? p.visits, absence: absence ?? p.absence, exits: exits ?? p.exits,
     })));
   };
 
@@ -64,7 +66,7 @@ export default function EmployeeLayout() {
     return () => clearInterval(interval);
   }, [user?.is_leave_approver]);
 
-  const teamTotal = pendingTeam.leave + pendingTeam.disputes + pendingTeam.visits;
+  const teamTotal = pendingTeam.leave + pendingTeam.disputes + pendingTeam.visits + (pendingTeam.absence || 0) + (pendingTeam.exits || 0);
   const inTeam = TEAM_PATHS.some((p) => location.pathname.startsWith(p));
 
   return (

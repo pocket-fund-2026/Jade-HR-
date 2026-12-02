@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import email_service
 from idempotency import find_recent_duplicate
-from auth import get_current_user, require_permission, ensure_applications_open
+from auth import get_current_user, my_report_ids, require_permission, ensure_applications_open
 from config import IST
 from database import maybe_single_data, supabase
 from workflow_log import record_step
@@ -166,14 +166,33 @@ def list_absence_requests(status: str | None = None, user: dict = Depends(requir
     return resp.data
 
 
-@router.put("/api/absence-requests/{request_id}")
-def resolve_absence_request(
-    request_id: str, body: AbsenceResolve, user: dict = Depends(require_permission("absence.manage"))
-):
+@router.get("/api/absence-requests/my-team")
+def list_team_absence_requests(status: str | None = None, user: dict = Depends(get_current_user)):
+    """Work absence requests from the people who report to this user (their reporting manager / leave approver)."""
+    report_ids = [i for i in my_report_ids(user) if i != user["id"]]
+    if not report_ids:
+        return []
+    query = supabase.table("hr_absence_requests").select(
+        "*, hr_employees!hr_absence_requests_employee_id_fkey(first_name,last_name,employee_code,location)"
+    ).in_("employee_id", report_ids)
+    if status:
+        query = query.eq("status", status)
+    resp = query.order("created_at", desc=True).execute()
+    urls = _signed_urls([r.get("attachment_path") for r in resp.data])
+    for r in resp.data:
+        r["attachment_url"] = urls.get(r.get("attachment_path"))
+    return resp.data
+
+
+def _resolve_absence(request_id: str, body: AbsenceResolve, user: dict, allowed_employee_ids: set | None = None):
     existing = supabase.table("hr_absence_requests").select("*").eq("id", request_id).maybe_single().execute()
     absence_request = maybe_single_data(existing)
     if not absence_request:
         raise HTTPException(status_code=404, detail="Absence request not found")
+    if allowed_employee_ids is not None and (
+        absence_request["employee_id"] not in allowed_employee_ids or absence_request["employee_id"] == user["id"]
+    ):
+        raise HTTPException(status_code=403, detail="This request is not from someone who reports to you")
     if absence_request["status"] != "pending":
         raise HTTPException(status_code=409, detail="Absence request already resolved")
     if body.action not in ("approve", "reject"):
@@ -202,3 +221,16 @@ def resolve_absence_request(
     )
 
     return {"ok": True}
+
+
+@router.put("/api/absence-requests/my-team/{request_id}")
+def resolve_team_absence_request(request_id: str, body: AbsenceResolve, user: dict = Depends(get_current_user)):
+    """A reporting manager approves or rejects a work absence request from someone on their team."""
+    return _resolve_absence(request_id, body, user, set(my_report_ids(user)))
+
+
+@router.put("/api/absence-requests/{request_id}")
+def resolve_absence_request(
+    request_id: str, body: AbsenceResolve, user: dict = Depends(require_permission("absence.manage"))
+):
+    return _resolve_absence(request_id, body, user)
