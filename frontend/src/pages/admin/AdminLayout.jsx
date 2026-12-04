@@ -1,4 +1,5 @@
 import { ChevronDown, Coins, Database, UserX, GraduationCap, Briefcase, Gauge, BookOpen, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CheckSquare, ClipboardList, DoorOpen, FileBarChart, FileText, Flag, GitBranch, HelpCircle, Home, KeyRound, LayoutDashboard, LogOut, Mail, ReceiptText, MapPin, Menu, MessageCircle, Network, Plane, Receipt, Search, Shield, ShieldAlert, ShieldCheck, Stamp, UserPlus, Users, Users2, Wallet, X } from "lucide-react";
+import AskHRLauncher from "../../components/AskHRLauncher.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDrawerDrag } from "../../lib/useDrawerDrag.js";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -545,6 +546,7 @@ export default function AdminLayout() {
           <PendingSignaturesModal />
         </ConfirmProvider>
       </main>
+      <AskHRLauncher />
     </div>
   );
 }

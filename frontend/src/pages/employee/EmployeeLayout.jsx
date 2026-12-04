@@ -1,4 +1,5 @@
 import { BookOpen, CalendarClock, FileText, Gavel, HelpCircle, KeyRound, LayoutDashboard, LogOut, MessageCircle, Receipt, UserPlus, Users } from "lucide-react";
+import AskHRLauncher from "../../components/AskHRLauncher.jsx";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
@@ -125,6 +126,7 @@ export default function EmployeeLayout() {
           <Outlet context={{ pendingTeam, pendingTeamLeave: pendingTeam.leave, refetchPendingCount, refreshTeamLeaveBadge: refetchPendingCount }} />
         </div>
       </main>
+      <AskHRLauncher />
       {showPw && <ChangePasswordModal onClose={() => setShowPw(false)} />}
     </div>
   );
