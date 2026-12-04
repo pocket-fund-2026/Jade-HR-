@@ -23,8 +23,8 @@ export default function AskHRLauncher() {
     <div className="print:hidden">
       {everOpened && (
         <section
-          role="dialog" aria-label="Ask HR" hidden={!open}
-          className="fixed z-50 bottom-20 right-3 sm:right-5 w-[calc(100vw-1.5rem)] sm:w-[400px] h-[min(560px,calc(100vh-7rem))] flex flex-col rounded-sm bg-paper shadow-card border border-ink/10 overflow-hidden"
+          role="dialog" aria-label="Ask HR" aria-hidden={!open}
+          className={`${open ? "flex" : "hidden"} fixed z-50 bottom-20 right-3 sm:right-5 w-[calc(100vw-1.5rem)] sm:w-[400px] h-[min(560px,calc(100vh-7rem))] flex-col rounded-sm bg-paper shadow-card border border-ink/10 overflow-hidden`}
         >
           <header className="flex items-center justify-between gap-2 px-4 py-3 bg-ledger-800 text-manila">
             <div>
