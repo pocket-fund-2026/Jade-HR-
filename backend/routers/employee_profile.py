@@ -143,9 +143,13 @@ def update_employee_profile(
     # above already blanks them out), that would silently overwrite the real
     # values with empty strings. Drop them from the write instead, same as
     # employees.py's update_employee does for SALARY_FIELDS.
+    # Only drop the blanks: an editor without salary.view who actually types a
+    # PAN/UAN/ESIC/bank number must have it saved (it used to be discarded
+    # silently while the screen said "Saved"). They still can't read it back.
     if employee_id != user["id"] and not user_can(user, "salary.view"):
         for field in SENSITIVE_PROFILE_FIELDS:
-            updates.pop(field, None)
+            if field in updates and (updates[field] is None or str(updates[field]).strip() == ""):
+                updates.pop(field, None)
     for date_field in (
         "date_of_birth", "probation_completion_date", "confirmation_date", "last_promotion_date",
         "next_promotion_date", "gratuity_date", "transfer_date", "marriage_date", "retirement_date",
