@@ -1339,9 +1339,9 @@ def test_new_ot_rule_is_never_below_old_hours_beyond_standard():
 def test_paid_cycles_before_effective_date_keep_old_ot_rule():
     from datetime import date
     import payroll
-    d = date(2026, 11, 10)  # before OT_FROM_LOGIN_EFFECTIVE
+    d = date(2026, 10, 10)  # before OT_FROM_LOGIN_EFFECTIVE
     S = "10:00 AM – 7:00 PM"
     assert payroll._ot_hours(d, _punch(d, 9, 0), _punch(d, 19, 0), 9.0, S) == 1.0
     assert payroll._ot_hours(d, _punch(d, 9, 0), _punch(d, 18, 0), 9.0, S) == 0.0   # old rule: no credit for leaving early
     assert payroll._ot_hours(d, _punch(d, 10, 30), _punch(d, 20, 30), 9.0, S) == 1.0  # old rule nets late start against evening
-    assert payroll._ot_hours(date(2026, 11, 23), _punch(date(2026, 11, 23), 10, 30), _punch(date(2026, 11, 23), 20, 30), 9.0, S) == 1.5
+    assert payroll._ot_hours(date(2026, 10, 23), _punch(date(2026, 10, 23), 10, 30), _punch(date(2026, 10, 23), 20, 30), 9.0, S) == 1.5

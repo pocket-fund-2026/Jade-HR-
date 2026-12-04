@@ -204,10 +204,11 @@ def _standard_hours_for_day(
     return standard_hours_per_day
 
 
-# OT counted from login applies to days from the start of the open December cycle
-# (23 Nov 2026). Earlier days keep the old hours-beyond-standard rule so cycles that
-# are already paid never change when they are recalculated.
-OT_FROM_LOGIN_EFFECTIVE = date(2026, 11, 23)
+# OT counted from login applies to days from the start of the November 2026 cycle
+# (23 Oct 2026), the cycle being processed when HR asked for it on 4 Dec. Earlier days keep
+# the old hours-beyond-standard rule so cycles that are already paid never change when
+# they are recalculated.
+OT_FROM_LOGIN_EFFECTIVE = date(2026, 10, 23)
 
 
 def _ot_hours(d: date, start: datetime, end: datetime, standard_hours: float, time_slot: str | None = None) -> float:
