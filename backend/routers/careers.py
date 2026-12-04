@@ -58,7 +58,15 @@ def _proxy(method: str, path: str, user: dict | None = None, timeout: float = 15
     except httpx.RequestError as exc:
         raise HTTPException(status_code=502, detail=f"Careers service unreachable: {exc}")
     if resp.status_code >= 400:
-        raise HTTPException(status_code=resp.status_code, detail=resp.text)
+        # jade-careers answers {"error": "..."}; pass the plain sentence on so screens show it, not raw JSON.
+        detail = resp.text
+        try:
+            body = resp.json()
+            if isinstance(body, dict) and isinstance(body.get("error"), str):
+                detail = body["error"]
+        except ValueError:
+            pass
+        raise HTTPException(status_code=resp.status_code, detail=detail)
     return resp.json()
 
 

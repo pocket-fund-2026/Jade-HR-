@@ -91,7 +91,7 @@ function Stars({ value, onChange }) {
 const EMPTY = { round: "", scheduled_at: "", interviewer: "", mode: "In person", location: "", duration_min: 30, interviewer_email: "", send_emails: 1 };
 
 const STEP = "pt-3 border-t border-ink/10 text-[11px] font-semibold uppercase tracking-wider text-ink/45";
-function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full = false }) {
+export function InterviewForm({ initial = EMPTY, submitLabel, onSubmit, onCancel, full = false }) {
   const [f, setF] = useState(initial);
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });

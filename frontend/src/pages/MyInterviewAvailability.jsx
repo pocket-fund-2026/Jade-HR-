@@ -1,5 +1,7 @@
 import AvailabilityDates from "../components/AvailabilityDates.jsx";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import api from "../lib/api.js";
 
@@ -18,6 +20,10 @@ export default function MyInterviewAvailability() {
   const [days, setDays] = useState({});
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // Back to wherever they came from; a direct visit (new tab) falls back to their home page.
+  const goBack = () => (window.history.length > 1 ? navigate(-1) : navigate(pathname.startsWith("/admin") ? "/admin/careers/slots" : "/employee"));
 
   const load = () => api.get("/api/careers/my-availability").then(({ data }) => {
     const row = data.rows[0] || null;
@@ -42,6 +48,7 @@ export default function MyInterviewAvailability() {
   if (!f) return <p className="text-sm text-ink/60">Loading…</p>;
   return (
     <div className="max-w-3xl">
+      <button type="button" onClick={goBack} className="inline-flex items-center gap-1.5 text-sm text-ink/70 hover:text-ink mb-3"><ArrowLeft size={15} /> Back</button>
       <h2 className="font-display text-2xl text-ink">My interview availability</h2>
       <p className="text-xs text-ink/70 mt-0.5 mb-4">Set the times (IST) you can interview candidates. When HR picks you as interviewer, the candidate chooses among your open slots only; a slot disappears once it is booked. Invites and the Google Meet link are emailed to you and the candidate. Saved under {state.email || "your work email"}.</p>
       <form onSubmit={save} className="bg-paper rounded-sm shadow-card p-5 space-y-4">
