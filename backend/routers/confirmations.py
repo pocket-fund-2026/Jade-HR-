@@ -33,12 +33,15 @@ UNSET_LOOKBACK_DAYS = 270
 
 @router.get("")
 def list_confirmations(
-    status: str = Query(default="due", description="due | confirmed | unset"),
+    status: str = Query(default="due", description="due | confirmed | unset | month"),
+    month: str | None = Query(default=None, description="YYYY-MM, for status=month (default: this month)"),
     user: dict = Depends(require_permission("employees.manage")),
 ):
     """Three views of the same roster:
       due       — probation date recorded, not yet confirmed (the work queue)
       confirmed — already confirmed, most recent first
+      month     — everyone whose probation ends in `month`, confirmed or not,
+                  so HR sees the whole month's list at a glance
       unset     — joined within UNSET_LOOKBACK_DAYS with NO probation date on
                   file, which is the state essentially the whole roster is
                   in today; without this HR has no way to get anyone INTO
@@ -61,6 +64,12 @@ def list_confirmations(
     }
 
     today = date.today()
+    if status == "month":
+        month = month or today.strftime("%Y-%m")
+        try:
+            datetime.strptime(month, "%Y-%m")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="month must look like 2026-12")
     cutoff = (today - timedelta(days=UNSET_LOOKBACK_DAYS)).isoformat()
     rows = []
     for e in employees:
@@ -71,7 +80,10 @@ def list_confirmations(
         probation_date = p.get("probation_completion_date")
         confirmed_on = p.get("confirmation_date")
 
-        if status == "confirmed":
+        if status == "month":
+            if not probation_date or not probation_date.startswith(month):
+                continue
+        elif status == "confirmed":
             if not confirmed_on:
                 continue
         elif status == "unset":

@@ -169,9 +169,17 @@ export default function CareersApplicants() {
   const autoRejected = filtered.filter((a) => a.status === "Auto-Rejected");
   const rejected = filtered.filter((a) => a.status === "Rejected");
   const active = filtered.filter((a) => a.status !== "Auto-Rejected" && a.status !== "Rejected");
+  // Rejections can carry several reasons joined as "A; B"; count and filter per reason.
+  const [reasonFilter, setReasonFilter] = useState("");
+  const reasonsOf = (a) => (a.reject_reason || "").split(";").map((r) => r.trim()).filter(Boolean);
+  const reasonCounts = useMemo(() => {
+    const m = new Map();
+    rejected.forEach((a) => reasonsOf(a).forEach((r) => m.set(r, (m.get(r) || 0) + 1)));
+    return [...m.entries()].sort((x, y) => y[1] - x[1]);
+  }, [rejected]);
   const visible = useMemo(
-    () => (status ? filtered : view === "auto" ? autoRejected : view === "rejected" ? rejected : active),
-    [filtered, status, view]
+    () => (status ? filtered : view === "auto" ? autoRejected : view === "rejected" ? (reasonFilter ? rejected.filter((a) => reasonsOf(a).includes(reasonFilter)) : rejected) : active),
+    [filtered, status, view, reasonFilter]
   );
   const clearAll = () => { setSearchDraft(""); const next = new URLSearchParams(); if (searchParams.get("view")) next.set("view", searchParams.get("view")); setSearchParams(next); };
   const QUICK_KEYS = ["status", "verdict", "flag", "from", "to", "iv", "exp", "reloc", "sort", "dept", "source", "city", "asg", "rating", "work", "stage", "job_id", "q"];
@@ -291,6 +299,14 @@ export default function CareersApplicants() {
       )}
       {!status && view === "rejected" && (
         <p className="text-xs text-ink/60 mb-4">Rejected by a reviewer. They are out of the active lists and get no automated emails or interview offers. The reason given is shown under each name; select and restore to reopen.</p>
+      )}
+      {!status && view === "rejected" && reasonCounts.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-4" aria-label="Filter rejected applicants by reason">
+          <button type="button" onClick={() => setReasonFilter("")} className={`px-2.5 py-1 rounded-sm text-xs border ${!reasonFilter ? "bg-ink text-manila border-ink" : "border-ink/15 text-ink/70"}`}>All reasons</button>
+          {reasonCounts.map(([r, n]) => (
+            <button key={r} type="button" onClick={() => setReasonFilter(reasonFilter === r ? "" : r)} className={`px-2.5 py-1 rounded-sm text-xs border ${reasonFilter === r ? "bg-ink text-manila border-ink" : "border-ink/15 text-ink/70"}`}>{r} <span className="font-nums opacity-70">({n})</span></button>
+          ))}
+        </div>
       )}
       {!status && view === "auto" && (
         <p className="text-xs text-ink/60 mb-4">

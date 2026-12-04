@@ -9,6 +9,7 @@ import { formatDate } from "../../lib/format.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
 const TABS = [
+  { key: "month", label: "Ending this month" },
   { key: "due", label: "Due for confirmation" },
   { key: "unset", label: "No probation date set" },
   { key: "confirmed", label: "Confirmed" },
@@ -236,14 +237,15 @@ function BackfillPanel() {
 }
 
 export default function Confirmations() {
-  const [tab, setTab] = useState("due");
+  const [tab, setTab] = useState("month");
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [flash, setFlash] = useState("");
 
   const load = (silent) => {
     if (silent !== true) setLoading(true);
-    api.get("/api/confirmations", { params: { status: tab } })
+    api.get("/api/confirmations", { params: { status: tab, ...(tab === "month" ? { month } : {}) } })
       // Due list: most overdue / soonest first, whatever order the API used.
       .then(({ data }) => setRows(tab === "due"
         ? [...data].sort((a, b) => (a.days_remaining ?? 9999) - (b.days_remaining ?? 9999))
@@ -251,7 +253,7 @@ export default function Confirmations() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { if (tab !== "backfill") load(); }, [tab]);
+  useEffect(() => { if (tab !== "backfill") load(); }, [tab, month]);
   useEffect(() => {
     if (!flash) return undefined;
     const t = setTimeout(() => setFlash(""), 8000);
@@ -266,6 +268,7 @@ export default function Confirmations() {
   };
 
   const headers = {
+    month: ["Employee", "Department", "Joined", "Probation ends", "Status"],
     due: ["Employee", "Joined", "Probation ends", "Extend probation", ""],
     unset: ["Employee", "Joined", "Type", "Set probation completion date"],
     confirmed: ["Employee", "Joined", "Probation ended", "Confirmed on"],
@@ -297,6 +300,27 @@ export default function Confirmations() {
         </p>
       )}
 
+      {tab === "month" && (
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <label className="text-xs text-ink/70">Month
+            <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className={`${inputCls} block mt-1`} />
+          </label>
+          {!loading && rows.length > 0 && (
+            <>
+              <span className="text-xs font-semibold text-ink">{rows.length} ending · {rows.filter((r) => r.confirmation_date).length} confirmed · {rows.filter((r) => !r.confirmation_date).length} awaiting</span>
+              <button type="button" onClick={() => {
+                const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+                const lines = [["Code", "Name", "Designation", "Department", "Location", "Joined", "Probation ends", "Confirmed on"],
+                  ...rows.map((r) => [r.employee_code, r.name, r.designation, r.department, r.location, r.date_of_joining, r.probation_completion_date, r.confirmation_date])];
+                const url = URL.createObjectURL(new Blob([lines.map((l) => l.map(esc).join(",")).join("\n")], { type: "text/csv" }));
+                const a = document.createElement("a"); a.href = url; a.download = `probation-ending-${month}.csv`; a.click(); URL.revokeObjectURL(url);
+              }} className="border border-ink/15 text-ink/80 px-3 py-1.5 rounded-sm text-xs font-semibold hover:border-jade-500">Export CSV</button>
+            </>
+          )}
+          <p className="text-xs text-ink/70 max-w-xl">Team members whose probation period ends in this month, confirmed or not. Confirm or extend them from “Due for confirmation”.</p>
+        </div>
+      )}
+
       {tab === "unset" && (
         <p className="text-xs text-ink/70 bg-manila border-l-2 border-ochre-700 px-4 py-2.5 mb-4 flex items-start gap-2">
           <FileText size={13} className="mt-0.5 flex-shrink-0" />
@@ -322,7 +346,11 @@ export default function Confirmations() {
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={headers.length}>
-                  {tab === "due" ? (
+                  {tab === "month" ? (
+                    <EmptyState title="Nobody’s probation ends this month" action={{ label: "See everyone due", onClick: () => setTab("due") }}>
+                      Pick another month above. People with no probation date on file are under “No probation date set”.
+                    </EmptyState>
+                  ) : tab === "due" ? (
                     <EmptyState title="Nobody is awaiting confirmation" action={{ label: "Check people with no probation date", onClick: () => setTab("unset") }}>
                       Someone with no date recorded never reaches this list.
                     </EmptyState>
@@ -337,6 +365,23 @@ export default function Confirmations() {
                   )}
                 </td>
               </tr>
+            ) : tab === "month" ? (
+              rows.map((r) => (
+                <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0">
+                  <td className="px-5 py-3.5">
+                    <Link to={`/admin/employees/${r.employee_id}`} className="text-ink font-medium hover:text-jade-600 transition-colors">{r.name}</Link>
+                    <div className="text-xs text-ink/70 font-nums">{r.employee_code} · {r.designation || "—"}</div>
+                  </td>
+                  <td className="px-5 py-3.5 text-ink/70">{r.department || "—"}{r.location ? ` · ${r.location}` : ""}</td>
+                  <td className="px-5 py-3.5 font-nums text-ink/70">{formatDate(r.date_of_joining)}</td>
+                  <td className="px-5 py-3.5 font-nums text-ink/70">{formatDate(r.probation_completion_date)}</td>
+                  <td className="px-5 py-3.5">
+                    {r.confirmation_date
+                      ? <span className="text-jade-700 text-xs font-semibold">Confirmed {formatDate(r.confirmation_date)}</span>
+                      : <span className={`text-xs font-semibold ${urgencyClass(r.days_remaining)}`}>Awaiting · {daysLabel(r.days_remaining)}</span>}
+                  </td>
+                </tr>
+              ))
             ) : tab === "due" ? (
               rows.map((r) => <DueRow key={r.employee_id} row={r} onChanged={onChanged} />)
             ) : tab === "unset" ? (
