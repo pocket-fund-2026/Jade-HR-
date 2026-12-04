@@ -1,4 +1,4 @@
-import { ChevronDown, Coins, Database, UserX, GraduationCap, Briefcase, Gauge, BookOpen, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CheckSquare, ClipboardList, DoorOpen, FileBarChart, FileText, Flag, GitBranch, HelpCircle, Home, KeyRound, LayoutDashboard, LogOut, Mail, ReceiptText, MapPin, Menu, Network, Plane, Receipt, Search, Shield, ShieldAlert, ShieldCheck, Stamp, UserPlus, Users, Users2, Wallet, X } from "lucide-react";
+import { ChevronDown, Coins, Database, UserX, GraduationCap, Briefcase, Gauge, BookOpen, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CheckSquare, ClipboardList, DoorOpen, FileBarChart, FileText, Flag, GitBranch, HelpCircle, Home, KeyRound, LayoutDashboard, LogOut, Mail, ReceiptText, MapPin, Menu, MessageCircle, Network, Plane, Receipt, Search, Shield, ShieldAlert, ShieldCheck, Stamp, UserPlus, Users, Users2, Wallet, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDrawerDrag } from "../../lib/useDrawerDrag.js";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -77,6 +77,7 @@ const navItems = [
   { to: "/admin/my-leave", label: "My leave", icon: CalendarPlus, group: "My account & team" },
   { to: "/admin/my-absence", label: "My work absence", icon: Briefcase, group: "My account & team" },
   { to: "/admin/my-payslip", label: "My payslip", icon: Receipt, group: "My account & team" },
+  { to: "/admin/ask", label: "Ask HR", icon: MessageCircle, group: "My account & team" },
   { to: "/admin/help", label: "Help", icon: HelpCircle, group: "My account & team" },
 
   // Console administration

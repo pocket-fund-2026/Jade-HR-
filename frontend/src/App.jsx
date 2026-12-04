@@ -169,6 +169,7 @@ const SignLetter = lazyWithReload(() => import("./pages/SignLetter.jsx"));
 const ExitSignoffLink = lazyWithReload(() => import("./pages/ExitSignoffLink.jsx"));
 const TeamDisputes = lazyWithReload(() => import("./pages/employee/TeamDisputes.jsx"));
 const Help = lazyWithReload(() => import("./pages/Help.jsx"));
+const Assistant = lazyWithReload(() => import("./pages/employee/Assistant.jsx"));
 const DeptHead = lazyWithReload(() => import("./pages/DeptHead.jsx"));
 
 const CONSOLE_ROLES = ["accounts", "hr"];
@@ -322,6 +323,7 @@ export default function App() {
             <Route path="team-disputes" element={<TeamDisputes />} />
             <Route path="team-market-visits" element={<TeamMarketVisits />} />
             <Route path="my-leave" element={<MyLeave />} />
+            <Route path="ask" element={<Assistant />} />
             <Route path="my-absence" element={<MyAbsence />} />
             <Route path="my-payslip" element={<MyPayslip />} />
             <Route path="payslip-approvals" element={<RequirePermission anyOf={["payslip_approvals.manage"]}><PayslipApprovals /></RequirePermission>} />
@@ -377,6 +379,7 @@ export default function App() {
             <Route path="policy" element={<PolicyDocument scope="employee" />} />
             <Route path="department" element={<DeptHead />} />
             <Route path="help" element={<Help scope="employee" />} />
+            <Route path="ask" element={<Assistant />} />
             <Route path="*" element={<Navigate to="/employee" replace />} />
           </Route>
 

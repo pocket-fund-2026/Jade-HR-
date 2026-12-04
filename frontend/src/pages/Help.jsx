@@ -624,6 +624,10 @@ const ADMIN_SECTIONS = [
   },
 ];
 
+// Employee-facing topics only (no admin console), reused by the "Ask HR" assistant so its answers
+// always come from this guide rather than a second copy of the policy text.
+export const getChatSections = () => [...GETTING_STARTED, ...EMPLOYEE_SECTIONS, ...MANAGER_SECTIONS];
+
 const SECTIONS = [
   { group: "Getting Started", items: GETTING_STARTED, roles: "all" },
   { group: "Employee Self-Service", items: EMPLOYEE_SECTIONS, roles: "all" },

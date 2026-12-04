@@ -1,4 +1,4 @@
-import { BookOpen, CalendarClock, FileText, Gavel, HelpCircle, KeyRound, LayoutDashboard, LogOut, Receipt, UserPlus, Users } from "lucide-react";
+import { BookOpen, CalendarClock, FileText, Gavel, HelpCircle, KeyRound, LayoutDashboard, LogOut, MessageCircle, Receipt, UserPlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
@@ -115,6 +115,7 @@ export default function EmployeeLayout() {
             <NavItem to="/employee/tax-declaration" icon={Receipt}>Tax declaration</NavItem>
             <NavItem to="/employee/my-onboarding" icon={UserPlus}>My onboarding</NavItem>
             <NavItem to="/employee/policy" icon={BookOpen}>Policy</NavItem>
+            <NavItem to="/employee/ask" icon={MessageCircle}>Ask HR</NavItem>
             <NavItem to="/employee/help" icon={HelpCircle}>Help</NavItem>
           </nav>
         </div>
