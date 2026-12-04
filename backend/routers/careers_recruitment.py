@@ -132,8 +132,11 @@ def my_availability_delete(avail_id: int, user: dict = Depends(get_current_user)
 
 
 @router.get("/availability/open")
-def availability_open(email: str = Query(...), user: dict = _gate):
-    return _proxy("GET", "/api/admin/availability/open", params={"email": email})
+def availability_open(email: str = Query(...), days: int | None = Query(None, ge=1, le=60), user: dict = _gate):
+    params = {"email": email}
+    if days:
+        params["days"] = days
+    return _proxy("GET", "/api/admin/availability/open", params=params)
 
 
 @router.get("/interviews/daily-load")

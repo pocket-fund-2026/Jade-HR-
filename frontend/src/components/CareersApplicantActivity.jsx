@@ -471,12 +471,14 @@ function useInterviewers() {
 function SlotPicker({ email, name, value, onPick, onLoaded }) {
   const [state, setState] = useState(() => ({ loading: !!email }));
   const [day, setDay] = useState("");
+  const [horizon, setHorizon] = useState(14); // HR can look 2 weeks ahead by default, and further on request
+  useEffect(() => { setHorizon(14); }, [email]);
   useEffect(() => {
     onLoaded(false);
     if (!email) { setState({ loading: false }); return undefined; }
     let live = true;
     setState({ loading: true });
-    api.get("/api/careers/availability/open", { params: { email } })
+    api.get("/api/careers/availability/open", { params: { email, days: horizon } })
       .then(({ data }) => {
         if (!live) return;
         const days = Object.keys(data.by_day || {}).sort();
@@ -485,13 +487,15 @@ function SlotPicker({ email, name, value, onPick, onLoaded }) {
       })
       .catch((e) => live && setState({ error: e?.response?.data?.detail || "No interview slots are set up for this interviewer." }));
     return () => { live = false; };
-  }, [email]);
+  }, [email, horizon]);
   if (!email) return <p className="text-xs text-ink/60">Pick the interviewer to see their open slots.</p>;
   if (state.loading) return <p className="text-xs text-ink/60">Loading {name || email}'s open slots…</p>;
   if (state.error) return <p className="text-xs text-ochre-700">{state.error} Enter the date and time below.</p>;
   const byDay = state.data?.by_day || {};
   const days = Object.keys(byDay).sort();
-  if (!days.length) return <p className="text-xs text-ochre-700">{name || email} has no open slots coming up. Enter the date and time below, or add dates under Careers → Interview Slots.</p>;
+  if (!days.length) return (
+    <p className="text-xs text-ochre-700">{name || email} has no open slots in the next {horizon} days. {horizon < 60 ? <button type="button" onClick={() => setHorizon(60)} className="underline">Look further ahead</button> : null} Or enter the date and time below, or add dates under Careers → Interview Slots.</p>
+  );
   const dayLabel = (d) => { const t = new Date(`${d}T00:00:00Z`); return { dow: t.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }), dm: t.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) }; };
   const t12 = (hm) => { const [h, m] = hm.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; };
   return (
@@ -504,6 +508,9 @@ function SlotPicker({ email, name, value, onPick, onLoaded }) {
           </button>
         ); })}
       </div>
+      {horizon < 60 ? (
+        <button type="button" onClick={() => setHorizon(horizon < 30 ? 30 : 60)} className="mt-1.5 text-xs text-ink/60 hover:text-ink hover:underline">Showing the next {horizon} days. Show later dates</button>
+      ) : <p className="mt-1.5 text-xs text-ink/50">Showing the next 60 days.</p>}
       <div className="grid grid-cols-3 gap-1.5 mt-2">
         {(byDay[day] || []).map((slot) => { const on = slot === value; return (
           <button key={slot} type="button" onClick={() => onPick(slot, state.data?.slot_min)} aria-pressed={on} className={`py-1.5 rounded-sm border text-sm font-nums whitespace-nowrap ${on ? "border-jade-600 bg-jade-600 text-white font-semibold" : "border-ink/15 bg-paper hover:border-jade-600"}`}>{t12(slot.slice(11, 16))}</button>
