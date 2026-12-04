@@ -17,7 +17,7 @@ from routers import (
     exit_procedure, hr_tasks_report,
     celebrations, holidays, hr_actions, hr_tasks, invoice_reconciliation, invoices, late_policy, leave, leave_ledger, leave_reminders, letters, offers, loans, dept_head, market_visits, new_joiner_email, nimit_requests, onboarding,
     payroll,
-    payslip_approvals, permissions, personal_info, policy_ack, policy_notices, reports, salary_paid, salary_structure,
+    payslip_approvals, permissions, personal_info, policy_ack, policy_notices, assistant, reports, salary_paid, salary_structure,
     selfie, store_timings, tax_declaration, wfh,
 )
 
@@ -114,6 +114,7 @@ app.include_router(nimit_requests.router)
 app.include_router(late_policy.router)
 app.include_router(policy_ack.router)
 app.include_router(policy_notices.router)
+app.include_router(assistant.router)
 app.include_router(personal_info.router)
 app.include_router(wfh.router)
 app.include_router(store_timings.router)

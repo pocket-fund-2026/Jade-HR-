@@ -1,0 +1,221 @@
+{
+ "generated": "2026-12-04",
+ "chunks": [
+  {
+   "id": "retail-policy-0",
+   "doc": "Retail Policy",
+   "title": "Retail store timings",
+   "text": "On-time cutoff is your own store/time slot’s shift start (set per store below, by Nimit/HR in the console). Retail teams work Monday–Saturday/Sunday with one weekly off (6-day work week), on a roster set by the department HOD. One team member must be present at opening to ready the front store and stay responsible for it during that window.\nNo store timings yet\nStore opening and closing times appear here once they are set in the Leave Policy console.\nOpen Leave Policy console"
+  },
+  {
+   "id": "retail-policy-1",
+   "doc": "Retail Policy",
+   "title": "Early going & late coming",
+   "text": "The Yellow Card / Red Card / Attendance Improvement Plan system (the \"Attendance & WFH Policy\" tab) applies to the corporate roster only — it is not in force for retail. Lateness here is managed by your store’s roster and your HOD, against your own shift’s start time.\n\n- Clock-in time comes from the biometric punch, verified against CCTV timestamps where a punch is missing. If a punch is wrong or missing, raise an attendance dispute in the console rather than letting it stand.\n- Repeated late arrival is taken into account in performance appraisals.\n- Early leaving and personal exigencies must be pre-approved by the reporting manager / department head.\nIf called in on a holiday/Sunday for a work exigency (launches, events, trainings, shows, audits, deadlines, or similar), you’re entitled to a compensatory off within the next 90 days, or as otherwise accepted by the HOD — approval must come via email from the HOD."
+  },
+  {
+   "id": "retail-policy-2",
+   "doc": "Retail Policy",
+   "title": "Compensatory off (retail and corporate)",
+   "text": "- Comp-off is earned only by working a weekly off or a declared public holiday: up to 4 hours earns half a day, more than 4 hours earns a full day.\n- It is taken on a normal working day only. It cannot be taken on a weekly off, a public holiday or a festival break, and it cannot be joined to any of them. This applies to retail teams exactly as it does to corporate.\n- A maximum of 2 comp-off days can be taken together, and a request next to a weekly off or holiday is not accepted.\n- Use it within 120 days of the day worked. It cannot be encashed or transferred.\n- Comp-off taken is a paid day, and it is recorded in the Comp-Off ledger (earned, used, available) and on the attendance sheet as Comp-off, never as a weekly off."
+  },
+  {
+   "id": "retail-policy-3",
+   "doc": "Retail Policy",
+   "title": "How attendance and payslips are calculated",
+   "text": "Every pay cycle runs from the 23rd of one month to the 22nd of the next. Paid days are worked out day by day and the same way for every employee, in retail and corporate, on the payslip, the attendance sheet and the reports.\n\n- Paid days = Present + Week off + Holiday + Paid leave and Comp-off + ½ for each half day or work-from-home day − any late-coming deduction.\n- Present includes a weekly off that was worked (shown as WOP). It is paid as one day and earns Comp-off.\n- A weekly off is paid only if you were present on at least 3 of the 6 days before it (or on paid leave for all 6). Otherwise it is unpaid.\n- A day with a single punch, with no clock-in and clock-out pair, is loss of pay unless an attendance dispute for it is approved. This applies from the cycle starting 23 October 2026.\n- An approved dispute makes the day a full working day on your time slot. A day with overtime is counted as a full day.\n- Unpaid leave, absence and the unpaid half of a half day are without pay. Paid days plus without-pay days always add up to the days in the cycle.\n- Salary earned = monthly salary × paid days ÷ days in the cycle. Overtime and statutory deductions are then added or taken off.\n- Where Accounts loads an attendance sheet for a cycle, each day is paid at the credit the sheet gives it, with leave and comp-off taken from the sheet's own notes."
+  },
+  {
+   "id": "retail-policy-4",
+   "doc": "Retail Policy",
+   "title": "Leave entitlement",
+   "text": "24 all-purpose leaves per year, credited on a pro-rata basis of 2 days/month after successful completion of probation (employees joining mid-year accrue pro-rata from their join date).\n\n- 5+ day leaves: apply at least 30 days in advance.\n- 3–4 day leaves: apply at least 15 days in advance.\n- Up to 2 day leaves: apply at least 5 days in advance.\n- Never proceed on leave until it’s approved — unapproved leave is treated as absence and is unpaid, even against an available leave balance.\n- Weekends/holidays inside a sanctioned leave period aren’t counted as leave days.\n- Set an Out-of-Office reply for the duration of leave, naming who is covering.\n- Not rejoining on the date applied for turns the whole leave unapproved (leave without pay).\n- Leave applications must name a handover owner.\n- Colleagues covering the same role/work (e.g. SM/ASM/Regional Manager/FC pairs) cannot go on leave simultaneously.\nEncashment & carry-forward\n\n- No leave encashment other than at Full &amp; Final settlement, and only on accrued earned leave of the current year (calculated on basic salary, not gross).\n- Up to 7 days can be carried into the next year; anything above 7 lapses.\nOn resignation / termination\n\n- Earned leave is calculated pro-rata to the last working day.\n- Any unsanctioned leave taken after resignation is accepted is treated as leave-without-pay, even against a balance.\n- Leave during the notice period is unpaid and not adjustable against a shorter notice period, unless HOD-approved.\n- Current year’s leave balance is encashed as part of the F&F settlement.\n- F&F payout of earned leave requires: full required notice served, all company property returned in good condition, and manager confirmation of handover.\nComp-off\n1 day comp-off for working a Saturday/Sunday/public holiday, to be taken within 30 days or it lapses, subject to reporting-manager/HOD approval. No more than 1 continuous comp-off at a time — additional continuous comp-off days become unpaid leave. Comp-off cannot be clubbed with other earned leave.\nLong / extended leave\n\n- Leave beyond 2 continuous weeks needs 3-level approval: HOD/Reporting Manager, Head of HR, and Directors — granted only when planned well in advance or for genuine emergencies.\n- Extending leave requires advance approval via the leave application form; unapproved extension is treated as absence and renders the whole leave unpaid.\n- Absence beyond 2 weeks carries no notice-period protection — reinstatement isn’t guaranteed even if someone was kept informed."
+  },
+  {
+   "id": "retail-policy-5",
+   "doc": "Retail Policy",
+   "title": "Statutory & special leave",
+   "text": "- Maternity leave: 26 weeks for female employees with 1+ year of uninterrupted service (Maternity Benefit Act 1961), over and above other leave/holidays. Can start up to 10 weeks before expected delivery; case-by-case exceptions need senior-management approval.\n- Paternity leave: 3 days for male employees, over and above other leave/holidays, with supporting documents. Must be taken within 15 days of the child’s birth or it lapses.\n- Compassionate / bereavement leave: 2 days, within 14 days of the death of an immediate family member (mother, father, spouse, children, sister, brother)."
+  },
+  {
+   "id": "retail-policy-6",
+   "doc": "Retail Policy",
+   "title": "General leave notes",
+   "text": "- Leave is not a matter of right and can be refused for work exigencies — even after approval, it can be cancelled if exigencies arise.\n- The policy (or any part of it) can be withdrawn, modified, or substituted at management’s sole discretion, at any time.\n- Overlapping leave within a department should be avoided at the planning stage.\nApply for leave from this console’s My leave section — leave no longer goes through the old Zoho form."
+  },
+  {
+   "id": "retail-policy-7",
+   "doc": "Retail Policy",
+   "title": "Loan",
+   "text": "- Minimum 3 years of service and positive L1 feedback required to apply.\n- Loan amount can be up to double the employee’s salary, at 12% interest, repayable within one year.\n- Only one loan can be active at a time — no new loan while one is outstanding.\n- Medical/educational emergency loans need all supporting documents/proofs submitted at the time of application.\n- Management can refuse a loan at its discretion — meeting eligibility criteria does not guarantee approval."
+  },
+  {
+   "id": "retail-policy-8",
+   "doc": "Retail Policy",
+   "title": "Reimbursement (expenses)",
+   "text": "- All reimbursements go through the expense app: zfrmz.in expense form\n- Submit within 15 days of the expense, or before the 24th of the month to get approved in that month’s cycle.\n- Other expenses need a valid invoice or supporting document.\n- Ola/Uber travel: upload the emailed bill.\n- Local taxi (Kaali Peeli) travel needs a time-stamped photo — use the \"Timestamp Camera\" app if your phone doesn’t stamp photos natively."
+  },
+  {
+   "id": "retail-policy-10",
+   "doc": "Retail Policy",
+   "title": "Policy interpretation",
+   "text": "Explanation of any company policy should be sought from the HR department — HR’s interpretation is final. Policies are subject to change at management’s discretion."
+  },
+  {
+   "id": "corporate-policy-0",
+   "doc": "Corporate Policy",
+   "title": "Timings by department",
+   "text": "- Retail stores: 10:00am – 8:00pm, on-time cutoff 10:00am with the tolerance/buffer bands below (from the pay cycle beginning 23 Aug 2026), first 3 Extended Buffer arrivals free. Monday–Saturday/Sunday, 1 weekly off on a roster set by the department HOD.\n- Corporate office: 10:00am – 6:30pm, same 10-minute buffer. Non-OT staff have a half-day Saturday; OT-eligible staff work their usual shift. Work exigencies expect attendance, with a planned comp-off on another day, HOD and team informed.\n- Factory & Inventory (raw material and finished goods): 10:00am – 7:00pm, Monday–Saturday, same buffer. 1 weekly off on Sunday unless called in by the HOD.\n- OT-eligible departments (RM store, FG store, CAD, DEO): 10:00am – 7:00pm, Monday–Saturday. Non-OT departments: 10:00am – 6:30pm Monday–Friday, 10:00am – 3:00pm on Saturday.\nPartial-shift rounding\nUnder 5 hours worked: leave without pay. Exactly 5 hours: ½ day. 6+ hours: ¾ day. 6.5 hours: ¾ day.\nLunch & breaks\nLunch window is 1–2pm, 30 minutes per employee within that window (dept heads have flexible timing). Any break requires a biometric punch-out and punch-in; the break must fit inside the 30-minute lunch allowance — e.g. 15 minutes lunch + 15 minutes break. Longer breaks are deducted based on biometric data.\nOvertime\nOT is only for exceptional circumstances on HOD instruction, with prior email approval from the HOD for staying back."
+  },
+  {
+   "id": "corporate-policy-1",
+   "doc": "Corporate Policy",
+   "title": "Late-coming policy",
+   "text": "In force from the pay cycle beginning 23 August 2026. These late-arrival rules apply to the corporate roster (retail and factory teams are not covered by this Yellow/Red Card/AIP system) and replace every earlier grace window, deduction tier and late-mark/Red Card threshold for corporate staff. The rest of this section still stands.\nYour official reporting time is 10:00 am (or your rostered shift start, if it begins later). There is no blanket grace period before that time — arriving even a minute after is recorded as a late arrival, banded by how late, as below.\nArrival | Recorded as | Deduction\n10:00 am or earlier | On time | None\n10:01 am – 10:10 am | Daily Tolerance — Yellow Card | None, every time, no monthly limit\n10:11 am – 10:20 am | Extended Monthly Buffer — Yellow Card | None for the first 3 occurrences in the cycle; ¼ day (0.25) from the 4th onward\n10:21 am – 10:45 am | Level 1 — Late | ¼ day (0.25) + Yellow Card\n10:46 am – 11:45 am | Level 2 — Late | ¼ day (0.25) + Yellow Card\n11:46 am onwards | Level 3 — Severe Late | ½ day (0.50) + Yellow Card\n\nEvery late arrival earns a Yellow card, even the penalty-free ones in the Daily Tolerance and Extended Monthly Buffer bands above — a deduction and a Yellow Card are two separate things. Only the Extended Monthly Buffer band (10:11–10:20 am) has a free allowance, and only for the first 3 occurrences in the cycle.\nYellow Card & Red Card\nCard | When it’s issued | What it means\nYellow Card | Every late arrival after 10:00 am — including a Daily Tolerance or Extended Buffer arrival that carries no deduction | Recorded against the cycle, shown on your dashboard.\nRed Card | 7 Yellow Cards in one pay cycle | You are placed on an Attendance Improvement Plan (AIP) for 30 or 60 days, set by HR. Only one late arrival is permitted during the entire AIP — a further late arrival is a failure of the AIP, which may lead to disciplinary action.\n\n- Late markings, Yellow Cards and Red Cards are counted per pay cycle — the 23rd of one month to the 22nd of the next — the same period your payslip covers, so your card status always matches the payslip you’re looking at.\n- Late-arrival deductions are Loss of Pay, applied in ¼-day or ½-day units only.\n- Clock-in time comes from the biometric punch, verified against CCTV timestamps where a punch is missing. If a punch is wrong or missing, raise an attendance dispute in the console rather than letting it stand — corrected timings are graded exactly like a real punch, on the time actually recorded.\n- Your current cycle’s late markings and card status are on your dashboard, so nothing here should ever come as a surprise at payslip time.\n- Working from home is not an entitlement — it requires Senior Management/HR Head approval in advance and your Reporting Manager confirming the assigned work was completed, and is paid at 50% of that day’s salary.\nEarly leaving\nAll early leaving and personal exigencies must be pre-approved by the reporting manager / department head.\nStaying back late (not applicable to OT-eligible depts/designations)\n\n- Stayed back past 8:30pm (2+ hours extra): may come in late the next day, up to 11:00am.\n- Stayed back past 10:30pm (4+ hours extra): may come in late the next day, up to 12:00pm.\n- Working until 12:30am or later earns 1 day of Comp-Off (corporate staff, from 25 November 2026), credited to the day the shift started. Finishing between midnight and 12:30am earns only the later arrival time, not a Comp-Off. Work on a declared public holiday or weekly off also qualifies, as before.\n- Needs HOD approval with the date and reason for staying back, to regularize the late-arrival grace.\n- No grace time beyond the tiers above.\nIf called in on a holiday/Sunday for a work exigency (launches, events, trainings, shows, audits, deadlines, or similar), Comp-Off follows the revised SOP: use it within 120 days of the day worked, with reporting-manager/HOD approval and the date worked recorded. Up to 4 hours earns ½ day; more than 4 hours earns 1 day."
+  },
+  {
+   "id": "corporate-policy-2",
+   "doc": "Corporate Policy",
+   "title": "Leave entitlement",
+   "text": "24 all-purpose leaves per year, credited on a pro-rata basis of 2 days/month after successful completion of probation (employees joining mid-year accrue pro-rata from their join date).\n\n- 5+ day leaves: apply at least 30 days in advance.\n- 3–4 day leaves: apply at least 15 days in advance.\n- Up to 2 day leaves: apply at least 5 days in advance.\n- Never proceed on leave until it’s approved — unapproved leave is treated as absence and is unpaid, even against an available leave balance.\n- Weekends/holidays inside a sanctioned leave period aren’t counted as leave days.\n- Set an Out-of-Office reply for the duration of leave, naming who is covering.\nEncashment & carry-forward\n\n- Balance leave can be encashed at F&F, or once a year in January (application accepted till Jan 10th) — only the eligible carry-forward, capped at 15 days.\n- Only accrued earned leave is eligible; anything above 15 days lapses. Calculated on basic salary, not gross.\n- Up to 15 days can be carried into the next year — anything above lapses.\nOn resignation / termination\n\n- Earned leave is calculated pro-rata to the last working day, settled as encashment in the F&F.\n- Leave during the notice period is disallowed unless HOD-approved, and can’t be adjusted against a shorter notice period without management approval.\n- Any shortfall in serving full notice is deducted from the F&F (e.g. serving only 15 of a required 30-day notice means those 15 days are recovered from the F&F); serving no notice at all, without consent, forfeits full pay and F&F, and the company will withhold relieving/experience/recommendation letters.\n- Standard F&F processing timeline is 45 days from the last working day, subject to completed exit formalities and department clearance.\nComp-off\nCompensatory Off · Effective 1 November 2025\n\n- Earn Comp-Off only for work on a declared public holiday or your weekly off.\n- Up to and including 4 hours: ½ day. More than 4 hours: 1 full day.\n- Use it within 120 days of the day worked. Club a maximum of 2 Comp-Off days at a time.\n- It cannot be taken on, or joined to, a weekly off, public holiday or festival break. This applies to retail teams too. It cannot be encashed or transferred.\nConfirm the work with HR, who will apply the Comp-Off for you from the Leave section. Check the expiry date in your balance before choosing your leave dates.\nLong / extended leave\n\n- Leave beyond 2 continuous weeks needs 3-level approval: HOD/Reporting Manager, Head of HR, and Directors — granted only when planned well in advance or for genuine emergencies.\n- Extending leave requires advance approval via the leave application form; unapproved extension is treated as absence and renders the whole leave unpaid.\n- Absence beyond 2 weeks carries no notice-period protection — reinstatement isn’t guaranteed even if someone was kept informed.\n- The leave calendar year runs January–December."
+  },
+  {
+   "id": "corporate-policy-3",
+   "doc": "Corporate Policy",
+   "title": "Statutory & special leave",
+   "text": "- Maternity leave: 26 weeks for female employees with 1+ year of uninterrupted service (Maternity Benefit Act 1961), over and above other leave/holidays. Can start up to 10 weeks before expected delivery; case-by-case exceptions need senior-management approval.\n- Paternity leave: 3 days for male employees, over and above other leave/holidays, with supporting documents. Must be taken within 15 days of the child’s birth or it lapses.\n- Compassionate / bereavement leave: 2 days, within 14 days of the death of an immediate family member (mother, father, spouse, children, sister, brother)."
+  },
+  {
+   "id": "corporate-policy-4",
+   "doc": "Corporate Policy",
+   "title": "General leave notes",
+   "text": "- Leave is not a matter of right and can be refused for work exigencies — even after approval, it can be cancelled if exigencies arise.\n- The policy (or any part of it) can be withdrawn, modified, or substituted at management’s sole discretion, at any time.\n- Overlapping leave within a department should be avoided at the planning stage.\nApply for leave from this console’s My leave section — leave no longer goes through the old Zoho form."
+  },
+  {
+   "id": "corporate-policy-5",
+   "doc": "Corporate Policy",
+   "title": "Loan",
+   "text": "Minimum 3 years of service and positive L1 feedback required to apply. Loan amount can be up to double the employee’s salary, at 12% interest, repayable within one year."
+  },
+  {
+   "id": "corporate-policy-6",
+   "doc": "Corporate Policy",
+   "title": "Reimbursement (expenses)",
+   "text": "- All reimbursements go through the expense app: zfrmz.in expense form\n- Submit within 15 days of the expense, or before the 24th of the month to get approved in that month’s cycle.\n- Other expenses need a valid invoice or supporting document.\n- Ola/Uber travel: upload the emailed bill.\n- Local taxi (Kaali Peeli) travel needs a time-stamped photo — use the \"Timestamp Camera\" app if your phone doesn’t stamp photos natively."
+  },
+  {
+   "id": "corporate-policy-8",
+   "doc": "Corporate Policy",
+   "title": "Policy interpretation",
+   "text": "Explanation of any company policy should be sought from the HR department — HR’s interpretation is final. Policies are subject to change at management’s discretion."
+  },
+  {
+   "id": "help-0",
+   "doc": "HRMS Help guide",
+   "title": "Logging in",
+   "text": "Go to jade-hr.vercel.app and sign in with your Employee code and password.\n\n- Employee Code is assigned once your biometric attendance is set up (see “New joinee onboarding” below) — you can’t log in before that.\n- 5 wrong password attempts locks the account temporarily; HR/Accounts can clear this from your Employees profile.\n- No self-service password reset yet — ask HR/Accounts, or use “Change password” in the header once you’re logged in to set your own.\n- What you see in the sidebar depends on your role (employee vs. HR vs. Accounts) and, for HR logins, which specific permissions Accounts has switched on for you. A missing section usually means a permission hasn’t been granted — not a bug."
+  },
+  {
+   "id": "help-1",
+   "doc": "HRMS Help guide",
+   "title": "New joinee onboarding — how it actually works",
+   "text": "Before a new joinee has any login at all, they fill in the public onboarding form at /onboarding/new — no employee code or password needed to reach it. It replaces the old external form and collects personal details, employment details, bank details, and document uploads (Aadhar, PAN, photo, resume).\nWhat happens after submitting:\n\n- The submission lands in a review queue (Onboarding, in the admin console) — it is not yet an employee record.\n- Separately, HR enrolls the new joinee on the biometric attendance device. Their first punch, or the next nightly roster sync from that device, assigns them a real Employee code.\n- The system automatically matches the pending submission to that new code by name (and, where possible, work location) and resolves it — filling in the employee record with everything from the form (bank details, address, documents, etc.).\n- If the automatic match can’t uniquely tell who’s who (e.g. two pending submissions with very similar names), it’s left for HR to resolve by hand rather than guessing — this is a deliberate safety choice so one person’s bank/Aadhar details never get attached to someone else’s record.\nOnce resolved, the new employee can log in with their Employee Code, and (once linked) can see everything they originally submitted under My onboarding details in their own dashboard."
+  },
+  {
+   "id": "help-2",
+   "doc": "HRMS Help guide",
+   "title": "Status colors, everywhere",
+   "text": "Amber / Pending — waiting on a decisionGreen / Approved — signed offRed / Rejected — sent back, check the noteThis convention is the same everywhere in the app — leave, WFH, disputes, loans, work absence, onboarding, payslip approvals."
+  },
+  {
+   "id": "help-3",
+   "doc": "HRMS Help guide",
+   "title": "Glossary",
+   "text": "Term | Meaning\nPF | Provident Fund — retirement savings, 12% of Basic\nESIC | Employee State Insurance — health-cover contribution below a wage ceiling\nPT | Professional Tax — state-level, varies by location\nLWF | Labour Welfare Fund — small half-yearly (June/Dec) contribution\nTDS | Tax Deducted at Source\nOT | Overtime\nPL | Paid Leave — the unified leave pool that replaced Casual/Sick/Earned (Privilege) Leave, Jul 2026\nComp-Off | Compensatory day off earned for working a weekly-off/holiday\nLOP | Loss of Pay\nWFH | Work From Home\nKRA | Key Result Area — the core responsibilities listed for a role\nAIP | Attendance Improvement Plan — a monitoring period for repeated attendance issues"
+  },
+  {
+   "id": "help-4",
+   "doc": "HRMS Help guide",
+   "title": "Troubleshooting",
+   "text": "- Can’t see a section this guide describes — it’s permission-gated; ask Accounts to switch it on for you (HR logins only — Accounts logins already see everything).\n- Forgot your password — ask HR/Accounts to reset it from your Employees profile.\n- A leave balance looks off — remember Paid Leave accrues monthly (2 days/completed month, not a Jan 1 lump sum) and carries forward into the next year up to a location cap, rather than resetting to zero; the first pay period of a new year can look slightly off for a day or two around the boundary.\n- Just submitted the onboarding form and nothing shows up yet — that’s expected. It only becomes a real employee record once a biometric employee code is assigned and matched (see “New joinee onboarding” above); this can take up to a day (the roster sync runs nightly).\n- Redirected to the login page when visiting a public link — clear your browser cache/cookies for jade-hr.vercel.app and try again; if it persists, tell HR/Accounts which link you used."
+  },
+  {
+   "id": "help-5",
+   "doc": "HRMS Help guide",
+   "title": "My onboarding details",
+   "text": "A read-only view of everything you originally submitted on the joining-formalities form — personal details, address, bank details, and links to the documents you uploaded. This only appears once your submission has been linked to your employee record (see \"New joinee onboarding\" above). If something here looks wrong, tell HR — corrections have to be made on your actual employee record, not on the original form."
+  },
+  {
+   "id": "help-6",
+   "doc": "HRMS Help guide",
+   "title": "My leave",
+   "text": "Since the Jul 2026 policy change, Casual/Sick/Earned (Privilege) Leave no longer exist as separate types — they’re merged company-wide (every roster) into one unified pool:\nType | Allocation | Notes\nPaid Leave | 24/year, accrued 2 days per completed month, carries forward into the next year (capped: 15 for HQ, 7 for other locations) | Not usable until 3 months after your Date of Joining\nPaternity | 3/year | Corporate roster only\nMaternity, Compassionate | uncapped, case-by-case | Corporate roster only\nComp-Off | earned, not allocated — see below | Everyone (corporate and retail/factory alike)\n\nOld Casual/Sick/Earned/Unpaid/Other requests from before the change still display correctly with their original labels — they simply aren’t offered for new requests anymore (Unpaid and Other were retired too: unpaid days are now derived automatically from attendance/LOP instead of being requested).\nComp-Off: earned by working a declared weekly-off or a “Store closed”/“Day Off” holiday — but it’s not automatic; HR has to confirm it happened before it lands in your balance. It expires 120 days after being earned, and a maximum of 2 Comp-Off days can be clubbed at a time. They cannot be clubbed with weekly offs, public holidays or festival breaks, encashed or transferred.\nSubmitting a request: pick a type, start date, end date, an optional reason, Submit Request. It goes to your leave approver/manager. No self-service cancel/edit once submitted — ask your approver if you need to withdraw one. A Red Card month (see My Payslip below) blocks new Paid Leave and Comp-Off requests until it clears.\nIf you approve other people’s leave (you’re set as someone’s leave approver or reporting manager), you’ll also see My team and a Team leave view — both scoped to just your reports. See “For Reporting Managers” below."
+  },
+  {
+   "id": "help-7",
+   "doc": "HRMS Help guide",
+   "title": "My payslip",
+   "text": "The pay period runs 23rd of one month to the 22nd of the next — “July” covers June 23 – July 22.\nAttendance summary: Present / WeeklyOff / Holiday / LeaveAdj / Paid Days / Without Pay / Total Days.\nEarnings — Basic, HRA, Conveyance, Other Allowance, Monthly Bonus, Retention, Incentive, plus OT. Attendance-prorated (a Without Pay day reduces these); OT is calculated separately and always uses the full monthly rate:\nTotal Salary = Basic + HRA + Conveyance\nPer Day Salary = Total Salary ÷ Days in the month\nPer Hour Salary = Per Day Salary ÷ Standard Hours per Day (default 8)\nOT Amount = Per Hour Salary × Total OT Hours worked that periodDeductions — only what applies to you shows up:\nDeduction | Basis\nPF | 12% of Basic (capped if a limit is set on your profile)\nESIC | 0.75% of gross wages — only if gross is ≤ ₹21,000/month\nPT (Professional Tax) | State-specific — e.g. Maharashtra ₹200/month (₹300 in Feb) above ₹7,500 gross; Delhi has no PT at all\nLWF | Small state-specific amount, only deducted on the June and December payslips\nTDS | Projected annual income tax, divided across the financial year’s remaining months\n\nLate-coming, Yellow Card & Red Card: the exact grace time, free-mark count, and LOP tiers have changed versions over time (there have been three revisions), so the specific numbers depend on which policy version currently applies to you. Whenever a late mark counts against you, your own Dashboard shows a live banner explaining exactly where you stand for the current cycle (e.g. “Yellow Card — 2 of 3 free late marks used”) — that banner is always accurate for you; treat any older printed numbers as historical. A Red Card can also result in an Attendance Improvement Plan (AIP) — a stricter monitoring window shown as its own banner on your Dashboard.\nPrint / Save as PDF is available at the top of the payslip."
+  },
+  {
+   "id": "help-8",
+   "doc": "HRMS Help guide",
+   "title": "Tax declaration",
+   "text": "Declare your planned tax-saving investments and exemptions for the financial year, so your TDS projection (see My Payslip) reflects them instead of assuming zero deductions."
+  },
+  {
+   "id": "help-9",
+   "doc": "HRMS Help guide",
+   "title": "How do I request Leave, Work Absence, WFH, or a Loan?",
+   "text": "All four live as buttons right on your Dashboard (the “My dashboard” tab), next to your leave balance:\n\n- Request leave — pick a type, start/end date, optional reason. See “My leave” above for balances and rules.\n- Report work absence — for reporting an absence separately from a formal leave request; can only be backdated within the current pay cycle (23rd–22nd), never into an already-closed cycle or a future date.\n- Request WFH — start date, end date, reason.\n- Request loan — request an advance/loan; once approved it becomes a standing EMI that’s deducted from your payslip automatically each period.\nEach shows up as its own list further down your Dashboard (e.g. “My work absence requests”) with a Pending/Approved/Rejected status — see “Status colors, everywhere” above."
+  },
+  {
+   "id": "help-10",
+   "doc": "HRMS Help guide",
+   "title": "How do I fix a missed clock-in/clock-out?",
+   "text": "On your Dashboard’s attendance calendar, a day with a missed punch is marked so you can click it and open a dispute — choose whether you forgot to clock in, clock out, or both, enter what the actual time should have been, an explanation, and optionally attach a photo/note. It goes to whoever handles Disputes for your location; once resolved you’ll see it reflected on that day’s attendance and (if approved) it stops counting against you."
+  },
+  {
+   "id": "help-11",
+   "doc": "HRMS Help guide",
+   "title": "Daily selfie check-in",
+   "text": "Only shown if your profile has this turned on (for people who don’t clock in on a biometric device). A card at the top of your Dashboard lets you take a photo right in the browser to clock in/out — it records the time of the photo as your punch. Ask HR if you think this should (or shouldn’t) apply to you."
+  },
+  {
+   "id": "help-12",
+   "doc": "HRMS Help guide",
+   "title": "Market visit check-in",
+   "text": "Only shown if your role does field/market visits. A card on your Dashboard lets you check in with a photo plus your device’s location — it goes to whoever reviews Market Visits for approval. If you approve other people’s market visits, you’ll also see a Team market visits tab."
+  },
+  {
+   "id": "help-13",
+   "doc": "HRMS Help guide",
+   "title": "Company policy",
+   "text": "The company policy document. You’re required to read and acknowledge it (and may need to pass a short comprehension quiz) — this gate reappears whenever HR publishes a new policy version, not just once at joining."
+  },
+  {
+   "id": "help-14",
+   "doc": "HRMS Help guide",
+   "title": "My team",
+   "text": "A simple roster of exactly the people who report to you — name, designation, department, location, and active/inactive status. Nothing else: no salary, no attendance, no documents. It’s scoped strictly to your own direct reports (whether that’s via being set as their leave approver or their reporting manager) — never the wider company directory, even if you also happen to have an HR/Accounts login elsewhere. If this looks empty, nobody currently lists you as their approver or reporting manager; ask HR to set that on their Employees record."
+  },
+  {
+   "id": "help-15",
+   "doc": "HRMS Help guide",
+   "title": "Team leave",
+   "text": "The leave requests from your direct reports specifically, tabbed Pending / Approved / Rejected — approve or reject with an optional note. This is different from the admin console’s \"Leave\" page (if you also have that), which shows every leave request company-wide, not just your team’s."
+  },
+  {
+   "id": "help-16",
+   "doc": "HRMS Help guide",
+   "title": "Team WFH",
+   "text": "Work-from-home requests from your direct reports, awaiting your decision."
+  },
+  {
+   "id": "help-17",
+   "doc": "HRMS Help guide",
+   "title": "Team market visits",
+   "text": "Field/market-visit check-ins from your direct reports, awaiting review — location, time, and notes for each visit."
+  }
+ ]
+}
