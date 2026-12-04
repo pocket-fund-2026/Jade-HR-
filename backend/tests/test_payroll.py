@@ -1,3 +1,4 @@
+import pytest
 from datetime import date, datetime, time, timezone
 
 from config import IST
@@ -776,7 +777,7 @@ def test_ot_is_hours_worked_beyond_shift_length_not_shift_end():
     import payroll
     d = date(2026, 10, 23)
     # Vaibhav 14645 (10-7, 9h shift), 23 Oct: 08:05-20:04 (11.98h) -> ~2.98h OT, not 1h04m
-    assert payroll._ot_hours(d, _punch(d, 8, 5), _punch(d, 20, 4), 9.0, "10:00 AM – 7:00 PM") == 11.983333333333333 - 9
+    assert payroll._ot_hours(d, _punch(d, 8, 5), _punch(d, 20, 4), 9.0, "10:00 AM – 7:00 PM") == pytest.approx(11.983333333333333 - 9)
     assert payroll._ot_hours(d, _punch(d, 10, 0), _punch(d, 19, 0), 9.0, "10:00 AM – 7:00 PM") == 0.0
     assert payroll._ot_hours(d, _punch(d, 10, 0), _punch(d, 20, 0), 9.0, "10:00 AM – 7:00 PM") == 1.0
     # explicit 7:40 PM slot keeps its 7 PM clock cutoff
@@ -1303,3 +1304,44 @@ def test_esic_needs_flag_yes_and_basic_within_ceiling():
     assert yes["ded_esic"] > 0 and no["ded_esic"] == 0
     row.update(earn_basic=25000.0, me_basic=25000.0)
     assert _apply_statutory(dict(row), {"esic_applicable": True}, None, 11)["ded_esic"] == 0
+
+
+# ── 2026-12-04: OT counts from login (pre-shift time) for assigned shifts ──
+def test_ot_counts_pre_shift_login_and_post_shift_separately():
+    from datetime import date
+    import payroll
+    d = date(2026, 12, 2)
+    S = "10:00 AM – 7:00 PM"
+    f = lambda a, b, slot=S, std=9.0: payroll._ot_hours(d, _punch(d, *a), _punch(d, *b), std, slot)
+    assert f((9, 0), (19, 0)) == 1.0       # called in an hour early, leaves at shift end
+    assert f((9, 0), (20, 0)) == 2.0       # early login + stays late
+    assert f((10, 30), (20, 30)) == 1.5    # late start no longer cancels the evening
+    assert f((10, 0), (19, 0)) == 0.0      # normal day
+    assert f((9, 0), (13, 0)) == 0.0       # short day earns nothing
+    assert f((15, 0), (20, 0)) == 0.0      # short day earns nothing
+    # 7:40 PM slot: evening OT only after 7 PM, morning counted from login
+    assert f((9, 0), (20, 0), "10:00 AM – 7:40 PM", 9.6667) == 2.0
+    assert f((10, 0), (19, 30), "10:00 AM – 7:40 PM", 9.6667) == 0.5
+
+
+def test_new_ot_rule_is_never_below_old_hours_beyond_standard():
+    from datetime import date
+    import payroll
+    d = date(2026, 12, 2)
+    S = "10:00 AM – 7:00 PM"
+    for sh in range(7, 12):
+        for eh in range(15, 23):
+            a, b = _punch(d, sh, 0), _punch(d, eh, 0)
+            old = max(0.0, (eh - sh) - 9.0)
+            assert payroll._ot_hours(d, a, b, 9.0, S) >= old
+
+
+def test_paid_cycles_before_effective_date_keep_old_ot_rule():
+    from datetime import date
+    import payroll
+    d = date(2026, 11, 10)  # before OT_FROM_LOGIN_EFFECTIVE
+    S = "10:00 AM – 7:00 PM"
+    assert payroll._ot_hours(d, _punch(d, 9, 0), _punch(d, 19, 0), 9.0, S) == 1.0
+    assert payroll._ot_hours(d, _punch(d, 9, 0), _punch(d, 18, 0), 9.0, S) == 0.0   # old rule: no credit for leaving early
+    assert payroll._ot_hours(d, _punch(d, 10, 30), _punch(d, 20, 30), 9.0, S) == 1.0  # old rule nets late start against evening
+    assert payroll._ot_hours(date(2026, 11, 23), _punch(date(2026, 11, 23), 10, 30), _punch(date(2026, 11, 23), 20, 30), 9.0, S) == 1.5

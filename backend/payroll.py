@@ -204,20 +204,53 @@ def _standard_hours_for_day(
     return standard_hours_per_day
 
 
+# OT counted from login applies to days from the start of the open December cycle
+# (23 Nov 2026). Earlier days keep the old hours-beyond-standard rule so cycles that
+# are already paid never change when they are recalculated.
+OT_FROM_LOGIN_EFFECTIVE = date(2026, 11, 23)
+
+
 def _ot_hours(d: date, start: datetime, end: datetime, standard_hours: float, time_slot: str | None = None) -> float:
-    """OT = hours worked beyond the employee's standard day (the assigned shift's own
-    length, e.g. 9h for 10-7; standard_hours_per_day for Flexible/no slot), counted from
-    first punch to last punch, so early arrivals count and a normal shift gives no OT. Restored 1 Dec 2026 after
-    the 4 Nov "OT starts at shift end" rule under-counted early arrivals (e.g. 08:05-20:04
-    gave 1h04m instead of ~4h). The one fixed-clock exception is the explicit
-    "10:00 AM – 7:40 PM" slot (HR, 25 Sept 2026): OT strictly after 7:00 PM.
+    """Overtime, counted from the moment the employee logs in (HR, 4 Dec 2026: staff are often
+    called in before their shift, and that time is overtime from the first punch).
+
+    Assigned shift (e.g. "10:00 AM – 7:00 PM"): OT = time worked BEFORE the shift starts
+    + time worked AFTER the shift ends, each counted on its own, provided the day reached
+    the standard shift length. So a 09:00 login for a
+    10:00 shift earns the hour even if they leave at shift end, and a late arrival no longer
+    cancels time stayed at night. It is never less than the older "hours beyond the standard
+    day" rule (that is the same sum with the two parts netted against each other).
+    The explicit "10:00 AM – 7:40 PM" slot (HR, 25 Sept 2026) keeps its fixed rule for the
+    evening: OT after 7:00 PM only; time before 10:00 AM counts as well.
+
+    Flexible / no readable slot has no fixed start or end, so it keeps hours worked beyond
+    standard_hours_per_day. Whether the employee is OT-eligible at all is decided by the
+    caller (non-eligible staff get ot_hours zeroed).
     """
+    slot = _slot_times(time_slot)
+    if d < OT_FROM_LOGIN_EFFECTIVE or slot is None or time_slot == FLEXIBLE_TIME_SLOT:
+        weekday_cutoff = WEEKDAY_OT_CUTOFF_BY_TIME_SLOT.get(time_slot)
+        if weekday_cutoff is not None:
+            cutoff = datetime.combine(d, weekday_cutoff, tzinfo=IST)
+            return max(0.0, (end - max(start, cutoff)).total_seconds() / 3600.0)
+        hours_worked = max(0.0, (end - start).total_seconds() / 3600.0)
+        return max(0.0, hours_worked - standard_hours)
+    shift_start = datetime.combine(d, slot[0], tzinfo=IST)
+    shift_end = datetime.combine(d, slot[1], tzinfo=IST)
     weekday_cutoff = WEEKDAY_OT_CUTOFF_BY_TIME_SLOT.get(time_slot)
     if weekday_cutoff is not None:
-        cutoff = datetime.combine(d, weekday_cutoff, tzinfo=IST)
-        return max(0.0, (end - max(start, cutoff)).total_seconds() / 3600.0)
-    hours_worked = max(0.0, (end - start).total_seconds() / 3600.0)
-    return max(0.0, hours_worked - standard_hours)
+        shift_end = datetime.combine(d, weekday_cutoff, tzinfo=IST)
+    full_day = (end - start).total_seconds() / 3600.0 >= standard_hours
+    # A day that did not reach the standard length earns no OT for time outside the
+    # shift: staying late after a late start, or an early login followed by leaving
+    # early, is a short day, and the "OT day is a full day" rule (enforce_ot_full_day)
+    # must never erase a half-day for it. The 7:40 PM slot's fixed 7 PM evening rule
+    # is the one exception and applies as HR wrote it, whatever the day's length.
+    if not full_day and weekday_cutoff is None:
+        return 0.0
+    before = max(0.0, (min(end, shift_start) - start).total_seconds() / 3600.0) if full_day else 0.0
+    after = max(0.0, (end - max(start, shift_end)).total_seconds() / 3600.0)
+    return before + after
 
 
 def pay_period_bounds(year: int, month: int, calendar_month: bool = False) -> tuple[date, date]:
