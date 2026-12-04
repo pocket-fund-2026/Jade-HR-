@@ -12,7 +12,7 @@ const SYNONYMS = {
   late: "late", lateness: "late", ot: "overtime", wfh: "work from home", forgot: "dispute", missed: "dispute",
   punch: "dispute", tax: "tax declaration", manager: "reporting manager", resign: "resignation", quit: "resignation",
 };
-const SUGGESTIONS = ["I reached at 10:15, what happens?", "How does comp-off work?", "What is a Yellow Card and a Red Card?", "What is my leave balance?", "I forgot to punch in"];
+const SUGGESTIONS = ["Explain my payslip for this month", "Why was my pay cut last month?", "How many leaves do I have left?", "What is a Yellow Card and a Red Card?", "How does comp-off work?"];
 
 const words = (t) => t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w && !STOP.has(w))
   .flatMap((w) => (SYNONYMS[w] ? [w, ...SYNONYMS[w].split(" ")] : [w]));
@@ -64,22 +64,20 @@ export default function AskHRChat({ compact = false }) {
   const { user } = useAuth();
   const base = useLocation().pathname.startsWith("/admin") ? "/admin" : "/employee"; // HR and Accounts staff are employees too
   const sections = useMemo(() => getChatSections(), []);
-  const [msgs, setMsgs] = useState([{ from: "bot", text: "", node: <p>Hi{user?.first_name ? ` ${user.first_name}` : ""}. Ask me how something works in the HRMS, or ask for your leave balance. I explain the company policy in simple words, using the policy document. For anything personal or unusual, please contact HR.</p> }]);
+  const [msgs, setMsgs] = useState([{ from: "bot", text: "", node: <p>Hi{user?.first_name ? ` ${user.first_name}` : ""}. I can explain the company policy in simple words, and your own payslip (this month or last month), leave balance and late marks. For corrections or anything unusual, please contact HR.</p> }]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef(null);
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [msgs]);
 
   const reply = async (q) => {
-    if (!isBalanceQuestion(q)) {
-      try {
-        const history = msgs.filter((m) => m.text).slice(-6).map((m) => ({ role: m.from === "me" ? "user" : "assistant", text: m.text.slice(0, 1500) }));
-        const { data } = await api.post("/api/assistant/ask", { question: q, history }, { timeout: 65000 });
-        if (data?.answer) return { text: data.answer, node: <Answer text={data.answer} /> };
-      } catch (err) {
-        if (err.response?.status === 429) return { node: <p>{err.response.data?.detail || "Please try again a little later, or contact HR."}</p> };
-        // Model unreachable: fall through to the guide search below.
-      }
+    try {
+      const history = msgs.filter((m) => m.text).slice(-6).map((m) => ({ role: m.from === "me" ? "user" : "assistant", text: m.text.slice(0, 1500) }));
+      const { data } = await api.post("/api/assistant/ask", { question: q, history }, { timeout: 65000 });
+      if (data?.answer) return { text: data.answer, node: <Answer text={data.answer} /> };
+    } catch (err) {
+      if (err.response?.status === 429) return { node: <p>{err.response.data?.detail || "Please try again a little later, or contact HR."}</p> };
+      // Model unreachable: fall through to the guide search below.
     }
     if (isBalanceQuestion(q)) {
       try {
