@@ -658,6 +658,8 @@ def upsert_attendance_override(
         "note": body.note or "Manual correction",
         "verification_source": body.verification_source,
         "created_by": admin["id"],
+        # last-edited stamp: lets a correction made after an attendance register was loaded outrank that register
+        "created_at": datetime.now(timezone.utc).isoformat(),
     }
     supabase.table("hr_attendance_overrides").upsert(override_row, on_conflict="employee_id,date").execute()
     record_step(

@@ -161,6 +161,7 @@ def _register_override(r: dict) -> dict:
         "status_override": status,
         "first_in": _parse_time(r["first_in"]),
         "last_out": _parse_time(r["last_out"]),
+        "reg_created_at": r.get("created_at"),
         "register": {
             "credit": float(r["credit"]), "late_count": r["late_count"], "shift_code": shift,
             "work_hours": float(r["work_hours"]), "ot_hours": float(r["ot_hours"]),
@@ -170,9 +171,24 @@ def _register_override(r: dict) -> dict:
     }
 
 
+def _edited_after_register_load(existing: dict | None, reg_override: dict) -> bool:
+    """A manual correction (not a dispute approval, not a bulk import) saved after the register row was loaded.
+    The PUT /attendance-overrides endpoint stamps created_at on every save, so it reads as "last edited"; older
+    corrections that predate the load keep losing to the register, so nothing already settled moves."""
+    if not existing or existing.get("from_dispute"):
+        return False
+    note = str(existing.get("note") or "")
+    if note.startswith(("Approved dispute", "Bulk import")):
+        return False
+    edited, loaded = existing.get("created_at"), reg_override.get("reg_created_at")
+    return bool(edited and loaded and str(edited) > str(loaded))
+
+
 def _layer_register(existing: dict | None, d: date, reg_override: dict) -> dict:
     """The imported register is authoritative for its days, with one exception: from the Nov 2026 cycle an
     APPROVED dispute lifts that day to a full paid day (the policy for approved disputes) and its times show."""
+    if _edited_after_register_load(existing, reg_override):
+        return existing  # HR corrected this day on the Attendance Sheet after the register was loaded: the correction stands
     if (
         existing and existing.get("from_dispute") and existing.get("status_override") == "present"
         and d >= DISPUTE_FULL_DAY_EFFECTIVE
@@ -219,6 +235,7 @@ def _fetch_all_overrides_by_employee_range(start: date, end: date) -> dict[str, 
             "last_out": _parse_time(r["last_out"]),
             "last_out_date": r.get("last_out_date"),
             "from_dispute": str(r.get("note") or "").startswith("Approved dispute"),
+            "created_at": r.get("created_at"),
         "note": r.get("note") or "",
             "note": r.get("note") or "",
         }
@@ -248,6 +265,7 @@ def _fetch_overrides(employee_id: str, year: int, month: int) -> dict[date, dict
             "last_out": _parse_time(r["last_out"]),
             "last_out_date": r.get("last_out_date"),
             "from_dispute": str(r.get("note") or "").startswith("Approved dispute"),
+            "created_at": r.get("created_at"),
         "note": r.get("note") or "",
             "note": r.get("note") or "",
         }
@@ -278,6 +296,7 @@ def _fetch_overrides_range(employee_id: str, start: date, end: date) -> dict[dat
             "last_out": _parse_time(r["last_out"]),
             "last_out_date": r.get("last_out_date"),
             "from_dispute": str(r.get("note") or "").startswith("Approved dispute"),
+            "created_at": r.get("created_at"),
         "note": r.get("note") or "",
             "note": r.get("note") or "",
         }
@@ -300,6 +319,7 @@ def _fetch_all_overrides_by_employee(year: int, month: int, calendar_month: bool
             "last_out": _parse_time(r["last_out"]),
             "last_out_date": r.get("last_out_date"),
             "from_dispute": str(r.get("note") or "").startswith("Approved dispute"),
+            "created_at": r.get("created_at"),
         "note": r.get("note") or "",
             "note": r.get("note") or "",
         }
