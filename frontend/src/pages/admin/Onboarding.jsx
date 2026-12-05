@@ -110,7 +110,8 @@ function BuiltInFields() {
     setOverrides((cur) => { const next = { ...cur }; keys.forEach((k, i) => { next[k] = { ...(next[k] || {}), order: i }; }); return next; });
     try { await api.put("/api/onboarding/admin/core-fields-order", { keys }); } catch (err) { setError(err.response?.data?.detail || "Could not save the order"); load(); }
   };
-  const setAsked = (field, who) => save(field, { is_hidden: who === "hidden", hr_only: who === "hr" });
+  // "candidate" on an HR-by-default field must be stored explicitly (via required), or it would fall back to HR-filled.
+  const setAsked = (field, who) => save(field, { is_hidden: who === "hidden", hr_only: who === "hr", ...(who === "candidate" && field.hrDefault && typeof (overrides[field.key] || {}).required !== "boolean" ? { required: !!field.required } : {}) });
   const resetAll = async () => {
     for (const key of Object.keys(overrides)) {
       await api.put(`/api/onboarding/admin/core-fields/${key}`, { is_hidden: false, hr_only: false, label: null, required: null });
@@ -681,9 +682,11 @@ export default function Onboarding() {
           <h2 className="font-display text-2xl text-ink">New joinee onboarding</h2>
           <p className="text-xs text-ink/70 font-nums mt-0.5">Submissions from the public joining-formalities form</p>
         </div>
-        <a href="/onboarding/new" target="_blank" rel="noreferrer" className="text-xs text-jade-600 underline">
-          Open public form ↗
-        </a>
+        <div className="flex items-center gap-4 text-xs">
+          <a href="/onboarding/new" target="_blank" rel="noreferrer" className="text-jade-600 underline">Open public form ↗</a>
+          <a href="/onboarding/new?for=intern" target="_blank" rel="noreferrer" className="text-jade-600 underline">Intern onboarding form ↗</a>
+          <button type="button" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/onboarding/new?for=intern`)} className="text-ink/60 underline">Copy intern link</button>
+        </div>
       </div>
 
       <SlidingTabs

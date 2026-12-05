@@ -32,17 +32,17 @@ export const CORE_FIELDS = [
   { section: "Document Upload", key: "aadhar_back_path", label: "Upload Aadhar Card — Back", type: "file", required: false },
   { section: "Document Upload", key: "pan_card_path", label: "Upload PAN Card", type: "file", required: false },
   { section: "Document Upload", key: "salary_slip_paths", label: "Upload Latest Salary Slip(s)", type: "files", required: false, hint: "You can select more than one page/file" },
-  { section: "Document Upload", key: "date_of_offer_letter", label: "Date of Offer Letter", type: "date", required: false },
+  { section: "Document Upload", key: "date_of_offer_letter", hrDefault: true, label: "Date of Offer Letter", type: "date", required: false },
   { section: "Document Upload", key: "resume_path", label: "Upload Resume", type: "file", required: false, hint: "For offline/consultant hires without one already on file — optional otherwise" },
 
-  { section: "Job Designation", key: "designation", label: "Designation", type: "text", required: true },
-  { section: "Job Designation", key: "department", label: "Department", type: "text", required: true },
-  { section: "Job Designation", key: "kra", label: "KRA in Detail", type: "textarea", required: true },
-  { section: "Job Designation", key: "requires_personal_email", label: "Requires Personal Email", type: "checkbox", required: false },
-  { section: "Job Designation", key: "requires_oms_login", label: "Requires Independent OMS Login", type: "checkbox", required: false },
+  { section: "Job Designation", key: "designation", hrDefault: true, label: "Designation", type: "text", required: true },
+  { section: "Job Designation", key: "department", hrDefault: true, label: "Department", type: "text", required: true },
+  { section: "Job Designation", key: "kra", hrDefault: true, label: "KRA in Detail", type: "textarea", required: true },
+  { section: "Job Designation", key: "requires_personal_email", hrDefault: true, label: "Requires Personal Email", type: "checkbox", required: false },
+  { section: "Job Designation", key: "requires_oms_login", hrDefault: true, label: "Requires Independent OMS Login", type: "checkbox", required: false },
 
-  { section: "Workplace & Schedule", key: "place_of_work", label: "Place of Work", type: "place", required: true },
-  { section: "Workplace & Schedule", key: "timings_and_days", label: "Timings + Days", type: "text", required: true, placeholder: "e.g. 10:00 AM - 6:30 PM, Mon-Sat" },
+  { section: "Workplace & Schedule", key: "place_of_work", hrDefault: true, label: "Place of Work", type: "place", required: true },
+  { section: "Workplace & Schedule", key: "timings_and_days", hrDefault: true, label: "Timings + Days", type: "text", required: true, placeholder: "e.g. 10:00 AM - 6:30 PM, Mon-Sat" },
 ];
 
 export const CORE_SECTIONS = [...new Set(CORE_FIELDS.map((f) => f.section))];
@@ -51,11 +51,14 @@ export const CORE_SECTIONS = [...new Set(CORE_FIELDS.map((f) => f.section))];
 // `hrOnly`: not asked of the candidate, HR fills it in on the submission (KRA, designation, timings, ...).
 export function effectiveField(field, overrides = {}) {
   const o = overrides[field.key] || {};
+  // Fields marked hrDefault are HR-filled (hidden from the candidate) until HR sets them otherwise in the builder.
+  const touched = !!(o.hidden || o.hr_only || (o.label || "").trim() || typeof o.required === "boolean");
+  const hrDefault = !!field.hrDefault && !touched;
   return {
     ...field,
-    hrOnly: !field.locked && !!o.hr_only && !o.hidden,
+    hrOnly: !field.locked && ((!!o.hr_only && !o.hidden) || hrDefault),
     // Both "hidden" and "HR fills it" mean the candidate is not asked.
-    hidden: !field.locked && (!!o.hidden || !!o.hr_only),
+    hidden: !field.locked && (!!o.hidden || !!o.hr_only || hrDefault),
     label: (o.label || "").trim() || field.label,
     required: field.locked ? field.required : (typeof o.required === "boolean" ? o.required : field.required),
     order: typeof o.order === "number" ? o.order : null,
