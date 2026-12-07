@@ -946,6 +946,18 @@ def compute_daily_attendance(
             d += timedelta(days=1)
             continue
 
+        reg_row = (overrides.get(d) or {}).get("register") or {}
+        if (d in DIWALI_ALL_STAFF_HOLIDAYS and d <= today and str(reg_row.get("shift_code") or "").upper() == "A"
+                and not any(p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF for p in by_day.get(d, []))):
+            # The loaded register marks Diwali as Absent: Diwali is a paid holiday for everyone, so show it as one.
+            # (Other register codes such as PL, and manual corrections, are left exactly as entered.)
+            rows.append({
+                "date": d.isoformat(), "first_in": None, "last_out": None, "hours_worked": 0.0, "ot_hours": 0.0,
+                "status": "holiday", "late": False, "holiday_description": DIWALI_ALL_STAFF_HOLIDAYS[d],
+            })
+            d += timedelta(days=1)
+            continue
+
         if d in overrides:
             day_punches = by_day.get(d, [])
             if day_punches and day_punches[0].astimezone(IST).time() < MIDNIGHT_TAIL_CUTOFF:

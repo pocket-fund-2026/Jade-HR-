@@ -183,3 +183,21 @@ def test_tds_ignored_not_rejected_when_entering_days(monkeypatch):
     monkeypatch.setattr(arrears, "maybe_single_data", lambda r: {"id": "e", "basic": 31000})
     out = arrears.create_arrear(ArrearCreate(employee_id="e", pay_year=2026, pay_month=11, arrear_days=1, tds_amount=50), {"id": "a", "role": "accounts"})
     assert out["arrear_amount"] == pytest.approx(1000.0) and out["tds_amount"] == 0
+
+
+def _reg(code, credit=0.0):
+    return {"status_override": "absent" if code == "A" else "present", "first_in": None, "last_out": None,
+            "register": {"credit": credit, "late_count": None, "shift_code": code, "work_hours": 0.0, "ot_hours": 0.0}}
+
+
+def test_register_absent_on_diwali_shows_as_holiday_but_other_register_codes_stay():
+    d9, d10 = date(2026, 11, 9), date(2026, 11, 10)
+    rows = compute_daily_attendance(2026, 11, [], 8.0, overrides={d9: _reg("A"), d10: _reg("PL")}, date_range=(d9, d10))
+    assert _day(rows, "2026-11-09")["status"] == "holiday"
+    assert _day(rows, "2026-11-10")["status"] != "holiday"  # PL entered by HR is left exactly as loaded
+
+
+def test_register_absent_on_a_normal_day_is_still_absent():
+    d = date(2026, 11, 12)
+    rows = compute_daily_attendance(2026, 11, [], 8.0, overrides={d: _reg("A")}, date_range=(d, d))
+    assert _day(rows, "2026-11-12")["status"] == "absent"
