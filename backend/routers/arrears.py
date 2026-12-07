@@ -17,6 +17,13 @@ DAYS_PERMISSION = "arrears.add_days"
 _DAYS_TAG = re.compile(r"^\[ARREAR_DAYS=([0-9.]+)\]\s*")
 
 
+def can_enter_amounts(user: dict) -> bool:
+    """Money entry, approval and cancellation. Someone given the days-only permission who cannot
+    see payroll figures (e.g. Laki) is held to days, even though HR's role default has salary.edit
+    switched on: they must never type, approve or cancel an amount they cannot see."""
+    return user_can(user, "salary.edit") and (user_can(user, "payroll.view") or not user_can(user, DAYS_PERMISSION))
+
+
 def split_days(remarks: str | None) -> tuple[float | None, str]:
     m = _DAYS_TAG.match(remarks or "")
     if not m:
@@ -142,7 +149,7 @@ def calculate(body: ArrearCalcRequest, user: dict = Depends(require_permission("
 
 @router.post("")
 def create_arrear(body: ArrearCreate, user: dict = Depends(require_permission("salary.edit", DAYS_PERMISSION))):
-    can_amounts = user_can(user, "salary.edit")
+    can_amounts = can_enter_amounts(user)
     by_days = body.arrear_days is not None
     if not by_days and not can_amounts:
         raise HTTPException(status_code=403, detail="You can add arrears in days only. Enter the number of days instead of an amount.")
@@ -217,6 +224,8 @@ def _load(arrear_id: str) -> dict:
 
 @router.post("/{arrear_id}/approve")
 def approve_arrear(arrear_id: str, user: dict = Depends(require_permission("salary.edit"))):
+    if not can_enter_amounts(user):
+        raise HTTPException(status_code=403, detail="Approving an arrear needs access to payroll figures. Ask Accounts to approve it.")
     row = _load(arrear_id)
     if row["status"] != "pending":
         raise HTTPException(status_code=409, detail=f"Only pending arrears can be approved (this one is {row['status']})")
@@ -228,6 +237,8 @@ def approve_arrear(arrear_id: str, user: dict = Depends(require_permission("sala
 def cancel_arrear(arrear_id: str, body: ArrearCancel, user: dict = Depends(require_permission("salary.edit"))):
     """Cancel rather than delete: keeps the audit trail. A cancelled arrear
     stops counting in payroll immediately."""
+    if not can_enter_amounts(user):
+        raise HTTPException(status_code=403, detail="Cancelling an arrear needs access to payroll figures. Ask Accounts.")
     row = _load(arrear_id)
     if row["status"] == "cancelled":
         raise HTTPException(status_code=409, detail="Already cancelled")

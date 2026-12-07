@@ -81,9 +81,10 @@ function Detail({ r }) {
 
 export default function Arrears() {
   const { can } = useAuth();
-  const canEdit = can("salary.edit");
   const canAddDays = can("arrears.add_days");
   const canSeeMoney = can("payroll.view");
+  // Same rule as the server: a days-only person is held to days even if HR's role default has salary.edit on.
+  const canEdit = can("salary.edit") && (canSeeMoney || !canAddDays);
   const next = currentPayPeriod();
   const [tab, setTab] = useState("pending");
   const [payYear, setPayYear] = useState("");

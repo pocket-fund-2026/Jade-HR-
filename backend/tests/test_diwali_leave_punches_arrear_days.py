@@ -201,3 +201,28 @@ def test_register_absent_on_a_normal_day_is_still_absent():
     d = date(2026, 11, 12)
     rows = compute_daily_attendance(2026, 11, [], 8.0, overrides={d: _reg("A")}, date_range=(d, d))
     assert _day(rows, "2026-11-12")["status"] == "absent"
+
+
+def test_hr_with_salary_edit_default_but_days_only_grant_is_held_to_days(monkeypatch):
+    # Live setup for Laki: HR role default has salary.edit ON, payroll.view OFF, plus the arrears.add_days override.
+    held = {"salary.edit", "arrears.add_days"}
+    monkeypatch.setattr(arrears, "user_can", lambda u, *k: any(x in held for x in k))
+    laki = {"id": "laki", "role": "hr"}
+    assert arrears.can_enter_amounts(laki) is False
+    with pytest.raises(HTTPException) as e:
+        arrears.create_arrear(ArrearCreate(employee_id="e", pay_year=2026, pay_month=12, arrear_amount=500), laki)
+    assert e.value.status_code == 403
+    for fn, args in ((arrears.approve_arrear, ("a1",)), (arrears.cancel_arrear, ("a1", SimpleNamespace(reason="x")))):
+        with pytest.raises(HTTPException) as e:
+            fn(*args, laki)
+        assert e.value.status_code == 403
+
+
+def test_accounts_and_payroll_viewing_hr_can_still_enter_amounts(monkeypatch):
+    monkeypatch.setattr(arrears, "user_can", lambda u, *k: True)  # accounts: everything
+    assert arrears.can_enter_amounts({"id": "a", "role": "accounts"}) is True
+    held = {"salary.edit", "payroll.view", "arrears.add_days"}  # e.g. Nimit: payroll.view override
+    monkeypatch.setattr(arrears, "user_can", lambda u, *k: any(x in held for x in k))
+    assert arrears.can_enter_amounts({"id": "n", "role": "hr"}) is True
+    monkeypatch.setattr(arrears, "user_can", lambda u, *k: any(x in {"salary.edit"} for x in k))  # plain HR, no days grant
+    assert arrears.can_enter_amounts({"id": "h", "role": "hr"}) is True
