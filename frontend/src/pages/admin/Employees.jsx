@@ -195,7 +195,7 @@ export default function Employees({ mode = "active" }) {
     // (+ gross, when salary.view is granted) — lite=true skips ~30
     // salary/bank/compliance columns per row when we don't need them.
     api
-      .get("/api/employees", { params: canViewSalary ? undefined : { lite: true } })
+      .get("/api/employees", { params: canViewSalary ? { include_inactive: true } : { lite: true, include_inactive: true } })
       .then(({ data }) => setEmployees(data))
       .finally(() => setLoading(false));
   };

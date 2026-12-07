@@ -162,7 +162,7 @@ def require_accounts(user: dict = Depends(get_current_user)) -> dict:
 # call invalidate_permission_cache() so admin changes still apply immediately
 # rather than waiting out the TTL.
 _PERMISSION_CACHE_TTL = 30  # seconds
-MISSING_ROW_DEFAULTS = {"comp_off.manage": True}
+MISSING_ROW_DEFAULTS = {"comp_off.manage": True, "arrears.add_days": False}
 _hr_permissions_cache: dict[str, bool] | None = None
 _hr_permissions_cache_at = 0.0
 _override_cache: dict[str, tuple[float, dict[str, bool]]] = {}

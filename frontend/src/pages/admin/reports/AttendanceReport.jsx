@@ -79,6 +79,8 @@ function EditCellModal({ employee, day, onClose, onSaved, onReload, canCorrect }
   };
   const [inVal, setInVal] = useState(to24h(day.first_in));
   const [outVal, setOutVal] = useState(to24h(day.last_out));
+  // A finish after midnight lands on the next calendar day; a plain time box can't say that.
+  const [outNextDay, setOutNextDay] = useState(!!day.last_out_next_day || (!!day.last_out && !!day.first_in && day.last_out.slice(0, 10) > day.first_in.slice(0, 10)));
 
   const save = async () => {
     setError("");
@@ -110,6 +112,7 @@ function EditCellModal({ employee, day, onClose, onSaved, onReload, canCorrect }
         status_override: statusOverride,
         first_in: statusOverride === "present" && inVal ? `${inVal}:00` : null,
         last_out: statusOverride === "present" && outVal ? `${outVal}:00` : null,
+        last_out_next_day: statusOverride === "present" && !!outVal && outNextDay,
         note,
       });
       onSaved();
@@ -171,6 +174,10 @@ function EditCellModal({ employee, day, onClose, onSaved, onReload, canCorrect }
                 <input id="fld-148" type="time" value={outVal} onChange={(e) => setOutVal(e.target.value)}
                   className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm font-nums focus:outline-none focus:ring-2 focus:ring-jade-500" />
               </div>
+              <label htmlFor="fld-out-next" className="col-span-2 flex items-center gap-2 text-xs text-ink/80">
+                <input id="fld-out-next" type="checkbox" checked={outNextDay} onChange={(e) => setOutNextDay(e.target.checked)} />
+                Out time is after midnight (the next day)
+              </label>
             </div>
           )}
           <div>

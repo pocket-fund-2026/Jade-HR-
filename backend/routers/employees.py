@@ -39,13 +39,23 @@ LITE_FIELDS = "id,employee_code,first_name,last_name,is_active,department,design
 
 
 @router.get("")
-def list_employees(lite: bool = False, user: dict = Depends(require_permission("employees.view"))):
+def list_employees(lite: bool = False, include_inactive: bool = False, user: dict = Depends(require_permission("employees.view"))):
     # Most callers of this endpoint just need it for an id->name lookup
     # (a dropdown, a report filter) — lite=true skips salary/compliance/bank
     # columns and the salary.view permission check entirely.
+    # Deactivated employees stay out of every list, dropdown, search and
+    # dashboard until their access is switched back on. Only the Employees page's
+    # "Deactivated"/"Master" views ask for them (include_inactive=true), because
+    # that is where an inactive record is reactivated.
     if lite:
-        return attach_avatar_urls(supabase.table("hr_employees").select(LITE_FIELDS).order("first_name").execute().data)
-    resp = supabase.table("hr_employees").select("*").order("first_name").execute()
+        q = supabase.table("hr_employees").select(LITE_FIELDS)
+        if not include_inactive:
+            q = q.eq("is_active", True)
+        return attach_avatar_urls(q.order("first_name").execute().data)
+    q = supabase.table("hr_employees").select("*")
+    if not include_inactive:
+        q = q.eq("is_active", True)
+    resp = q.order("first_name").execute()
     # Compute once per request, not once per employee — user_can() re-queries
     # hr_permissions/hr_permission_overrides for any non-"accounts" role, so
     # calling it inside the loop turned a single request into 2x the
@@ -67,6 +77,7 @@ def recent_additions(days: int = 3, user: dict = Depends(require_permission("emp
         supabase.table("hr_employees")
         .select("id,employee_code,first_name,last_name,location,created_at")
         .eq("role", "employee")
+        .eq("is_active", True)
         .gte("created_at", since)
         .order("created_at", desc=True)
         .execute()

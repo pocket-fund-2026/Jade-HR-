@@ -1,5 +1,5 @@
 import base64
-from datetime import date as date_type, datetime, timezone
+from datetime import date as date_type, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -655,6 +655,9 @@ def upsert_attendance_override(
         "status_override": body.status_override,
         "first_in": body.first_in.isoformat() if body.first_in else None,
         "last_out": body.last_out.isoformat() if body.last_out else None,
+        # Past-midnight finish: the out time belongs to the next calendar day. Always written
+        # (None clears a stale value when the correction is re-saved as a same-day out).
+        "last_out_date": (body.date + timedelta(days=1)).isoformat() if (body.last_out and body.last_out_next_day) else None,
         "note": body.note or "Manual correction",
         "verification_source": body.verification_source,
         "created_by": admin["id"],

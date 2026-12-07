@@ -46,7 +46,7 @@ const navItems = [
   { to: "/admin/payroll", label: "Payroll & OT", icon: Receipt, permission: "payroll.view", sectionBreak: true, group: "Payroll & Finance" },
   { to: "/admin/payslip-approvals", label: "Payslip approvals", icon: Stamp, badgeKey: "payslipApprovals", permission: "payslip_approvals.manage", group: "Payroll & Finance" },
   { to: "/admin/reports", label: "Reports", icon: FileBarChart, permission: ["payroll.view", "attendance.restricted_reports"], group: "Payroll & Finance" },
-  { to: "/admin/arrears", label: "Arrears", icon: Coins, permission: "payroll.view", group: "Payroll & Finance" },
+  { to: "/admin/arrears", label: "Arrears", icon: Coins, permission: ["payroll.view", "arrears.add_days"], group: "Payroll & Finance" },
   { to: "/admin/loans", label: "Loan requests", icon: Wallet, badgeKey: "loans", permission: "loans.manage", group: "Payroll & Finance" },
 
   // Documents & Compliance

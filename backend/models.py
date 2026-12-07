@@ -166,6 +166,8 @@ class AttendanceOverrideUpsert(BaseModel):
     status_override: str  # present | absent | half_day
     first_in: Optional[time] = None
     last_out: Optional[time] = None
+    # True when last_out is on the NEXT calendar day (finished after midnight).
+    last_out_next_day: bool = False
     note: str = ""
     # v3 doc §6/§17 — missed-punch verification source. There's no CCTV feed
     # integration here; this just records HOW HR established the time being
@@ -930,7 +932,11 @@ class ArrearCreate(BaseModel):
     employee_id: str
     pay_year: int
     pay_month: int = Field(ge=1, le=12)
-    arrear_amount: float
+    arrear_amount: float = 0
+    # Arrears can be entered as a number of days instead of an amount; the amount is
+    # worked out server-side from the employee's own pay, so the person entering
+    # days never needs (or sees) salary figures. Half days allowed (0.5).
+    arrear_days: float | None = Field(default=None, gt=0, le=31)
     tds_amount: float = Field(default=0, ge=0)
     reason: str = "other"
     period_from: date | None = None

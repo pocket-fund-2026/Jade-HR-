@@ -278,7 +278,7 @@ export default function App() {
             <Route path="reports/ctc-as-per-salary" element={<RequirePermission anyOf={["payroll.view"]}><CtcAsPerSalaryReport /></RequirePermission>} />
             <Route path="reports/salary-components" element={<RequirePermission anyOf={["payroll.view"]}><SalaryComponentsReport /></RequirePermission>} />
             <Route path="reports/ctc-as-per-payslip" element={<RequirePermission anyOf={["payroll.view"]}><CtcAsPerPayslipReport /></RequirePermission>} />
-            <Route path="arrears" element={<RequirePermission anyOf={["payroll.view"]}><Arrears /></RequirePermission>} />
+            <Route path="arrears" element={<RequirePermission anyOf={["payroll.view", "arrears.add_days"]}><Arrears /></RequirePermission>} />
             <Route path="reports/arrears" element={<RequirePermission anyOf={["payroll.view"]}><ArrearDetailsReport /></RequirePermission>} />
             <Route path="reports/salary-paid" element={<RequirePermission anyOf={["payroll.view"]}><SalaryPaidReport /></RequirePermission>} />
             <Route path="reports/full-and-final" element={<RequirePermission anyOf={["payroll.view"]}><FullAndFinalReport /></RequirePermission>} />

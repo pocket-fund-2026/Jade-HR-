@@ -39,7 +39,7 @@ async function exportExcel(rows) {
     "Employee Code": r.employee_code, "Name": r.name, "Location": r.location,
     "Paid in pay month": monthLabel(r.pay_year, r.pay_month), "Reason": ARREAR_REASONS[r.reason] || r.reason,
     "Relates from": r.period_from || "", "Relates to": r.period_to || "",
-    "Arrear": r.arrear_amount, "TDS": r.tds_amount, "Net payable": r.net_effect, "Status": r.status,
+    "Days": r.arrear_days ?? "", "Arrear": r.arrear_amount, "TDS": r.tds_amount, "Net payable": r.net_effect, "Status": r.status,
     "Remarks": r.remarks, "Entered by": r.created_by_name, "Entered on": r.created_at ? r.created_at.slice(0, 10) : "",
     "Approved by": r.approved_by_name, "Approved on": r.approved_at ? r.approved_at.slice(0, 10) : "",
     "Cancelled by": r.cancelled_by_name, "Cancel reason": r.cancel_reason || "",
@@ -67,9 +67,10 @@ function Detail({ r }) {
       {row("Paid in", `${monthLabel(r.pay_year, r.pay_month)} payroll`)}
       {row("Reason", ARREAR_REASONS[r.reason] || r.reason)}
       {row("Relates to", r.period_from ? `${formatFullDate(r.period_from)}${r.period_to && r.period_to !== r.period_from ? ` to ${formatFullDate(r.period_to)}` : ""}` : "")}
-      {row("Arrear", formatINR(r.arrear_amount))}
+      {row("Days", r.arrear_days ? `${r.arrear_days}` : "")}
+      {row("Arrear", r.arrear_amount == null ? "" : formatINR(r.arrear_amount))}
       {row("TDS withheld", r.tds_amount ? formatINR(r.tds_amount) : "")}
-      {row("Net payable", formatINR(r.net_effect))}
+      {row("Net payable", r.net_effect == null ? "" : formatINR(r.net_effect))}
       {row("Remarks", r.remarks)}
       {row("Entered", r.created_by_name ? `${r.created_by_name}${r.created_at ? `, ${stamp(r.created_at)}` : ""}` : "")}
       {row("Approved", r.approved_by_name ? `${r.approved_by_name}${r.approved_at ? `, ${stamp(r.approved_at)}` : ""}` : "")}
@@ -81,6 +82,8 @@ function Detail({ r }) {
 export default function Arrears() {
   const { can } = useAuth();
   const canEdit = can("salary.edit");
+  const canAddDays = can("arrears.add_days");
+  const canSeeMoney = can("payroll.view");
   const next = currentPayPeriod();
   const [tab, setTab] = useState("pending");
   const [payYear, setPayYear] = useState("");
@@ -162,19 +165,19 @@ export default function Arrears() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          {canEdit && <button onClick={() => setShowAdd(true)} className="flex items-center gap-2 bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors"><Plus size={15} /> Add arrear</button>}
+          {(canEdit || canAddDays) && <button onClick={() => setShowAdd(true)} className="flex items-center gap-2 bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors"><Plus size={15} /> {canEdit ? "Add arrear" : "Add arrear (days)"}</button>}
           <ExportButton onExport={() => exportExcel(shown)} disabled={!shown.length} variant="secondary" />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+      {canSeeMoney && <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
         <Stat label={`Awaiting approval (${cnt(filtered, "pending")})`} value={formatINR(sum(filtered, "pending"))} accent="border-ochre-500" />
         <Stat label={`Approved, to be paid (${cnt(filtered, "approved")})`} value={formatINR(sum(filtered, "approved"))} accent="border-jade-500" />
         <Stat label={`Next payroll: ${monthLabel(next.year, next.month)}`} value={formatINR(sum(nextRows, "approved"))} sub={`${cnt(nextRows, "approved")} approved · ${formatINR(sum(nextRows, "pending"))} still pending`} />
         <Stat label="Cancelled" value={cnt(filtered, "cancelled")} sub="not paid" />
-      </div>
+      </div>}
 
-      {(byMonth.length > 0 || byReason.length > 0) && (
+      {canSeeMoney && (byMonth.length > 0 || byReason.length > 0) && (
         <div className="grid lg:grid-cols-3 gap-4 mb-6">
           <div className="lg:col-span-2 bg-paper rounded-sm shadow-card overflow-x-auto">
             <p className="px-4 pt-3 text-xs font-semibold text-ink/70">By pay month (cancelled excluded)</p>
@@ -248,8 +251,8 @@ export default function Arrears() {
                   <td className="px-4 py-3 text-xs">{r.period_from ? `${formatFullDate(r.period_from)}${r.period_to && r.period_to !== r.period_from ? ` – ${formatFullDate(r.period_to)}` : ""}` : "—"}</td>
                   <td className="px-4 py-3 font-nums">{monthLabel(r.pay_year, r.pay_month)}</td>
                   <td className="px-4 py-3">{ARREAR_REASONS[r.reason] || r.reason}</td>
-                  <td className="px-4 py-3 text-right font-nums font-semibold">{formatINR(r.arrear_amount)}</td>
-                  <td className="px-4 py-3 text-right font-nums font-semibold text-jade-700">{formatINR(r.net_effect)}</td>
+                  <td className="px-4 py-3 text-right font-nums font-semibold">{r.arrear_amount == null ? (r.arrear_days ? `${r.arrear_days} day${r.arrear_days === 1 ? "" : "s"}` : "—") : <>{formatINR(r.arrear_amount)}{r.arrear_days ? <span className="block text-[11px] font-normal text-ink/60">{r.arrear_days} day{r.arrear_days === 1 ? "" : "s"}</span> : null}</>}</td>
+                  <td className="px-4 py-3 text-right font-nums font-semibold text-jade-700">{r.net_effect == null ? "—" : formatINR(r.net_effect)}</td>
                   <td className="px-4 py-3"><span className={`inline-block px-2 py-0.5 rounded-sm text-xs font-semibold capitalize ${STATUS_STYLE[r.status]}`}>{r.status}</span></td>
                   {canEdit && (
                     <td className="px-4 py-3 whitespace-nowrap">
@@ -261,7 +264,7 @@ export default function Arrears() {
                 {open === r.id && <tr className="border-b border-ink/[0.06] bg-manila/30"><td></td><td colSpan={8} className="px-4 py-3"><Detail r={r} /></td></tr>}
                 {cancelling?.id === r.id && (
                   <tr className="border-b border-ink/[0.06] bg-rust-50/40"><td></td><td colSpan={8} className="px-4 py-3">
-                    <p className="text-xs text-ink/80 mb-2">Cancel the {formatINR(r.arrear_amount)} arrear for {r.name}? It will not be paid.</p>
+                    <p className="text-xs text-ink/80 mb-2">Cancel the {r.arrear_amount == null ? "" : formatINR(r.arrear_amount) + " "}arrear for {r.name}? It will not be paid.</p>
                     <div className="flex flex-wrap gap-3 items-center">
                       <input aria-label="Cancel reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason (optional)" className="flex-1 min-w-[220px] rounded-sm border border-ink/15 bg-paper px-3 py-1.5 text-sm" />
                       <button disabled={busy} onClick={confirmCancel} className="text-sm font-semibold text-rust-500 hover:underline disabled:opacity-50">Cancel arrear</button>
@@ -275,7 +278,7 @@ export default function Arrears() {
         </table>
       </div>
 
-      {showAdd && <AddArrearModal employees={employees} onClose={() => setShowAdd(false)} onSaved={() => { setShowAdd(false); load(); }} />}
+      {showAdd && <AddArrearModal employees={employees} daysOnly={!canEdit} onClose={() => setShowAdd(false)} onSaved={() => { setShowAdd(false); load(); }} />}
     </div>
   );
 }

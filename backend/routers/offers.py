@@ -133,9 +133,11 @@ def send_for_approval(letter_id: str, body: SendForApproval, user: dict = Depend
             raise HTTPException(status_code=400, detail=f"No employee with a work email found for ID {approver_ref}")
         approver_ref = approver_person["email"]
     approver = (approver_ref or DEFAULT_APPROVER).strip().lower()
-    if approver_person is None and approver != DEFAULT_APPROVER.lower():
-        found = supabase.table("hr_employees").select("id,first_name,last_name,email,designation").ilike("email", approver.replace("%", "").replace("_", "\\_")).limit(1).execute().data
-        approver_person = (found or [None])[0]
+    if approver_person is None:
+        # An email can sit on more than one row (e.g. an inactive test record), so prefer the active employee.
+        found = supabase.table("hr_employees").select("id,first_name,last_name,email,designation,is_active").ilike("email", approver.replace("%", "").replace("_", "\\_")).execute().data or []
+        found.sort(key=lambda r: not r.get("is_active"))
+        approver_person = found[0] if found else None
     candidate = body.candidate_email.strip().lower()
     if not EMAIL_RE.match(approver) or not EMAIL_RE.match(candidate):
         raise HTTPException(status_code=400, detail="Enter valid approver and candidate email addresses")

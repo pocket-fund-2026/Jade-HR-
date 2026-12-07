@@ -946,9 +946,11 @@ def test_closed_holiday_is_paid_h_for_retail_even_if_punched_or_corrected():
 
 
 def test_other_stores_retail_still_get_no_closed_holiday():
-    hol = _hol("2026-11-09", "closed")
+    hol = _hol("2026-11-12", "closed")
     rows = _store_rows([], hol, location="Madhu Estate, Mumbai")
-    assert rows["2026-11-09"]["status"] == "absent"
+    assert rows["2026-11-12"]["status"] == "absent"
+    # ...except Diwali (9 and 10 Nov 2026), a paid holiday for every employee (HR, 7 Dec 2026)
+    assert _store_rows([], _hol("2026-11-09", "closed"), location="Madhu Estate, Mumbai")["2026-11-09"]["status"] == "holiday"
 
 
 def test_open_till_4pm_full_day_if_worked_half_day_lost_if_not():
@@ -973,10 +975,12 @@ def test_pedder_road_monthly_pay_for_nov_7_and_9():
     daily = {r["date"]: r for r in s["daily"]}
     assert daily["2026-11-09"]["status"] == "holiday"
     assert daily["2026-11-07"]["status"] == "half_day"
-    # Same month at another retail store (no store-calendar rule): Nov 7 and 9 are plain absences.
+    # Same month at another retail store (no store-calendar rule): Nov 7 is a plain absence. Nov 9
+    # (Diwali) is now a paid holiday for every employee, so only the Nov 7 half day differs.
     other = compute_monthly_summary({**emp, "location": "Madhu Estate, Mumbai"}, 2026, 11, [], holidays=hol)
-    assert round(s["paid_days"] - other["paid_days"], 1) == 1.5  # Nov 9 paid H (1) + Nov 7 half day (0.5)
-    assert round(other["without_pay_days"] - s["without_pay_days"], 1) == 1.5
+    assert {r["date"]: r for r in other["daily"]}["2026-11-09"]["status"] == "holiday"
+    assert round(s["paid_days"] - other["paid_days"], 1) == 0.5  # Nov 7 half day (0.5)
+    assert round(other["without_pay_days"] - s["without_pay_days"], 1) == 0.5
 
 
 def test_missed_clock_out_correction_keeps_the_real_punch_in():

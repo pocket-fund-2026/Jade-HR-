@@ -325,6 +325,22 @@ def _holidays_for_employee(all_holidays: list[dict], employee_location: str | No
 HOLIDAY_ALL_STAFF_LOCATIONS = ("pedder road",)
 
 
+# Diwali 2026 (HR, 7 Dec 2026): 9 and 10 Nov are a paid holiday for EVERY employee at
+# every location, factory and retail included. Previously a closed day only reached the
+# corporate roster, so retail/factory staff with no punch were marked Absent on those two
+# days. Anyone who did work the day keeps their punches and shows Present.
+DIWALI_ALL_STAFF_HOLIDAYS = {date(2026, 11, 9): "Diwali (Govardhan Puja)", date(2026, 11, 10): "Diwali"}
+
+
+def _leave_row_with_punches(base: dict, punches: list[datetime]) -> dict:
+    """An approved-leave day keeps its leave status and pay, but still shows the in/out time
+    when the employee did punch that day (informational only: hours/OT stay zero)."""
+    real = [p for p in punches if p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF]
+    if not real:
+        return base
+    return {**base, "first_in": real[0].isoformat(), "last_out": real[-1].isoformat() if len(real) > 1 else None, "punched_on_leave": True}
+
+
 def holiday_applies_to_all_staff(employee_location: str | None) -> bool:
     loc = (employee_location or "").lower()
     return any(name in loc for name in HOLIDAY_ALL_STAFF_LOCATIONS)
@@ -968,6 +984,16 @@ def compute_daily_attendance(
             d += timedelta(days=1)
             continue
 
+        if d in DIWALI_ALL_STAFF_HOLIDAYS and d <= today and not is_register_day:
+            real_punches = [p for p in by_day.get(d, []) if p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF]
+            if not real_punches:
+                rows.append({
+                    "date": d.isoformat(), "first_in": None, "last_out": None, "hours_worked": 0.0, "ot_hours": 0.0,
+                    "status": "holiday", "late": False, "holiday_description": DIWALI_ALL_STAFF_HOLIDAYS[d],
+                })
+                d += timedelta(days=1)
+                continue
+
         if d in wfh_days:
             # Doc §25: 50% pay, contingent on the Reporting Manager's
             # completion confirmation — the caller only puts a date in this
@@ -996,7 +1022,7 @@ def compute_daily_attendance(
         if d in leaves and leaves[d] == "half_day":
             # Approved Half Day leave: reuses the "half_day" status so the
             # monthly summary pays 0.5 and books 0.5 without-pay.
-            rows.append({
+            rows.append(_leave_row_with_punches({
                 "date": d.isoformat(),
                 "first_in": None,
                 "last_out": None,
@@ -1005,12 +1031,12 @@ def compute_daily_attendance(
                 "status": "half_day",
                 "leave_type": "half_day",
                 "late": False,
-            })
+            }, by_day.get(d, [])))
             d += timedelta(days=1)
             continue
 
         if d in leaves:
-            rows.append({
+            rows.append(_leave_row_with_punches({
                 "date": d.isoformat(),
                 "first_in": None,
                 "last_out": None,
@@ -1019,7 +1045,7 @@ def compute_daily_attendance(
                 "status": "leave",
                 "leave_type": leaves[d],
                 "late": False,
-            })
+            }, by_day.get(d, [])))
             d += timedelta(days=1)
             continue
 

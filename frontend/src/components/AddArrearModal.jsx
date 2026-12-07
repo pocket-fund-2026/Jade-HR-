@@ -27,13 +27,17 @@ const input = "w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2.5 t
 // Arrear entry for Accounts. Pending until approved; only APPROVED arrears
 // reach net pay / payslip / bank transfer, in the pay month chosen here.
 // Props: employee (preset, optional) | employees (picker list), defaultPeriod.
-export default function AddArrearModal({ employee, employees, defaultPeriod, onClose, onSaved }) {
+export default function AddArrearModal({ employee, employees, defaultPeriod, daysOnly = false, onClose, onSaved }) {
   const start = defaultPeriod || currentPayPeriod();
   const [employeeId, setEmployeeId] = useState(employee?.employee_id || employee?.id || "");
   const [payYear, setPayYear] = useState(start.year);
   const [payMonth, setPayMonth] = useState(start.month);
   const [reason, setReason] = useState("other");
   const [amount, setAmount] = useState("");
+  // Days mode: the amount is worked out on the server from the employee's own pay.
+  const [mode, setMode] = useState("days");
+  const [days, setDays] = useState("");
+  const byDays = daysOnly || mode === "days";
   const [tds, setTds] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -72,12 +76,15 @@ export default function AddArrearModal({ employee, employees, defaultPeriod, onC
     setError("");
     if (!employeeId) return setError("Select an employee");
     const amt = Number(amount);
-    if (!amt) return setError("Enter an arrear amount");
+    const nDays = Number(days);
+    if (byDays) {
+      if (!(nDays > 0) || nDays > 31) return setError("Enter the number of days, between 0.5 and 31");
+    } else if (!amt) return setError("Enter an arrear amount");
     setBusy(true);
     try {
       await api.post("/api/arrears", {
         employee_id: employeeId, pay_year: Number(payYear), pay_month: Number(payMonth),
-        arrear_amount: amt, tds_amount: Number(tds) || 0, reason,
+        ...(byDays ? { arrear_days: nDays } : { arrear_amount: amt, tds_amount: Number(tds) || 0 }), reason,
         period_from: from || null, period_to: to || null, remarks, approve_now: approveNow,
       });
       onSaved();
@@ -143,7 +150,14 @@ export default function AddArrearModal({ employee, employees, defaultPeriod, onC
             </div>
           </div>
 
-          <div className="border border-ink/10 rounded-sm">
+          {!daysOnly && (
+            <div className="flex gap-4 text-sm" role="radiogroup" aria-label="Enter arrear as">
+              <label className="flex items-center gap-2"><input type="radio" name="arrear_mode" checked={mode === "days"} onChange={() => setMode("days")} /> In days</label>
+              <label className="flex items-center gap-2"><input type="radio" name="arrear_mode" checked={mode === "amount"} onChange={() => setMode("amount")} /> As an amount (₹)</label>
+            </div>
+          )}
+
+          {!byDays && (<div className="border border-ink/10 rounded-sm">
             <button type="button" onClick={() => setCalc((c) => ({ ...c, open: !c.open }))} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-ledger-800 hover:bg-manila/50">
               <Calculator size={14} /> Calculate from a salary revision
             </button>
@@ -183,8 +197,15 @@ export default function AddArrearModal({ employee, employees, defaultPeriod, onC
                 )}
               </div>
             )}
-          </div>
+          </div>)}
 
+          {byDays ? (
+            <div>
+              <label htmlFor="arrear_days" className={label}>Arrear days</label>
+              <input id="arrear_days" type="number" step="0.5" min="0.5" max="31" value={days} onChange={(e) => setDays(e.target.value)} className={`${input} font-nums`} placeholder="e.g. 2 or 0.5" required />
+              <p className="text-[11px] text-ink/60 mt-1.5">Days of pay owed. The amount is calculated from the employee’s salary when you save{daysOnly ? " and goes to Accounts for approval" : ""}; it is never shown here{daysOnly ? "" : " until approved"}.</p>
+            </div>
+          ) : (<>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="arrear_amount" className={label}>Arrear amount (₹)</label>
@@ -196,16 +217,17 @@ export default function AddArrearModal({ employee, employees, defaultPeriod, onC
             </div>
           </div>
           <p className="text-[11px] text-ink/60 -mt-2">No <abbr className="acr">PF</abbr>/<abbr className="acr">ESIC</abbr> is charged on arrears. <abbr className="acr">TDS</abbr> is not recalculated automatically — enter what should be withheld. A negative amount recovers an overpayment.</p>
+          </>)}
 
           <div>
             <label htmlFor="arrear_remarks" className={label}>Remarks</label>
             <textarea id="arrear_remarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. Increment effective 1 Aug, applied in October payroll" className={`${input} min-h-[60px]`} />
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-ink">
+          {!daysOnly && <label className="flex items-center gap-2 text-sm text-ink">
             <input type="checkbox" checked={approveNow} onChange={(e) => setApproveNow(e.target.checked)} className="w-4 h-4 accent-jade-600" />
             Approve immediately <span className="text-ink/60 text-xs">(otherwise it waits as Pending and is not paid)</span>
-          </label>
+          </label>}
 
           {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5">{error}</p>}
 
