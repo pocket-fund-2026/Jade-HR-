@@ -278,10 +278,12 @@ def list_all_comp_off(
             supabase.table("hr_employees")
             .select("id,employee_code,first_name,last_name,department,location")
             .in_("id", list({r["employee_id"] for r in rows}))
+            .eq("is_active", True)  # deactivated employees stay off every screen until reactivated
             .execute()
             .data
         ) or []
     } if rows else {}
+    rows = [r for r in rows if r["employee_id"] in employees]
     leave_ids = list({r["used_in_leave_request_id"] for r in rows if r.get("used_in_leave_request_id")})
     leaves = {
         l["id"]: l for l in (

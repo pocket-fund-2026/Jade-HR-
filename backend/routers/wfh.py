@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from idempotency import find_recent_duplicate
 from auth import get_current_user, my_report_ids, require_permission, user_can, ensure_applications_open
-from database import supabase
+from database import drop_inactive, supabase
 from paging import fetch_all_paged
 from workflow_log import record_step
 from models import WFHCompletionConfirm, WFHRequestCreate, WFHResolve
@@ -79,7 +79,7 @@ def create_wfh_request(body: WFHRequestCreate, user: dict = Depends(get_current_
     return inserted.data[0]
 
 
-EMPLOYEE_JOIN = "*, hr_employees!hr_wfh_requests_employee_id_fkey(first_name,last_name,employee_code,location)"
+EMPLOYEE_JOIN = "*, hr_employees!hr_wfh_requests_employee_id_fkey(first_name,last_name,employee_code,location,is_active)"
 
 
 @router.get("/mine")
@@ -96,7 +96,7 @@ def list_wfh_requests(status: str | None = None, user: dict = Depends(require_pe
     q = supabase.table("hr_wfh_requests").select(EMPLOYEE_JOIN).order("start_date", desc=True)
     if status:
         q = q.eq("status", status)
-    return q.execute().data
+    return drop_inactive(q.execute().data)
 
 
 @router.get("/my-team")

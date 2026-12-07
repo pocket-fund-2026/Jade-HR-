@@ -765,7 +765,7 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
         letter_type: template.letter_type,
         employee_id: mode === "existing" ? (employeeId || null) : null,
         // Raw values — the backend escapes them and wraps the multi-line ones.
-        field_values: Object.fromEntries(template.tokens.map((t) => [t, fieldValues[t] || ""])),
+        field_values: { ...Object.fromEntries(template.tokens.map((t) => [t, fieldValues[t] || ""])), signatory_email: fieldValues.signatory_email || "" },
         clauses: clauses.filter((c) => c.included).map((c) => ({ title: c.title, body: c.body })),
         ...(editedHtml !== null ? { rendered_body: editedHtml } : {}),
       });
@@ -838,7 +838,28 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
               <fieldset key={g.title} className="p-5 space-y-4">
                 <legend className="sr-only">{g.title}</legend>
                 <p className="font-display text-base text-ink">{g.title}</p>
-                {g.keys.map((token) => (
+                {g.keys.includes("signatory_name") && (
+                  <div>
+                    <label className={labelCls}>Signatory from Team JADE</label>
+                    <select aria-label="Signatory" value={fieldValues.signatory_email || ""} onChange={(e) => {
+                      // Keep the live preview in step; the server re-derives the printed name/title from the employee record.
+                      const emp = employees.find((x) => x.employee_code === e.target.value);
+                      setFieldValues((prev) => ({
+                        ...prev,
+                        signatory_email: e.target.value,
+                        signatory_name: emp ? `${emp.first_name} ${emp.last_name || ""}`.trim() : "Nimit Bavishi",
+                        signatory_title: emp ? (emp.designation || prev.signatory_title) : "Head - HR",
+                      }));
+                    }} className={inputCls}>
+                      <option value="">Default: Nimit Bavishi, Head - HR</option>
+                      {employees.filter((e) => e.is_active).map((e) => (
+                        <option key={e.id} value={e.employee_code}>{e.employee_code} - {e.first_name} {e.last_name || ""}{e.designation ? `, ${e.designation}` : ""}</option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-ink/50 mt-1">The name and designation printed under the signature are taken from this person's employee record, not typed in.</p>
+                  </div>
+                )}
+                {g.keys.filter((token) => token !== "signatory_name" && token !== "signatory_title").map((token) => (
                   <div key={token}>
                     <label className={labelCls}>{TOKEN_LABELS[token] || token.replace(/_/g, " ")}</label>
                     <FieldInput token={token} value={fieldValues[token] || ""} onChange={(v) => setField(token, v)} />

@@ -27,6 +27,7 @@ async function exportExcel(rows) {
     "Reason": ARREAR_REASONS[r.reason] || r.reason,
     "Relates From": r.period_from || "",
     "Relates To": r.period_to || "",
+    "Days": r.arrear_days ?? "",
     "Arrear Amount": r.arrear_amount,
     "TDS": r.tds_amount,
     "Net Payable": r.net_effect,

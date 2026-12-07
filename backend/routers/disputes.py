@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from idempotency import find_recent_duplicate
 from auth import get_current_user, my_report_ids, require_permission, ensure_applications_open
-from database import maybe_single_data, supabase
+from database import drop_inactive, maybe_single_data, supabase
 from workflow_log import record_step
 import dispute_policy
 import os
@@ -294,11 +294,12 @@ def my_disputes(user: dict = Depends(get_current_user)):
 @router.get("/disputes")
 def list_disputes(status: str | None = Query(None), admin: dict = Depends(require_permission("disputes.manage"))):
     query = supabase.table("hr_attendance_disputes").select(
-        "*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code,location,department)"
+        "*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code,location,department,is_active)"
     )
     if status:
         query = query.eq("status", status)
     resp = query.order("created_at", desc=True).execute()
+    resp.data = drop_inactive(resp.data)
     urls = _signed_urls([r.get("photo_path") for r in resp.data])
     for r in resp.data:
         r["photo_url"] = urls.get(r.get("photo_path"))
@@ -664,7 +665,13 @@ def upsert_attendance_override(
         # last-edited stamp: lets a correction made after an attendance register was loaded outrank that register
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    supabase.table("hr_attendance_overrides").upsert(override_row, on_conflict="employee_id,date").execute()
+    try:
+        supabase.table("hr_attendance_overrides").upsert(override_row, on_conflict="employee_id,date").execute()
+    except Exception as e:
+        if "last_out_date" not in str(e) or body.last_out_next_day:
+            raise
+        override_row.pop("last_out_date", None)  # sql/097 not applied: a same-day correction still saves
+        supabase.table("hr_attendance_overrides").upsert(override_row, on_conflict="employee_id,date").execute()
     record_step(
         "attendance_override", f"{employee_id}:{override_row['date']}", "corrected", admin, employee_id=employee_id,
         basis={"date": override_row["date"], "status_override": body.status_override,

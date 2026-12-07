@@ -48,8 +48,9 @@ def collect(today: date | None = None) -> dict:
     items = {"leave": [], "disputes": [], "aip": [], "wfh": []}
 
     leave = (supabase.table("hr_leave_requests")
-             .select("*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code)")
+             .select("*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,is_active)")
              .eq("status", "pending").order("created_at").execute().data) or []
+    leave = [r for r in leave if (r.get("hr_employees") or {}).get("is_active", True)]
     for r in leave:
         waited = _age_days(r, today)
         past = r["end_date"] < today.isoformat()
@@ -61,8 +62,9 @@ def collect(today: date | None = None) -> dict:
                 "why": "dates already passed, still undecided" if past else f"waiting {waited} days for the approver"})
 
     disputes = (supabase.table("hr_attendance_disputes")
-                .select("*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code)")
+                .select("*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code,is_active)")
                 .eq("status", "pending").order("created_at").execute().data) or []
+    disputes = [r for r in disputes if (r.get("hr_employees") or {}).get("is_active", True)]
     for r in disputes:
         waited = _age_days(r, today)
         if waited > DISPUTE_ESCALATE_DAYS:
@@ -70,8 +72,9 @@ def collect(today: date | None = None) -> dict:
             items["disputes"].append({"id": r["id"], "who": f"{_name(e)} ({e.get('employee_code', '')})", "date": r.get("date"),
                                       "waiting_days": waited, "why": f"waiting {waited} days"})
 
-    aips = supabase.table("hr_aip_records").select("*, hr_employees!hr_aip_records_employee_id_fkey(first_name,last_name,employee_code)") \
+    aips = supabase.table("hr_aip_records").select("*, hr_employees!hr_aip_records_employee_id_fkey(first_name,last_name,employee_code,is_active)") \
         .eq("status", "active").execute().data or []
+    aips = [r for r in aips if (r.get("hr_employees") or {}).get("is_active", True)]
     for r in aips:
         rec = aip_recommendation(r, today)
         if rec:

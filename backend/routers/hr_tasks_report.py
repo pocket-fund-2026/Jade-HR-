@@ -32,10 +32,11 @@ def _age_days(iso: str | None, until: date) -> int | None:
 def hr_tasks_report(user: dict = Depends(require_hr_role)):
     tasks = (
         supabase.table("hr_tasks")
-        .select("*, assignee:hr_employees!hr_tasks_assigned_to_fkey(first_name,last_name,employee_code)")
+        .select("*, assignee:hr_employees!hr_tasks_assigned_to_fkey(first_name,last_name,employee_code,is_active)")
         .execute()
         .data
     ) or []
+    tasks = [t for t in tasks if (t.get("assignee") or {}).get("is_active", True)]
     today = date.today()
 
     open_tasks = [t for t in tasks if t["status"] != "done"]

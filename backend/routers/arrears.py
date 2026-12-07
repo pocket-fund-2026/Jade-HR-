@@ -94,7 +94,7 @@ def list_arrears(
         ids |= {r[key] for r in rows if r.get(key)}
     people = (
         supabase.table("hr_employees")
-        .select("id,employee_code,first_name,last_name,location")
+        .select("id,employee_code,first_name,last_name,location,is_active")
         .in_("id", list(ids))
         .execute()
         .data
@@ -108,7 +108,7 @@ def list_arrears(
     result = []
     for r in rows:
         e = by_id.get(r["employee_id"])
-        if not e:
+        if not e or not e.get("is_active"):  # deactivated employees stay off every screen until reactivated
             continue
         days, plain_remarks = split_days(r.get("remarks"))
         row = {
@@ -150,7 +150,7 @@ def create_arrear(body: ArrearCreate, user: dict = Depends(require_permission("s
         raise HTTPException(status_code=400, detail=f"Reason must be one of: {', '.join(REASONS)}")
     if not by_days and not body.arrear_amount:
         raise HTTPException(status_code=400, detail="Arrear amount cannot be zero")
-    if body.tds_amount and body.tds_amount > abs(body.arrear_amount):
+    if not by_days and body.tds_amount and body.tds_amount > abs(body.arrear_amount):
         raise HTTPException(status_code=400, detail="TDS cannot exceed the arrear amount")
     if body.period_from and body.period_to and body.period_to < body.period_from:
         raise HTTPException(status_code=400, detail="'Relates to' end date is before its start date")

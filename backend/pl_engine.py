@@ -168,7 +168,10 @@ def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, 
         while d <= e:
             leave_days.add(d)
             d += timedelta(days=1)
+    from payroll import DIWALI_ALL_STAFF_HOLIDAYS  # a paid holiday for everyone: leave booked on it costs no PL
     for d in leave_days:
+        if d in DIWALI_ALL_STAFF_HOLIDAYS:
+            continue
         pending.append({"date": d, "order": 2, "kind": "leave", "amount": -1.0, "desc": "Paid Leave"})
     pending.sort(key=lambda e: (e["date"], e["order"]))
 

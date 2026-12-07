@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 import email_service
 from idempotency import find_recent_duplicate
 from auth import get_current_user, my_report_ids, require_permission, user_can, ensure_applications_open
-from database import maybe_single_data, supabase
+from database import drop_inactive, maybe_single_data, supabase
 from paging import fetch_all_paged
 from workflow_log import record_step
 from config import IST
@@ -884,12 +884,14 @@ def my_leave_balance(user: dict = Depends(get_current_user)):
 @router.get("/leave-requests")
 def list_leave_requests(status: str | None = Query(None), admin: dict = Depends(require_permission("leave.manage"))):
     query = supabase.table("hr_leave_requests").select(
-        "*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,location,department)"
+        "*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,location,department,is_active)"
     )
     if status:
         query = query.eq("status", status)
     resp = query.order("created_at", desc=True).execute()
-    return _attach_proof_urls(_attach_reporting_manager(resp.data or []))
+    # Deactivated employees stay off every screen until their access is switched back on.
+    rows = drop_inactive(resp.data or [])
+    return _attach_proof_urls(_attach_reporting_manager(rows))
 
 
 def _attach_reporting_manager(requests: list[dict]) -> list[dict]:
@@ -947,13 +949,13 @@ def my_team_leave_requests(status: str | None = Query(None), user: dict = Depend
 
     query = (
         supabase.table("hr_leave_requests")
-        .select("*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,location)")
+        .select("*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,location,is_active)")
         .in_("employee_id", report_ids)
     )
     if status:
         query = query.eq("status", status)
     resp = query.order("created_at", desc=True).execute()
-    return _attach_proof_urls(resp.data)
+    return _attach_proof_urls(drop_inactive(resp.data))
 
 
 @router.get("/me/team-members")
@@ -970,6 +972,7 @@ def my_team_members(user: dict = Depends(get_current_user)):
         supabase.table("hr_employees")
         .select("id,employee_code,first_name,last_name,designation,department,location,role,is_active,avatar_path")
         .in_("id", report_ids)
+        .eq("is_active", True)
         .order("first_name")
         .execute()
     )

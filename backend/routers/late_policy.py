@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from auth import get_current_user, require_console, require_permission
 from config import IST
-from database import supabase
+from database import drop_inactive, supabase
 from paging import ContextThreadPoolExecutor
 from workflow_log import record_step
 from models import AIPClose, AIPCreate
@@ -380,14 +380,14 @@ def list_aip(
 ):
     q = (
         supabase.table("hr_aip_records")
-        .select("*, hr_employees!hr_aip_records_employee_id_fkey(first_name,last_name,employee_code,location,designation)")
+        .select("*, hr_employees!hr_aip_records_employee_id_fkey(first_name,last_name,employee_code,location,designation,is_active)")
         .order("start_date", desc=True)
     )
     if employee_id:
         q = q.eq("employee_id", employee_id)
     if status:
         q = q.eq("status", status)
-    return q.execute().data
+    return drop_inactive(q.execute().data)
 
 
 @router.get("/v3/aip/mine")

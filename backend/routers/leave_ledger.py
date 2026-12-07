@@ -39,7 +39,7 @@ def delete_entry(entry_id: str, user: dict = Depends(require_permission("leave.m
 @router.get("")
 def list_entries(
     employee_id: str | None = Query(default=None),
-    status: str = Query(default="both"),  # active | inactive | both
+    status: str = Query(default="active"),  # active | inactive | both (inactive only on request)
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=200),
     user: dict = Depends(require_permission("leave.manage")),

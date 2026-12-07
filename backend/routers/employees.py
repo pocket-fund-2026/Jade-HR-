@@ -122,6 +122,7 @@ def list_birthdays(user: dict = Depends(require_permission("employees.view"))):
     employees = (
         supabase.table("hr_employees")
         .select("id,employee_code,first_name,last_name,department,location,is_active")
+        .eq("is_active", True)
         .execute()
         .data
     )
@@ -148,6 +149,7 @@ def list_anniversaries(user: dict = Depends(require_permission("employees.view")
     employees = (
         supabase.table("hr_employees")
         .select("id,employee_code,first_name,last_name,department,location,is_active,date_of_joining")
+        .eq("is_active", True)
         .execute()
         .data
     )

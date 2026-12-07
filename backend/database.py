@@ -107,3 +107,9 @@ def maybe_single_data(resp):
     directly raises AttributeError instead of behaving like a graceful
     not-found. Always route a maybe_single() result through this."""
     return resp.data if resp else None
+
+
+def drop_inactive(rows: list[dict], rel: str = "hr_employees") -> list[dict]:
+    """Deactivated employees stay off every screen until their access is switched back
+    on. Rows come from a PostgREST join that selected `is_active` on the employee."""
+    return [r for r in rows if (r.get(rel) or {}).get("is_active", True)]

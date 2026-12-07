@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 import email_service
 from auth import get_current_user, require_permission, ensure_applications_open
-from database import maybe_single_data, supabase
+from database import drop_inactive, maybe_single_data, supabase
 from workflow_log import record_step
 from models import LoanRequestCreate, LoanResolve
 
@@ -59,11 +59,11 @@ def my_loan_requests(user: dict = Depends(get_current_user)):
 @router.get("/api/loan-requests")
 def list_loan_requests(status: str | None = Query(default=None), user: dict = Depends(require_permission("loans.manage"))):
     query = supabase.table("hr_loan_requests").select(
-        "*, hr_employees!hr_loan_requests_employee_id_fkey(first_name,last_name,employee_code,location)"
+        "*, hr_employees!hr_loan_requests_employee_id_fkey(first_name,last_name,employee_code,location,is_active)"
     )
     if status:
         query = query.eq("status", status)
-    return query.order("created_at", desc=True).execute().data
+    return drop_inactive(query.order("created_at", desc=True).execute().data)
 
 
 @router.put("/api/loan-requests/{request_id}")

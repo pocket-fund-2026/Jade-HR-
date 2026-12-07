@@ -224,6 +224,7 @@ def arrear_details(
         supabase.table("hr_employees")
         .select("id,employee_code,first_name,last_name,location")
         .in_("id", list(employee_ids))
+        .eq("is_active", True)  # deactivated employees stay off every screen
         .execute()
         .data
     )

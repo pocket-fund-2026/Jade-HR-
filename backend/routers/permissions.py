@@ -11,7 +11,7 @@ from auth import (
     require_console,
     require_overrides_access,
 )
-from database import supabase
+from database import drop_inactive, supabase
 from models import BulkOverrideRequest, PermissionUpdate
 
 router = APIRouter(prefix="/api/permissions", tags=["permissions"])
@@ -72,12 +72,12 @@ def list_all_overrides(user: dict = Depends(require_overrides_access)):
     permissions.manage admin (e.g. only sees roles.manage overrides)."""
     scope = get_overrides_scope(user)
     query = supabase.table("hr_permission_overrides").select(
-        "*, hr_employees!hr_permission_overrides_employee_id_fkey(first_name,last_name,employee_code)"
+        "*, hr_employees!hr_permission_overrides_employee_id_fkey(first_name,last_name,employee_code,is_active)"
     )
     if scope is not None:
         query = query.in_("permission_key", list(scope))
     resp = query.order("updated_at", desc=True).execute()
-    return resp.data
+    return drop_inactive(resp.data)
 
 
 @router.put("/overrides/{employee_id}/{permission_key}")

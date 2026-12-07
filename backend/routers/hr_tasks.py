@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth import require_hr_role
-from database import maybe_single_data, supabase
+from database import drop_inactive, maybe_single_data, supabase
 from models import HrTaskCreate, HrTaskUpdate
 
 router = APIRouter(prefix="/api/hr-tasks", tags=["hr-tasks"])
@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/hr-tasks", tags=["hr-tasks"])
 PRIORITIES = ("low", "normal", "high", "urgent")
 
 SELECT = (
-    "*, assignee:hr_employees!hr_tasks_assigned_to_fkey(first_name,last_name,employee_code),"
+    "*, assignee:hr_employees!hr_tasks_assigned_to_fkey(first_name,last_name,employee_code,is_active),"
     "assigner:hr_employees!hr_tasks_created_by_fkey(first_name,last_name,employee_code)"
 )
 
@@ -24,7 +24,8 @@ def list_tasks(status: str | None = None, priority: str | None = None, user: dic
     if priority:
         query = query.eq("priority", priority)
     resp = query.order("created_at", desc=True).execute()
-    return resp.data
+    # Tasks assigned to a deactivated employee stay hidden until reactivation (unassigned ones stay).
+    return [t for t in resp.data if (t.get("assignee") or {}).get("is_active", True)]
 
 
 @router.post("")

@@ -1,5 +1,6 @@
 import html
 import json
+import os
 import re
 from datetime import datetime, timezone
 
@@ -403,6 +404,49 @@ def sanitize_letter_html(markup: str) -> str:
     return "".join(parser.out)
 
 
+DEFAULT_APPROVER = os.environ.get("OFFER_APPROVER_EMAIL") or "nimit.b@jadecouture.com"  # Head-HR; first signee unless HR picks someone else
+
+
+def apply_signatory(body_html: str, name: str, title: str) -> str:
+    """Rewrite the printed signatory block. An empty title keeps the existing one."""
+    body_html = re.sub(r'(<span class="lt-sign-name"><strong>).*?(</strong></span>)', lambda m: m.group(1) + html.escape(name) + m.group(2), body_html, count=1, flags=re.S)
+    if title:
+        body_html = re.sub(r'(<span class="lt-sign-meta">).*?(</span>)', lambda m: m.group(1) + html.escape(title) + m.group(2), body_html, count=1, flags=re.S)
+    return body_html
+
+
+def _person_name(p: dict) -> str:
+    return f"{p.get('first_name') or ''} {p.get('last_name') or ''}".strip()
+
+
+def resolve_signatory(client, ref: str, default_email: str, *, explicit: bool = True) -> tuple[str, dict | None]:
+    """Resolve the first signee from Team JADE to (email, employee row).
+
+    `ref` is blank (default approver), a work email or an employee code. The
+    employee row is the source of the printed name and title, never anything
+    typed into the letter form. Inactive employees are never chosen: an
+    explicit pick that is inactive is rejected; for the default approver the
+    row is simply ignored. An email with no employee row at all (an external
+    signee) returns (email, None)."""
+    ref = (ref or "").strip()
+    cols = "id,first_name,last_name,email,designation,is_active,employee_code"
+    if ref and "@" not in ref:
+        person = maybe_single_data(client.table("hr_employees").select(cols).eq("employee_code", ref).maybe_single().execute())
+        if not person or not (person.get("email") or "").strip():
+            raise HTTPException(status_code=400, detail=f"No employee with a work email found for ID {ref}")
+        if person.get("is_active") is False:
+            raise HTTPException(status_code=400, detail=f"{_person_name(person) or ref} is no longer an active employee and cannot sign")
+        return person["email"].strip().lower(), person
+    email = (ref or default_email).strip().lower()
+    rows = client.table("hr_employees").select(cols).ilike("email", email.replace("%", "").replace("_", "\\_")).execute().data or []
+    active = [r for r in rows if r.get("is_active") is not False]
+    if active:
+        return email, active[0]
+    if rows and explicit and ref:
+        raise HTTPException(status_code=400, detail=f"{_person_name(rows[0]) or email} is no longer an active employee and cannot sign")
+    return email, None
+
+
 @router.post("/generate")
 def generate_letter(body: LetterGenerateRequest, user: dict = Depends(require_permission("letters.generate"))):
     resp = (
@@ -434,6 +478,15 @@ def generate_letter(body: LetterGenerateRequest, user: dict = Depends(require_pe
         rendered = _substitute(place_clauses(template["body"], render_clauses(clauses)), body.field_values)
 
     field_values = dict(body.field_values)
+    # The printed signatory comes from the employee record (default: the Head-HR
+    # approver), never from free text typed into the form.
+    sig_email, sig = resolve_signatory(supabase, field_values.get("signatory_email", ""), DEFAULT_APPROVER)
+    if sig and _person_name(sig):
+        field_values["signatory_name"] = _person_name(sig)
+        if (sig.get("designation") or "").strip():
+            field_values["signatory_title"] = sig["designation"].strip()
+        field_values["signatory_email"] = sig_email
+        rendered = apply_signatory(rendered, field_values["signatory_name"], (sig.get("designation") or "").strip())
     if clauses:
         # Kept with the letter (no schema change) so an issued letter shows
         # exactly which clauses were attached for this person.

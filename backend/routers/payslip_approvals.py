@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from auth import get_current_user, require_permission
-from database import maybe_single_data, supabase
+from database import drop_inactive, maybe_single_data, supabase
 from paging import ContextThreadPoolExecutor
 from workflow_log import record_step
 from models import PayslipApprovalCreate, PayslipApprovalResolve
@@ -87,12 +87,12 @@ def list_payslip_approvals(
     status: str | None = Query(None), admin: dict = Depends(require_permission("payslip_approvals.manage")),
 ):
     query = supabase.table("hr_payslip_approvals").select(
-        "*, hr_employees!hr_payslip_approvals_employee_id_fkey(first_name,last_name,employee_code,location)"
+        "*, hr_employees!hr_payslip_approvals_employee_id_fkey(first_name,last_name,employee_code,location,is_active)"
     )
     if status:
         query = query.eq("status", status)
     resp = query.order("submitted_at", desc=True).execute()
-    rows = resp.data
+    rows = drop_inactive(resp.data)
     if rows:
         # Holidays are the same for every row (no year/month filter) — fetch
         # once. Each row's net-salary recompute is otherwise ~5 sequential

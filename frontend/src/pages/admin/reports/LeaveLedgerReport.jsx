@@ -28,7 +28,6 @@ async function exportExcel(report) {
 
 export default function LeaveLedgerReport() {
   const [employees, setEmployees] = useState([]);
-  const [status, setStatus] = useState("both");
   const [employeeId, setEmployeeId] = useState("");
   const [leaveType, setLeaveType] = useState("paid");
   const [year, setYear] = useState(today.getFullYear());
@@ -40,7 +39,8 @@ export default function LeaveLedgerReport() {
     api.get("/api/employees", { params: { lite: true } }).then(({ data }) => setEmployees(data));
   }, []);
 
-  const filteredEmployees = employees.filter((e) => status === "both" || e.is_active === (status === "active"));
+  // The employee list already leaves out deactivated people until they are reactivated.
+  const filteredEmployees = employees;
 
   const search = () => {
     if (!employeeId) {
@@ -64,20 +64,6 @@ export default function LeaveLedgerReport() {
 
       <div className="bg-paper rounded-sm shadow-card p-5 mb-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-ink/70 mb-1.5">Active / Inactive</label>
-            <div className="flex rounded-sm border border-ink/15 overflow-hidden text-xs">
-              {["active", "inactive", "both"].map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setStatus(s)}
-                  className={`flex-1 px-3 py-2 font-semibold capitalize transition-colors ${status === s ? "bg-ledger-800 text-manila" : "bg-paper text-ink/70 hover:text-ink"}`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
           <div>
             <label htmlFor="fld-83" className="block text-xs font-semibold text-ink/70 mb-1.5">Employee</label>
             <select id="fld-83"

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from auth import get_current_user, my_report_ids, require_permission, user_can
-from database import supabase
+from database import drop_inactive, supabase
 from workflow_log import record_step
 import geofence as geo
 import dispute_policy
@@ -24,7 +24,7 @@ from models import MarketVisitCreate, MarketVisitResolve
 router = APIRouter(prefix="/api/market-visits", tags=["market-visits"])
 
 BUCKET = "market-visit-photos"
-EMPLOYEE_JOIN = "*, hr_employees!hr_market_visits_employee_id_fkey(first_name,last_name,employee_code,location)"
+EMPLOYEE_JOIN = "*, hr_employees!hr_market_visits_employee_id_fkey(first_name,last_name,employee_code,location,is_active)"
 
 
 def _signed_urls(paths: list[str | None]) -> dict[str, str | None]:
@@ -277,7 +277,7 @@ def list_market_visits(status: str | None = None, user: dict = Depends(require_p
     q = supabase.table("hr_market_visits").select(EMPLOYEE_JOIN).order("captured_at", desc=True)
     if status:
         q = q.eq("status", status)
-    return _with_photo_urls(q.execute().data)
+    return _with_photo_urls(drop_inactive(q.execute().data))
 
 
 @router.get("/my-team")
@@ -290,7 +290,7 @@ def my_team_market_visits(status: str | None = None, user: dict = Depends(get_cu
     q = supabase.table("hr_market_visits").select(EMPLOYEE_JOIN).in_("employee_id", report_ids)
     if status:
         q = q.eq("status", status)
-    return _with_photo_urls(q.order("captured_at", desc=True).execute().data)
+    return _with_photo_urls(drop_inactive(q.order("captured_at", desc=True).execute().data))
 
 
 @router.post("/{visit_id}/resolve")

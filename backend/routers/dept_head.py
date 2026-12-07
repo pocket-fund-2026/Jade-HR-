@@ -90,8 +90,8 @@ def head_status(user: dict = Depends(get_current_user)):
 
 
 TABLES = {
-    "disputes": ("hr_attendance_disputes", "*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code,department)", "date"),
-    "leave": ("hr_leave_requests", "*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,department)", "start_date"),
+    "disputes": ("hr_attendance_disputes", "*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code,department,is_active)", "date"),
+    "leave": ("hr_leave_requests", "*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,department,is_active)", "start_date"),
     "absence": ("hr_absence_requests", "*", "start_date"),
 }
 
@@ -118,7 +118,7 @@ def items(kind: str = Query(...), status: str | None = Query(None), user: dict =
             if status:
                 q = q.eq("status", status)
             out += q.execute().data
-    out = [r for r in out if r["employee_id"] != user["id"]]
+    out = [r for r in out if r["employee_id"] != user["id"] and (r.get("hr_employees") or {}).get("is_active", True)]
     out.sort(key=lambda r: r.get(datecol) or "", reverse=True)
     return out[:300]
 

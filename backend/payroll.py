@@ -1019,7 +1019,10 @@ def compute_daily_attendance(
         # still show as leave and consume PL, not silently flip to "present"
         # and mask the approval. Checked ahead of punches for exactly that
         # reason; only an admin override (above) can supersede it.
-        if d in leaves and leaves[d] == "half_day":
+        # Leave booked on the all-staff Diwali holidays is not leave: the day is already a paid
+        # holiday (no punches, handled above) or a worked day (punches), so it never shows as leave.
+        on_diwali = d in DIWALI_ALL_STAFF_HOLIDAYS and not is_register_day
+        if d in leaves and not on_diwali and leaves[d] == "half_day":
             # Approved Half Day leave: reuses the "half_day" status so the
             # monthly summary pays 0.5 and books 0.5 without-pay.
             rows.append(_leave_row_with_punches({
@@ -1035,7 +1038,7 @@ def compute_daily_attendance(
             d += timedelta(days=1)
             continue
 
-        if d in leaves:
+        if d in leaves and not on_diwali:
             rows.append(_leave_row_with_punches({
                 "date": d.isoformat(),
                 "first_in": None,

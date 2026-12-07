@@ -7,7 +7,7 @@ import email_service
 from idempotency import find_recent_duplicate
 from auth import get_current_user, my_report_ids, require_permission, ensure_applications_open
 from config import IST
-from database import maybe_single_data, supabase
+from database import drop_inactive, maybe_single_data, supabase
 from workflow_log import record_step
 from models import AbsenceRequestCreate, AbsenceResolve, AbsenceUpload
 
@@ -155,11 +155,12 @@ def my_absence_requests(user: dict = Depends(get_current_user)):
 @router.get("/api/absence-requests")
 def list_absence_requests(status: str | None = None, user: dict = Depends(require_permission("absence.manage"))):
     query = supabase.table("hr_absence_requests").select(
-        "*, hr_employees!hr_absence_requests_employee_id_fkey(first_name,last_name,employee_code,location)"
+        "*, hr_employees!hr_absence_requests_employee_id_fkey(first_name,last_name,employee_code,location,is_active)"
     )
     if status:
         query = query.eq("status", status)
     resp = query.order("created_at", desc=True).execute()
+    resp.data = drop_inactive(resp.data)
     urls = _signed_urls([r.get("attachment_path") for r in resp.data])
     for r in resp.data:
         r["attachment_url"] = urls.get(r.get("attachment_path"))
@@ -173,7 +174,7 @@ def list_team_absence_requests(status: str | None = None, user: dict = Depends(g
     if not report_ids:
         return []
     query = supabase.table("hr_absence_requests").select(
-        "*, hr_employees!hr_absence_requests_employee_id_fkey(first_name,last_name,employee_code,location)"
+        "*, hr_employees!hr_absence_requests_employee_id_fkey(first_name,last_name,employee_code,location,is_active)"
     ).in_("employee_id", report_ids)
     if status:
         query = query.eq("status", status)

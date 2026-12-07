@@ -20,11 +20,11 @@ import email_service
 from auth import get_current_user, require_permission
 from database import maybe_single_data, supabase
 from letter_email import HR_CONTACT, build_letter_email_html
+from routers.letters import DEFAULT_APPROVER, _person_name, apply_signatory, resolve_signatory
 
 router = APIRouter(prefix="/api/offers", tags=["offers"])
 
 APP_URL = "https://jade-hr.vercel.app"
-DEFAULT_APPROVER = os.environ.get("OFFER_APPROVER_EMAIL") or "nimit.b@jadecouture.com"  # Head-HR; the form can name anyone else
 ACCOUNTS_EMAIL = os.environ.get("OFFER_ACCOUNTS_EMAIL", "")
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s.]{1,255}(?:\.[^@\s.]{1,63}){1,8}$")  # no overlapping quantifiers: linear time
 
@@ -123,21 +123,7 @@ def send_for_approval(letter_id: str, body: SendForApproval, user: dict = Depend
         raise HTTPException(status_code=409, detail="This letter is already signed off. It cannot be restarted.")
     # First signee from Team JADE: blank = Nimit (default); otherwise an email or an
     # employee ID. Never left without a usable address.
-    approver_ref = (body.approver_email or "").strip()
-    approver_person = None
-    if approver_ref and "@" not in approver_ref:
-        approver_person = maybe_single_data(
-            supabase.table("hr_employees").select("id,first_name,last_name,email,designation").eq("employee_code", approver_ref).maybe_single().execute()
-        )
-        if not approver_person or not (approver_person.get("email") or "").strip():
-            raise HTTPException(status_code=400, detail=f"No employee with a work email found for ID {approver_ref}")
-        approver_ref = approver_person["email"]
-    approver = (approver_ref or DEFAULT_APPROVER).strip().lower()
-    if approver_person is None:
-        # An email can sit on more than one row (e.g. an inactive test record), so prefer the active employee.
-        found = supabase.table("hr_employees").select("id,first_name,last_name,email,designation,is_active").ilike("email", approver.replace("%", "").replace("_", "\\_")).execute().data or []
-        found.sort(key=lambda r: not r.get("is_active"))
-        approver_person = found[0] if found else None
+    approver, approver_person = resolve_signatory(supabase, body.approver_email, DEFAULT_APPROVER, explicit=True)
     candidate = body.candidate_email.strip().lower()
     if not EMAIL_RE.match(approver) or not EMAIL_RE.match(candidate):
         raise HTTPException(status_code=400, detail="Enter valid approver and candidate email addresses")
@@ -159,19 +145,18 @@ def send_for_approval(letter_id: str, body: SendForApproval, user: dict = Depend
         "approval_status": "awaiting_approval", "approver_email": approver, "approver_token": token,
         "candidate_email": candidate, "notify_recipients": recipients, "approver_initials": None, "approved_at": None,
     }
+    sig_name = ""
     if approver_person:
         # The printed signatory under the signature must be the person actually signing.
-        new_name = f"{approver_person.get('first_name', '')} {approver_person.get('last_name') or ''}".strip()
-        new_title = approver_person.get("designation") or ""
-        body_html = row["rendered_body"]
-        body_html = re.sub(r'(<span class="lt-sign-name"><strong>).*?(</strong></span>)', lambda m: m.group(1) + html_lib.escape(new_name) + m.group(2), body_html, count=1)
-        if new_title:
-            body_html = re.sub(r'(<span class="lt-sign-meta">).*?(</span>)', lambda m: m.group(1) + html_lib.escape(new_title) + m.group(2), body_html, count=1)
-        fv = dict(row.get("field_values") or {})
-        fv["signatory_name"] = new_name
-        if new_title:
-            fv["signatory_title"] = new_title
-        update.update({"rendered_body": body_html, "field_values": fv})
+        sig_name = _person_name(approver_person)
+        new_title = (approver_person.get("designation") or "").strip()  # blank keeps the letter's own title
+        if sig_name:
+            fv = dict(row.get("field_values") or {})
+            fv["signatory_name"] = sig_name
+            fv["signatory_email"] = approver
+            if new_title:
+                fv["signatory_title"] = new_title
+            update.update({"rendered_body": apply_signatory(row["rendered_body"], sig_name, new_title), "field_values": fv})
     supabase.table("hr_generated_letters").update(update).eq("id", letter_id).execute()
 
     name, title = _candidate_name(row), row.get("title") or "Letter"
@@ -200,7 +185,7 @@ def send_for_approval(letter_id: str, body: SendForApproval, user: dict = Depend
     return {
         "ok": True, "approval_status": "awaiting_approval", "approver_email": approver, "email_sent": bool(ok),
         "sign_link": link, "warning": None if ok else f"The e-sign email could not be sent ({err}). It still shows on {approver}'s dashboard; you can also send them this link.",
-        "signatory_name": (f"{approver_person.get('first_name', '')} {approver_person.get('last_name') or ''}".strip() if approver_person else None),
+        "signatory_name": sig_name or None,
     }
 
 

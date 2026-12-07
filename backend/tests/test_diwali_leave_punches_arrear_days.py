@@ -125,3 +125,61 @@ def test_days_only_user_saves_pending_and_never_gets_money_back(monkeypatch):
     assert inserted["arrear_amount"] == pytest.approx(2000.0)  # 31000/31*2
     assert inserted["remarks"].startswith("[ARREAR_DAYS=2]")
     assert out["arrear_amount"] is None
+
+
+def test_leave_booked_on_diwali_is_a_holiday_not_leave():
+    d = date(2026, 11, 10)
+    rows = compute_daily_attendance(2026, 11, [], 8.0, leaves={d: "paid"}, date_range=(d, d))
+    assert _day(rows, "2026-11-10")["status"] == "holiday"
+
+
+def test_leave_on_diwali_with_a_punch_is_present_not_leave():
+    d = date(2026, 11, 10)
+    rows = compute_daily_attendance(2026, 11, [_punch(d, 10), _punch(d, 18)], 8.0, leaves={d: "half_day"}, date_range=(d, d))
+    assert _day(rows, "2026-11-10")["status"] == "present"
+
+
+def test_manual_override_beats_diwali_holiday():
+    d = date(2026, 11, 10)
+    ov = {d: {"status_override": "absent", "first_in": None, "last_out": None}}
+    rows = compute_daily_attendance(2026, 11, [], 8.0, overrides=ov, date_range=(d, d))
+    assert _day(rows, "2026-11-10")["status"] == "absent"
+
+
+def test_override_save_survives_missing_last_out_date_column(monkeypatch):
+    calls = []
+
+    class Q:
+        def __getattr__(self, n):
+            return lambda *a, **k: self
+
+        def upsert(self, row, **k):
+            calls.append(dict(row))
+            if len(calls) == 1:
+                raise Exception("column last_out_date does not exist")
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[])
+
+    monkeypatch.setattr(disputes, "supabase", SimpleNamespace(table=lambda n: Q()))
+    monkeypatch.setattr(disputes, "record_step", lambda *a, **k: None)
+    body = AttendanceOverrideUpsert(date="2026-11-12", status_override="present", first_in="10:00:00", last_out="19:00:00")
+    disputes.upsert_attendance_override("e1", body, {"id": "a1"})
+    assert len(calls) == 2 and "last_out_date" not in calls[1]
+
+
+def test_tds_ignored_not_rejected_when_entering_days(monkeypatch):
+    monkeypatch.setattr(arrears, "user_can", lambda u, *k: True)
+
+    class DB:
+        def table(self, name):
+            q = _Q([{"id": "e", "basic": 31000}])
+            q.select = lambda *a, **k: _Q([])
+            q.insert = lambda row: _Q([{**row, "id": "a1"}])
+            return q
+
+    monkeypatch.setattr(arrears, "supabase", DB())
+    monkeypatch.setattr(arrears, "maybe_single_data", lambda r: {"id": "e", "basic": 31000})
+    out = arrears.create_arrear(ArrearCreate(employee_id="e", pay_year=2026, pay_month=11, arrear_days=1, tds_amount=50), {"id": "a", "role": "accounts"})
+    assert out["arrear_amount"] == pytest.approx(1000.0) and out["tds_amount"] == 0

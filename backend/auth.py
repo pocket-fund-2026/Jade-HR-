@@ -135,9 +135,18 @@ def my_report_ids(user: dict) -> list[str]:
     /me/team-* endpoint (leave.py, wfh.py, market_visits.py) instead of each
     router keeping its own copy of this union query, which could otherwise
     silently drift out of step with each other."""
-    direct_resp = supabase.table("hr_employees").select("id").eq("leave_approver_id", user["id"]).execute()
+    direct_resp = supabase.table("hr_employees").select("id,is_active").eq("leave_approver_id", user["id"]).execute()
     reporting_resp = supabase.table("hr_employee_profile").select("employee_id").eq("reporting_to_id", user["id"]).execute()
-    return list({r["id"] for r in direct_resp.data} | {r["employee_id"] for r in reporting_resp.data})
+    ids = {r["id"] for r in direct_resp.data} | {r["employee_id"] for r in reporting_resp.data}
+    if not ids:
+        return []
+    # Deactivated employees stay off every team screen until reactivated.
+    inactive = {r["id"] for r in direct_resp.data if not r.get("is_active", True)}
+    extra = [i for i in ids - {r["id"] for r in direct_resp.data}]
+    if extra:
+        rows = supabase.table("hr_employees").select("id,is_active").in_("id", extra).execute().data or []
+        inactive |= {r["id"] for r in rows if not r.get("is_active", True)}
+    return list(ids - inactive)
 
 
 def require_console(user: dict = Depends(get_current_user)) -> dict:
