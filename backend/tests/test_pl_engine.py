@@ -84,3 +84,17 @@ def test_period_ledger_opening_credit_debit_closing():
     sim = pe.simulate(CONF, LEDGER, [("2026-12-12", "2026-12-12")], date(2026, 12, 22))
     led = pe.period_ledger(sim, date(2026, 11, 23), date(2026, 12, 22))
     assert led == {"opening": 8.0, "credit": 2.0, "debit": 1.0, "closing": 9.0}
+
+
+def test_compassionate_leave_uses_pl_balance_so_no_balance_is_absent():
+    # Compassionate is ledger-governed: it is part of the types strip_uncovered_leave removes.
+    assert "compassionate" in pe.MERGED_TYPES
+    by_emp = {"e": {date(2026, 11, 18): "compassionate", date(2026, 11, 19): "comp_off"}}
+    sims = {"e": {"uncovered": {date(2026, 11, 18), date(2026, 11, 19)}}}
+    orig, pe.simulate_for = pe.simulate_for, lambda *a, **k: sims
+    try:
+        pe.strip_uncovered_leave(by_emp, date(2026, 11, 22), ["e"])
+    finally:
+        pe.simulate_for = orig
+    assert date(2026, 11, 18) not in by_emp["e"]      # compassionate stripped -> absent
+    assert by_emp["e"][date(2026, 11, 19)] == "comp_off"  # comp-off has its own balance, untouched

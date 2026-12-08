@@ -49,7 +49,8 @@ EXPIRY_FROM_YEAR = 2027
 CAP_HQ = 15.0
 CAP_RETAIL = 7.0
 HQ_LOCATION = "Madhu Estate, Mumbai"
-MERGED_TYPES = ("paid", "casual", "sick", "earned")
+# Compassionate leave draws on the same PL balance (2026-12-08, HR): no balance / on probation = absent, pay deducted.
+MERGED_TYPES = ("paid", "casual", "sick", "earned", "compassionate")
 
 _EPS = 1e-9
 _marker_cache: dict = {"at": 0.0, "value": False}
