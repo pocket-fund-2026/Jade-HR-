@@ -46,6 +46,7 @@ VIRTUAL_CREDITS_FROM = date(2026, 12, 1)
 # earlier than the first cycle this engine runs (23 Nov 2026 - 22 Dec 2026), so paid cycles never change.
 # Before 2026-12-09 they got nothing at all unless confirmed on/after 1 Dec, which left them on 0 forever.
 NON_LEDGER_CREDITS_FROM = date(2026, 11, 23)
+LEFT_STATUSES = {"exited", "inactive", "resigned", "terminated", "absconded"}
 CREDIT_DAY = 10
 MONTHLY_CREDIT = 2.0
 FIRST_MONTH_CUTOFF_DAY = 15
@@ -130,6 +131,10 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
     if conf is None:
         return []
     exit_date = _d(info.get("exit_date"))
+    if exit_date is None and (info.get("employee_status") or "").strip().lower() in LEFT_STATUSES:
+        # Marked as left but HR never entered the exit date (Shafiqe Shaikh, Nuha Dhorajiwala, Dec 2026): without
+        # this they kept earning 2 days a month. No new credits; whatever is already on the ledger stays.
+        return []
     out: list[dict] = []
     if has_ledger:
         first_eligible, first_amount = VIRTUAL_CREDITS_FROM, MONTHLY_CREDIT
@@ -246,6 +251,7 @@ def _info_from(emp: dict | None, prof: dict | None) -> dict:
         "location": emp.get("location"),
         "confirmation_date": prof.get("confirmation_date"),
         "exit_date": prof.get("exit_date"),
+        "employee_status": prof.get("employee_status"),
     }
 
 
@@ -262,7 +268,7 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
                 ctx["ledger"][r["employee_id"]].append(r)
         emps = {e["id"]: e for e in fetch_all_paged("hr_employees", "id,date_of_joining,location", ("id",), lambda q: q)}
         profs = {p["employee_id"]: p for p in fetch_all_paged(
-            "hr_employee_profile", "employee_id,confirmation_date,exit_date", ("employee_id",), lambda q: q)}
+            "hr_employee_profile", "employee_id,confirmation_date,exit_date,employee_status", ("employee_id",), lambda q: q)}
         for r in fetch_all_paged(
             "hr_leave_requests", "employee_id,start_date,end_date", ("id",),
             lambda q: q.in_("leave_type", list(MERGED_TYPES)).eq("status", "approved")
@@ -278,7 +284,7 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
                     .eq("employee_id", eid).eq("leave_type", "paid").execute().data or []:
                 ctx["ledger"][eid].append(r)
             emp = (supabase.table("hr_employees").select("id,date_of_joining,location").eq("id", eid).execute().data or [None])[0]
-            prof = (supabase.table("hr_employee_profile").select("employee_id,confirmation_date,exit_date")
+            prof = (supabase.table("hr_employee_profile").select("employee_id,confirmation_date,exit_date,employee_status")
                     .eq("employee_id", eid).execute().data or [None])[0]
             ctx["info"][eid] = _info_from(emp, prof)
             for r in supabase.table("hr_leave_requests").select("start_date,end_date").eq("employee_id", eid) \

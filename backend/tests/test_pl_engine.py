@@ -149,3 +149,10 @@ def test_engine_switch_keeps_last_read_value_on_error(monkeypatch):
     monkeypatch.setattr(pe, "supabase", _Boom())
     assert pe.engine_active() is True
     pe.reset_marker_cache()
+
+
+def test_exited_without_exit_date_gets_no_new_credits():
+    gone = {**CONF, "employee_status": "Exited", "exit_date": None}
+    assert pe.simulate(gone, LEDGER, [], date(2027, 1, 31))["balance"] == 8  # ledger only, no Dec/Jan credits
+    still = {**CONF, "employee_status": "Active"}
+    assert pe.simulate(still, LEDGER, [], date(2027, 1, 31))["balance"] == 12
