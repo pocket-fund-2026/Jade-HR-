@@ -68,7 +68,10 @@ _MARKER_TTL = 30.0
 def engine_active() -> bool:
     """True once the ledger import has been completed (READY marker exists)."""
     now = time.monotonic()
-    if now - _marker_cache["at"] < _MARKER_TTL:
+    # Only trust the cache once something was actually read: on a freshly booted machine monotonic() is below
+    # the TTL, so "at=0" looked fresh and returned the default "off" without reading (the real cause of the
+    # wrong payslips seen on new Vercel instances, 2026-12-09).
+    if _marker_cache.get("known") and now - _marker_cache["at"] < _MARKER_TTL:
         return _marker_cache["value"]
     last_error = None
     for attempt in range(3):
