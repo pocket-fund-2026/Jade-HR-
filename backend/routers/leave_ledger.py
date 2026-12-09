@@ -44,17 +44,18 @@ def list_entries(
     page_size: int = Query(default=20, ge=1, le=200),
     user: dict = Depends(require_permission("leave.manage")),
 ):
+    # Active/inactive is filtered through an inner join on the employee row. It used to send every matching
+    # employee id in the URL (in_ over ~190 UUIDs), which the office DB's proxy rejects: the default
+    # (active) view of the Leave Ledger page failed with a 500 for everyone.
+    embed = "hr_employees!hr_leave_ledger_employee_id_fkey" + ("!inner" if status != "both" else "")
     query = supabase.table("hr_leave_ledger").select(
-        "*, hr_employees!hr_leave_ledger_employee_id_fkey(employee_code,first_name,last_name,is_active)",
+        f"*, {embed}(employee_code,first_name,last_name,is_active)",
         count="exact",
     )
     if employee_id:
         query = query.eq("employee_id", employee_id)
     if status != "both":
-        emp_ids = [
-            e["id"] for e in supabase.table("hr_employees").select("id").eq("is_active", status == "active").execute().data
-        ]
-        query = query.in_("employee_id", emp_ids or ["00000000-0000-0000-0000-000000000000"])
+        query = query.eq("hr_employees.is_active", status == "active")
     start = (page - 1) * page_size
     resp = (
         query.order("entry_date", desc=True).order("created_at", desc=True).range(start, start + page_size - 1).execute()

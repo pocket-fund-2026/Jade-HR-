@@ -28,7 +28,8 @@ function EntryForm({ employees, onAdded }) {
 
   const selectedEmployee = employees.find((e) => e.id === employeeId);
   const isCorporate = selectedEmployee?.employee_category === "corporate";
-  const availableTypes = selectableLeaveTypes(isCorporate);
+  // Manual ledger entries are Paid Leave only: comp-off has its own ledger and statutory leave has no balance.
+  const availableTypes = selectableLeaveTypes(isCorporate).filter((t) => t === "paid");
 
   useEffect(() => {
     if (!availableTypes.includes(leaveType)) setLeaveType("paid");

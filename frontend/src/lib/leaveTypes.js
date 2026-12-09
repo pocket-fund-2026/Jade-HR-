@@ -22,14 +22,20 @@ export const LEAVE_LABELS = {
 // "unpaid" and "other" were retired from new requests Jul 2026 (HR request):
 // unpaid days are derived automatically from attendance/LOP, and "other" was a
 // catch-all HR wanted removed. Both stay in LEAVE_LABELS so old requests render.
-// Only Paid Leave is offered on new requests (HR request, Dec 2026). Half day, comp-off, paternity, maternity and compassionate
-// stay in LEAVE_LABELS so existing requests still render.
-export const SELECTABLE_LEAVE_TYPES = ["paid"];
+// Leave the policy grants (Retail and Corporate alike, Dec 2026): Paid Leave, Comp-Off, and the statutory & special
+// leave (maternity 26 weeks, paternity 3 days, compassionate 2 days). Half day stays retired from new requests
+// (HR request, 1 Dec 2026) but is kept in LEAVE_LABELS so existing requests still render.
+export const SELECTABLE_LEAVE_TYPES = ["paid", "comp_off", "maternity", "paternity", "compassionate"];
+
+// Shown only when the employee's leave-balance rows include them: the server leaves maternity out for men and
+// paternity out for women (by the gender on their profile). HR filing on someone's behalf sees all of them.
+export const GENDERED_TYPES = new Set(["maternity", "paternity"]);
 
 // comp_off is available to everyone — both the Retail and Corporate policy
 // documents grant it, and the nightly accrual credits the whole roster.
 // Keep in step with routers/leave.py's CORPORATE_ONLY_TYPES.
-export const CORPORATE_ONLY_TYPES = new Set(["paternity", "maternity", "compassionate"]);
+// Empty since Dec 2026: the Retail policy grants maternity, paternity and compassionate leave too.
+export const CORPORATE_ONLY_TYPES = new Set();
 
 export function selectableLeaveTypes(isCorporate) {
   return SELECTABLE_LEAVE_TYPES.filter((t) => isCorporate || !CORPORATE_ONLY_TYPES.has(t));

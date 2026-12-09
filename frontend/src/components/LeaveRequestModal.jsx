@@ -6,7 +6,7 @@ import useLeaveCutoff, { cutoffHint } from "../lib/useLeaveCutoff.js";
 import { useAuth } from "../lib/auth.jsx";
 import { formatDate } from "../lib/format.js";
 import { uploadLeaveProof } from "./LeaveProofField.jsx";
-import { LEAVE_LABELS, selectableLeaveTypes } from "../lib/leaveTypes.js";
+import { GENDERED_TYPES, LEAVE_LABELS, selectableLeaveTypes } from "../lib/leaveTypes.js";
 import CompOffPolicy from "./CompOffPolicy.jsx";
 import RequestSheet, {
   ChoiceCard, ErrorNote, FilePick, FilingAs, QuickPick, SectionLabel, SubmitRow, SuggestChips,
@@ -19,10 +19,18 @@ const TYPE_META = {
   paid: { icon: Plane, title: "Paid Leave", hint: "Full-day leave from your balance" },
   half_day: { icon: Sun, title: "Half Day", hint: "Half a day paid, half without pay" },
   comp_off: { icon: Repeat, title: "Comp-Off", hint: "For a weekly off or holiday you worked" },
-  paternity: { icon: Baby, title: "Paternity", hint: "Corporate staff" },
-  maternity: { icon: Heart, title: "Maternity", hint: "Corporate staff" },
-  compassionate: { icon: Heart, title: "Compassionate", hint: "Bereavement in the family" },
+  maternity: { icon: Heart, title: "Maternity", hint: "Up to 26 weeks · after 1 year of service" },
+  paternity: { icon: Baby, title: "Paternity", hint: "3 days · within 15 days of the birth" },
+  compassionate: { icon: Heart, title: "Compassionate", hint: "Up to 2 days · uses Paid Leave" },
 };
+
+// The policy rule for each special leave, shown under the picker once it is chosen.
+const TYPE_RULE = {
+  maternity: "26 weeks for female employees with 1 year of uninterrupted service, over and above your other leave and holidays. It can start up to 10 weeks before the expected delivery date. Attach the doctor's certificate if you have it. If you have less than 1 year of service, ask HR: exceptions need senior-management approval.",
+  paternity: "3 days for male employees, over and above your other leave and holidays. It must be taken within 15 days of the child's birth or it lapses. Attach a supporting document (birth certificate or hospital note).",
+  compassionate: "Up to 2 days within 14 days of the death of an immediate family member (mother, father, spouse, children, sister, brother). The days are taken from your Paid Leave balance; without balance they are unpaid.",
+};
+const NEEDS_DOCUMENT = new Set(["paternity"]);
 
 // `onBehalfOf` (an employee row: {id, first_name, last_name, employee_code,
 // employee_category}) switches this from the normal employee self-service
@@ -33,7 +41,9 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
   const { user } = useAuth();
   const subject = onBehalfOf ?? user;
   const isCorporate = subject?.employee_category === "corporate";
-  const availableTypes = selectableLeaveTypes(isCorporate);
+  const [offered, setOffered] = useState(null); // leave types the balance rows say apply to this person
+  const availableTypes = selectableLeaveTypes(isCorporate)
+    .filter((t) => onBehalfOf || !GENDERED_TYPES.has(t) || !offered || offered.has(t));
   const cutoff = useLeaveCutoff();
   const [leaveType, setLeaveType] = useState("paid");
   const [startDate, setStartDate] = useState("");
@@ -60,7 +70,8 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
       api.get("/api/me/comp-off").catch(() => ({ data: null })),
     ]).then(([bal, co]) => {
       const map = {};
-      (bal.data || []).forEach((b) => { map[b.leave_type] = b.remaining; });
+      (bal.data || []).forEach((b) => { if (b.remaining != null) map[b.leave_type] = b.remaining; });
+      setOffered(bal.data?.length ? new Set(bal.data.map((b) => b.leave_type)) : null); // unknown -> offer all
       if (co.data?.balance != null) map.comp_off = co.data.balance;
       if (map.paid != null) map.half_day = map.paid;
       setBalance(map);
@@ -86,6 +97,7 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
     const end = isHalf ? startDate : (endDate || startDate);
     if (end < startDate) { setError("The last day must be on or after the first day"); return; }
     if (!reason.trim()) { setError("Add a short reason so your manager knows what it is for"); return; }
+    if (NEEDS_DOCUMENT.has(leaveType) && !proof && !onBehalfOf) { setError("Attach a supporting document for paternity leave"); return; }
     setBusy(true);
     try {
       const proofFields = await uploadLeaveProof(proof);
@@ -155,6 +167,7 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
         </div>
         </>)}
         {leaveType === "comp_off" && <div className="mb-5"><CompOffPolicy /></div>}
+        {TYPE_RULE[leaveType] && <p className="mb-5 rounded-sm border border-ink/10 bg-manila/40 px-3 py-2 text-xs text-ink/75 leading-relaxed">{TYPE_RULE[leaveType]}</p>}
 
         <SectionLabel>{isHalf ? "Which day?" : "When?"}</SectionLabel>
         <div className="mb-2">
@@ -203,8 +216,13 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
         <textarea id="lv_reason" required rows={2} className={`${inputCls} mb-4`} placeholder="e.g. Family function in Pune"
           value={reason} onChange={(e) => setReason(e.target.value)} />
 
-        <SectionLabel optional>Proof of approval</SectionLabel>
-        <p className="text-[11px] text-ink/55 -mt-1 mb-1.5">If your manager has already agreed (e.g. on WhatsApp), attach the screenshot.</p>
+        {NEEDS_DOCUMENT.has(leaveType) || leaveType === "maternity" ? (<>
+          <SectionLabel optional={!NEEDS_DOCUMENT.has(leaveType) || !!onBehalfOf} required={NEEDS_DOCUMENT.has(leaveType) && !onBehalfOf}>Supporting document</SectionLabel>
+          <p className="text-[11px] text-ink/55 -mt-1 mb-1.5">{leaveType === "maternity" ? "Doctor's certificate with the expected delivery date." : "Birth certificate or hospital discharge note."}</p>
+        </>) : (<>
+          <SectionLabel optional>Proof of approval</SectionLabel>
+          <p className="text-[11px] text-ink/55 -mt-1 mb-1.5">If your manager has already agreed (e.g. on WhatsApp), attach the screenshot.</p>
+        </>)}
         <FilePick file={proof} onChange={setProof} accept="image/*,application/pdf" placeholder="Screenshot, photo or PDF" />
 
         <ErrorNote>{error}</ErrorNote>

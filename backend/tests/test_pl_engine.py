@@ -46,10 +46,14 @@ def test_probation_has_no_pl_even_with_balance():
     assert pe.simulate(prob, LEDGER, [], date(2027, 3, 1))["balance"] == 8  # no new credits
 
 
-def test_not_in_ledger_gets_nothing():
+def test_not_in_ledger_accrues_from_engine_start_only():
+    """Confirmed long ago but missing from HR's sheet: monthly credits from the Dec cycle on, nothing back-dated
+    into paid cycles, so a leave on 2 Dec (before the 10 Dec credit) is still uncovered."""
     old = {**CONF, "confirmation_date": "2026-05-01"}
     sim = pe.simulate(old, [], [("2026-12-02", "2026-12-02")], date(2027, 2, 1))
-    assert sim["balance"] == 0 and sim["uncovered"] == {date(2026, 12, 2)}
+    assert all(e["date"] >= pe.NON_LEDGER_CREDITS_FROM for e in sim["events"] if e["kind"] == "auto_credit")
+    assert sim["uncovered"] == {date(2026, 12, 2)}
+    assert sim["balance"] == 4  # 10 Dec + 10 Jan (horizon 1 Feb)
 
 
 def test_new_confirmation_on_or_before_15th_gets_two_then_two():
@@ -98,3 +102,12 @@ def test_compassionate_leave_uses_pl_balance_so_no_balance_is_absent():
         pe.simulate_for = orig
     assert date(2026, 11, 18) not in by_emp["e"]      # compassionate stripped -> absent
     assert by_emp["e"][date(2026, 11, 19)] == "comp_off"  # comp-off has its own balance, untouched
+
+
+def test_confirmed_27_nov_not_in_sheet_gets_policy_pl():
+    """Hardik Chheda 14745: joined 29 Jun 2026, confirmed 27 Nov 2026, not in HR's ledger sheet."""
+    h = {"confirmation_date": "2026-11-27", "date_of_joining": "2026-06-29", "location": "Madhu Estate, Mumbai"}
+    sim = pe.simulate(h, [], [], date(2026, 12, 9))
+    assert sim["balance"] == 1.0 and sim["events"][0]["date"] == date(2026, 11, 27)  # confirmed after the 15th: 1 day
+    assert pe.simulate(h, [], [], date(2026, 12, 10))["balance"] == 3.0                # + 2 on the 10th
+    assert pe.simulate(h, [], [], date(2026, 11, 22))["balance"] == 0                  # paid Nov cycle unchanged

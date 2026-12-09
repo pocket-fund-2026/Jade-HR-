@@ -41,6 +41,11 @@ LEDGER_READY_TAG = "[LEDGER-IMPORT-2026-READY]"
 ADJUSTED_THROUGH = date(2026, 10, 22)
 # Last auto credit in the import is 10-Nov-2026; this system credits from Dec.
 VIRTUAL_CREDITS_FROM = date(2026, 12, 1)
+# Staff who are confirmed but were not in HR's 2026 ledger sheet (e.g. Hardik Chheda / makenmayang, confirmed
+# 27 Nov 2026) earn the policy's 2 days/month from their confirmation like everyone else. Their credits start no
+# earlier than the first cycle this engine runs (23 Nov 2026 - 22 Dec 2026), so paid cycles never change.
+# Before 2026-12-09 they got nothing at all unless confirmed on/after 1 Dec, which left them on 0 forever.
+NON_LEDGER_CREDITS_FROM = date(2026, 11, 23)
 CREDIT_DAY = 10
 MONTHLY_CREDIT = 2.0
 FIRST_MONTH_CUTOFF_DAY = 15
@@ -117,8 +122,6 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
     conf = _d(info.get("confirmation_date"))
     if conf is None:
         return []
-    if not has_ledger and conf < VIRTUAL_CREDITS_FROM:
-        return []  # not in HR's ledger and not newly confirmed -> no PL
     exit_date = _d(info.get("exit_date"))
     out: list[dict] = []
     if has_ledger:
@@ -134,7 +137,10 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
             cd = max(cd, first_eligible)
         amount = first_amount if first else MONTHLY_CREDIT
         first = False
-        if cd <= horizon and (exit_date is None or cd <= exit_date):
+        # Not in HR's imported sheet: accrue per policy from confirmation, but never into a cycle that was
+        # already paid before this engine ran (HR's sheet was the authority up to then).
+        back_dated = not has_ledger and cd < NON_LEDGER_CREDITS_FROM
+        if not back_dated and cd <= horizon and (exit_date is None or cd <= exit_date):
             out.append({"date": cd, "order": 0, "kind": "auto_credit", "amount": amount, "desc": "Auto Credit"})
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return out

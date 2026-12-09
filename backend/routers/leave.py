@@ -45,7 +45,13 @@ MERGED_PAID_LEAVE_TYPES = ("paid",) + DEPRECATED_LEAVE_TYPES
 # holiday") as well as the Corporate one — and the accrual scan credits the
 # whole roster, so restricting it to corporate left factory_retail staff
 # earning days they were then refused when they tried to spend them.
-CORPORATE_ONLY_TYPES = {"paternity", "maternity", "compassionate"}
+# Empty since 2026-12-09: the Retail policy ("Statutory & special leave") grants maternity, paternity and
+# compassionate leave to retail staff exactly as the Corporate policy does, so nobody is refused by category.
+CORPORATE_ONLY_TYPES: set[str] = set()
+# Statutory & special leave (both policy documents):
+MATERNITY_MAX_DAYS = 182            # 26 weeks (Maternity Benefit Act 1961), over and above other leave
+MATERNITY_MIN_SERVICE_DAYS = 365    # 1+ year of uninterrupted service; exceptions = HR files it (senior-management approval)
+COMPASSIONATE_MAX_DAYS = 2          # within 14 days of the death of an immediate family member; draws on PL (pl_engine)
 PL_PROBATION_DAYS = 91  # ~3 months
 # Late-coming policy: a Red Card month (Policy v3: 7 Yellow Cards)
 # blocks new PL/Comp-Off requests entirely, not just the leave-day-becomes-
@@ -54,6 +60,55 @@ PL_PROBATION_DAYS = 91  # ~3 months
 RED_CARD_BLOCKED_TYPES = {"paid", "comp_off"}
 COMP_OFF_MAX_DAYS_PER_REQUEST = 2
 COMP_OFF_VALIDITY_DAYS = 120  # Revised SOP, effective 1 November 2025.
+
+
+def _gender(employee_id: str) -> str:
+    """'female' | 'male' | '' (not recorded). Read from the profile the employee fills in at first login."""
+    try:
+        rows = supabase.table("hr_employee_profile").select("gender").eq("employee_id", employee_id).execute().data or []
+    except Exception:
+        return ""
+    g = ((rows[0].get("gender") if rows else "") or "").strip().lower()
+    if g in ("f", "female", "woman"):
+        return "female"
+    if g in ("m", "male", "man"):
+        return "male"
+    return ""
+
+
+def _validate_special_leave(target: dict, leave_type: str, start: date, end: date, requested_days: float,
+                            filed_by_hr: bool, has_attachment: bool) -> None:
+    """Policy rules for maternity / paternity / compassionate. HR filing on someone's behalf is the documented
+    route for senior-management exceptions, so it skips the service-length and document checks."""
+    gender = _gender(target["id"])
+    if leave_type == "maternity":
+        if gender == "male":
+            raise HTTPException(status_code=400, detail="Maternity leave is for female employees. For a new child, apply for Paternity leave.")
+        if requested_days > MATERNITY_MAX_DAYS:
+            raise HTTPException(status_code=400, detail=f"Maternity leave is up to 26 weeks ({MATERNITY_MAX_DAYS} days) in one request")
+        doj = target.get("date_of_joining")
+        if not filed_by_hr and doj and (start - date.fromisoformat(doj)).days < MATERNITY_MIN_SERVICE_DAYS:
+            raise HTTPException(
+                status_code=400,
+                detail="Maternity leave needs 1 year of service by the first day of leave. For an exception, HR can file it with senior-management approval.",
+            )
+    elif leave_type == "paternity":
+        if gender == "female":
+            raise HTTPException(status_code=400, detail="Paternity leave is for male employees. Apply for Maternity leave instead.")
+        used = sum(
+            _days_in_range(r["start_date"], r["end_date"])
+            for r in supabase.table("hr_leave_requests").select("start_date,end_date")
+            .eq("employee_id", target["id"]).eq("leave_type", "paternity").in_("status", ["pending", "approved"])
+            .gte("start_date", f"{start.year}-01-01").lte("start_date", f"{start.year}-12-31").execute().data or []
+        )
+        if used + requested_days > PATERNITY_ALLOCATION:
+            left = max(0, PATERNITY_ALLOCATION - used)
+            raise HTTPException(status_code=400, detail=f"Paternity leave is {PATERNITY_ALLOCATION} days; {left} day(s) left this year")
+        if not filed_by_hr and not has_attachment:
+            raise HTTPException(status_code=400, detail="Attach a supporting document for paternity leave (for example the birth certificate or hospital discharge note)")
+    elif leave_type == "compassionate":
+        if requested_days > COMPASSIONATE_MAX_DAYS:
+            raise HTTPException(status_code=400, detail=f"Compassionate leave is up to {COMPASSIONATE_MAX_DAYS} days")
 
 
 def _comp_off_holidays(employee: dict) -> dict:
@@ -548,6 +603,10 @@ def create_leave_request(body: LeaveRequestCreate, user: dict = Depends(get_curr
         if requested_days > remaining:
             raise HTTPException(status_code=400, detail=f"Not enough Paid Leave balance — {remaining} day(s) remaining")
 
+    if body.leave_type in ("maternity", "paternity", "compassionate"):
+        _validate_special_leave(target, body.leave_type, body.start_date, body.end_date, requested_days,
+                                filed_by_hr, bool(body.attachment_path))
+
     if body.leave_type == "comp_off":
         _validate_comp_off_dates(target, body.start_date, body.end_date)
         if requested_days > COMP_OFF_MAX_DAYS_PER_REQUEST:
@@ -816,7 +875,6 @@ def pl_ledger_for_period_bulk(employees: list[dict], year: int, month: int) -> d
 def my_leave_balance(user: dict = Depends(get_current_user)):
     today = datetime.now(timezone.utc).date()
     year = today.year
-    is_corporate = user.get("employee_category") == "corporate"
 
     if pl_engine.engine_active():
         sim = pl_engine.simulate_for([user["id"]], today)[user["id"]]
@@ -856,14 +914,19 @@ def my_leave_balance(user: dict = Depends(get_current_user)):
     for r in resp.data:
         used[r["leave_type"]] += _days_in_range(r["start_date"], r["end_date"])
 
-    if is_corporate:
+    # Statutory & special leave applies to everyone (both policies). The form offers maternity / paternity from
+    # these rows, so they follow the gender on the profile; not recorded -> both are offered.
+    gender = _gender(user["id"])
+    if gender != "female":
         pat_used = used.get("paternity", 0)
         balances.append({
             "leave_type": "paternity", "allocated": PATERNITY_ALLOCATION,
             "used": pat_used, "remaining": PATERNITY_ALLOCATION - pat_used,
         })
+    if gender != "male":
+        balances.append({"leave_type": "maternity", "allocated": MATERNITY_MAX_DAYS, "used": used.get("maternity", 0), "remaining": None})
 
-    uncapped = ["unpaid", "other"] + (["maternity", "compassionate"] if is_corporate else [])
+    uncapped = ["unpaid", "other", "compassionate"]
     balances += [{"leave_type": t, "allocated": None, "used": used.get(t, 0), "remaining": None} for t in uncapped]
 
     # Everyone, not just corporate — both policy documents grant comp-off and

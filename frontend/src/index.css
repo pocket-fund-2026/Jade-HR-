@@ -271,6 +271,12 @@ a:focus-visible, button:focus-visible {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+  /* Print captures the first frame: entrance animations (tbody tr "row-in" starts at opacity 0) printed every
+     table row blank, so payslips came out with empty Earnings/Deductions/Leave tables. No motion on paper. */
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
   /* Mobile browsers render the print media query at the device's own CSS
      width unless a page size is forced — without this, "Save as PDF" from
      a phone squeezes the payslip table into a ~370px column and every cell
