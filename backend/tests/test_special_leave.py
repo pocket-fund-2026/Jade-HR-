@@ -81,3 +81,12 @@ def test_compassionate_max_two_days(monkeypatch):
     V(EMP, "compassionate", date(2026, 12, 15), date(2026, 12, 16), 2, False, False)
     with pytest.raises(HTTPException):
         V(EMP, "compassionate", date(2026, 12, 15), date(2026, 12, 17), 3, False, False)
+
+
+def test_payroll_register_drops_only_people_who_left_before_the_cycle():
+    from routers import payroll as pr
+    emps = [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}]
+    profiles = {"a": {"exit_date": "2026-10-17"}, "b": {"exit_date": "2026-11-21"}, "c": {"exit_date": None}}
+    # Dec 2026 cycle starts 23 Nov: a and b left before it; Nov cycle (from 23 Oct) keeps b (left inside it).
+    assert [e["id"] for e in pr.drop_left_before_cycle(emps, profiles, 2026, 12)] == ["c", "d"]
+    assert [e["id"] for e in pr.drop_left_before_cycle(emps, profiles, 2026, 11)] == ["b", "c", "d"]

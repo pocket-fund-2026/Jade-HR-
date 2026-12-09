@@ -15,6 +15,7 @@ from payroll import (
     FLEXIBLE_TIME_SLOT, WEEKOFF_LOOKBACK_DAYS, compute_attendance_for_range, compute_monthly_summary,
     fy_label_for_month, pay_period_bounds,
 )
+import pl_engine
 from routers.arrears import fetch_approved_arrears
 from routers.leave import (
     fetch_all_approved_leaves_by_employee, fetch_approved_leaves, pl_ledger_for_period, pl_ledger_for_period_bulk,
@@ -171,6 +172,31 @@ def _register_override(r: dict) -> dict:
     }
 
 
+def _strip_overdrawn_register_pl(days_by_employee: dict[str, dict[date, dict]], end: date) -> None:
+    """A register PL day the ledger cannot cover (balance below zero after the sheet's own debits) is absent
+    and unpaid, like any other Paid Leave without balance. The last N register PL days (N = the overdraft,
+    never more than the PL days present) lose their credit; earlier days stay paid."""
+    if not pl_engine.engine_active():
+        return
+    pl_days = {
+        eid: sorted(d for d, o in days.items() if (o.get("register") or {}).get("shift_code") == "PL"
+                    and d > pl_engine.ADJUSTED_THROUGH and d <= end)
+        for eid, days in days_by_employee.items()
+    }
+    pl_days = {eid: ds for eid, ds in pl_days.items() if ds}
+    if not pl_days:
+        return
+    ids = list(pl_days)
+    sims = pl_engine.simulate_for(None if len(ids) > 5 else ids, end)
+    for eid, ds in pl_days.items():
+        sim = sims.get(eid)
+        over = int(-sim["balance"] + 1e-9) if sim and sim["balance"] < 0 else 0
+        for d in ds[len(ds) - min(over, len(ds)):]:
+            o = days_by_employee[eid][d]
+            o["status_override"] = "absent"
+            o["register"] = {**o["register"], "credit": 0.0, "leave_type": None}
+
+
 def _edited_after_register_load(existing: dict | None, reg_override: dict) -> bool:
     """A manual correction (not a dispute approval, not a bulk import) saved after the register row was loaded.
     The PUT /attendance-overrides endpoint stamps created_at on every save, so it reads as "last edited"; older
@@ -243,6 +269,7 @@ def _fetch_all_overrides_by_employee_range(start: date, end: date) -> dict[str, 
         d_ = date.fromisoformat(r["date"])
         emp_days = by_employee.setdefault(r["employee_id"], {})
         emp_days[d_] = _layer_register(emp_days.get(d_), d_, _register_override(r))
+    _strip_overdrawn_register_pl(by_employee, end)
     return by_employee
 
 
@@ -274,6 +301,7 @@ def _fetch_overrides(employee_id: str, year: int, month: int) -> dict[date, dict
     for r in _fetch_register_rows(start, end, employee_id):
         d_ = date.fromisoformat(r["date"])
         out[d_] = _layer_register(out.get(d_), d_, _register_override(r))
+    _strip_overdrawn_register_pl({employee_id: out}, end)
     return out
 
 
@@ -305,6 +333,7 @@ def _fetch_overrides_range(employee_id: str, start: date, end: date) -> dict[dat
     for r in _fetch_register_rows(start, end, employee_id):
         d_ = date.fromisoformat(r["date"])
         out[d_] = _layer_register(out.get(d_), d_, _register_override(r))
+    _strip_overdrawn_register_pl({employee_id: out}, end)
     return out
 
 
@@ -327,6 +356,7 @@ def _fetch_all_overrides_by_employee(year: int, month: int, calendar_month: bool
         d_ = date.fromisoformat(r["date"])
         emp_days = by_employee.setdefault(r["employee_id"], {})
         emp_days[d_] = _layer_register(emp_days.get(d_), d_, _register_override(r))
+    _strip_overdrawn_register_pl(by_employee, end)
     return by_employee
 
 
@@ -365,6 +395,24 @@ def _fetch_compliance_profile(employee_id: str) -> dict:
 def _fetch_all_compliance_profiles() -> dict[str, dict]:
     rows = fetch_all_paged("hr_employee_profile", COMPLIANCE_COLUMNS, ("employee_id",))
     return {r["employee_id"]: r for r in rows}
+
+
+def drop_left_before_cycle(employees: list[dict], profiles_by_employee: dict, year: int, month: int) -> list[dict]:
+    """The payroll register for a cycle leaves out anyone whose recorded exit date is before the cycle starts.
+    Leavers whose hr_employees row was never deactivated (Souti Samantha, Vipasha Modi, Fakruddin Khan, Dec 2026)
+    otherwise sat on every later month's register at 0 pay. Someone who leaves during the cycle stays on it."""
+    start, _ = pay_period_bounds(year, month)
+    kept = []
+    for e in employees:
+        exit_raw = (profiles_by_employee.get(e["id"]) or {}).get("exit_date")
+        if exit_raw:
+            try:
+                if date.fromisoformat(str(exit_raw)[:10]) < start:
+                    continue
+            except ValueError:
+                pass
+        kept.append(e)
+    return kept
 
 
 def _fetch_holidays() -> list[dict]:
@@ -578,6 +626,7 @@ def payroll_for_month(
         profiles_by_employee = profiles_future.result()
         holidays = holidays_future.result()
 
+    employees = drop_left_before_cycle(employees, profiles_by_employee, year, month)
     merged_employees = [{**employee, **profiles_by_employee.get(employee["id"], {})} for employee in employees]
     # summaries/ledgers/arrears are independent of each other — only the
     # zip() below needs all three, so compute them concurrently too.
