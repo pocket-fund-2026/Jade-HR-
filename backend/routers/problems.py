@@ -46,6 +46,23 @@ class ProblemResolve(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class ProblemFollowUp(BaseModel):
+    note: str = Field(min_length=3, max_length=2000)
+
+
+# What the Problems Agent (problem_agent/ on the VPS) reports back. Final states close the problem.
+AGENT_STATES = {"working", "fixed", "answered", "needs_person", "failed"}
+AGENT_FINAL_DONE = {"fixed", "answered"}
+AGENT_NAME = "Problems Agent"
+
+
+class AgentUpdate(BaseModel):
+    state: str
+    reply: str = Field(default="", max_length=4000)      # plain-language message to the reporter
+    detail: str = Field(default="", max_length=8000)     # technical notes for the developer (not shown to the reporter)
+    commit: str = Field(default="", max_length=80)
+
+
 def _is_reviewer(user: dict) -> bool:
     return user.get("role") == "accounts"
 
@@ -58,10 +75,22 @@ def _parse(row: dict) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _agent_public(d: dict) -> dict:
+    a = d.get("agent") or {}
+    return {"state": a.get("state") or "queued", "reply": a.get("reply", ""), "updated_at": a.get("updated_at"),
+            "attempts": a.get("attempts", 0), "commit": a.get("commit", "")}
+
+
 def _shape(row: dict, urls: dict[str, str | None]) -> dict:
     d = _parse(row)
     who = row.get("assigner") or {}
     return {
+        "agent": _agent_public(d),
+        "follow_ups": d.get("follow_ups", []),
         "id": row["id"],
         "what_happened": d.get("text", ""),
         "where": d.get("where", ""),
@@ -152,3 +181,69 @@ def resolve_problem(problem_id: str, body: ProblemResolve, user: dict = Depends(
         "completed_at": datetime.now(timezone.utc).isoformat() if body.status == "done" else None,
     }).eq("id", problem_id).execute()
     return {"ok": True}
+
+
+def _load_problem(problem_id: str) -> tuple[dict, dict]:
+    row = maybe_single_data(
+        supabase.table("hr_tasks").select("id,title,description,status,created_by").eq("id", problem_id).maybe_single().execute()
+    )
+    if not row or not (row.get("title") or "").startswith(PROBLEM_PREFIX):
+        raise HTTPException(status_code=404, detail="Problem not found")
+    return row, _parse(row)
+
+
+@router.post("/{problem_id}/follow-up")
+def follow_up(problem_id: str, body: ProblemFollowUp, user: dict = Depends(require_permission(PERMISSION))):
+    """Reporter says it is still not fixed (or adds detail): reopens it and hands it back to the agent."""
+    row, d = _load_problem(problem_id)
+    name = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
+    d.setdefault("follow_ups", []).append({"by": name, "note": body.note.strip(), "at": _now()})
+    d["agent"] = {**(d.get("agent") or {}), "state": "queued", "attempts": 0, "updated_at": _now()}
+    d["resolution"], d["resolved_by"] = "", ""
+    supabase.table("hr_tasks").update({"status": "open", "description": json.dumps(d), "completed_at": None}).eq("id", problem_id).execute()
+    return {"ok": True}
+
+
+@router.get("/agent-queue")
+def agent_queue(user: dict = Depends(get_current_user)):
+    """Open problems the agent has not finished, oldest first, with screenshot links. Accounts (service) login only."""
+    if not _is_reviewer(user):
+        raise HTTPException(status_code=403, detail="Agent queue is for the service login")
+    rows = (
+        supabase.table("hr_tasks")
+        .select("*, assigner:hr_employees!hr_tasks_created_by_fkey(first_name,last_name,employee_code)")
+        .like("title", PROBLEM_PREFIX + "%")
+        .eq("status", "open")
+        .order("created_at", desc=False)
+        .limit(50)
+        .execute()
+        .data
+    ) or []
+    rows = [r for r in rows if (_parse(r).get("agent") or {}).get("state", "queued") in ("queued", "working", "failed")]
+    urls = _signed_urls([s.get("path") for r in rows for s in _parse(r).get("shots", [])])
+    out = []
+    for r in rows:
+        item = _shape(r, urls)
+        item["agent_detail"] = (_parse(r).get("agent") or {}).get("detail", "")
+        out.append(item)
+    return {"problems": out}
+
+
+@router.post("/{problem_id}/agent")
+def agent_update(problem_id: str, body: AgentUpdate, user: dict = Depends(get_current_user)):
+    if not _is_reviewer(user):
+        raise HTTPException(status_code=403, detail="Agent updates are for the service login")
+    if body.state not in AGENT_STATES:
+        raise HTTPException(status_code=400, detail=f"state must be one of {sorted(AGENT_STATES)}")
+    row, d = _load_problem(problem_id)
+    prev = d.get("agent") or {}
+    attempts = prev.get("attempts", 0) + (1 if body.state == "working" else 0)
+    d["agent"] = {"state": body.state, "reply": body.reply.strip() or prev.get("reply", ""), "detail": body.detail.strip(),
+                  "commit": body.commit or prev.get("commit", ""), "attempts": attempts, "updated_at": _now()}
+    update = {"description": None}
+    if body.state in AGENT_FINAL_DONE:
+        d["resolution"], d["resolved_by"] = body.reply.strip(), AGENT_NAME
+        update.update(status="done", completed_at=_now())
+    update["description"] = json.dumps(d)
+    supabase.table("hr_tasks").update(update).eq("id", problem_id).execute()
+    return {"ok": True, "attempts": attempts}

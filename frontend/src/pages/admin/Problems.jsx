@@ -1,4 +1,4 @@
-import { Bug, CheckCircle2, ImagePlus, RotateCcw, X } from "lucide-react";
+import { Bot, Bug, CheckCircle2, ImagePlus, MessageSquareReply, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import api from "../../lib/api.js";
@@ -8,11 +8,51 @@ const MAX_SHOTS = 4;
 const inputCls = "block w-full rounded-sm border border-ink/15 bg-paper px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
 const when = (v) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", hour12: true }) : "");
 
+const AGENT_LABEL = {
+  queued: { text: "Agent will look at this in a few minutes", cls: "text-ink/60" },
+  working: { text: "Agent is working on it", cls: "text-ochre-700" },
+  failed: { text: "Agent will try again", cls: "text-ochre-700" },
+  needs_person: { text: "Needs a person", cls: "text-rust-500" },
+  fixed: { text: "Fixed by the agent", cls: "text-jade-700" },
+  answered: { text: "Answered by the agent", cls: "text-jade-700" },
+};
+
+function FollowUp({ id, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-3 inline-flex items-center gap-1.5 text-xs text-ink/70 hover:text-ink"><MessageSquareReply size={13} /> Still not fixed / add detail</button>;
+  const send = async () => {
+    if (note.trim().length < 3) { setError("Write what is still wrong."); return; }
+    setBusy(true); setError("");
+    try {
+      await api.post(`/api/problems/${id}/follow-up`, { note });
+      setOpen(false); setNote("");
+      await onChanged();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not send. Try again.");
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-3 space-y-2">
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={2000} placeholder="What is still wrong? The agent will look again." aria-label="Follow-up note" className={inputCls} />
+      <div className="flex gap-2">
+        <button type="button" disabled={busy} onClick={send} className="rounded-sm bg-jade-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-jade-700 disabled:opacity-60">{busy ? "Sending…" : "Send back to the agent"}</button>
+        <button type="button" onClick={() => setOpen(false)} className="text-xs text-ink/60 hover:text-ink">Cancel</button>
+      </div>
+      {error && <p role="alert" className="text-xs text-rust-500">{error}</p>}
+    </div>
+  );
+}
+
 function ProblemCard({ p, canResolve, onChanged }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const done = p.status === "done";
+  const agentState = p.agent?.state || "queued";
+  const agentLabel = AGENT_LABEL[agentState] || AGENT_LABEL.queued;
   const setStatus = async (status) => {
     setBusy(true);
     setError("");
@@ -32,6 +72,9 @@ function ProblemCard({ p, canResolve, onChanged }) {
         <span className={`text-[11px] font-semibold uppercase tracking-wide ${done ? "text-jade-700" : "text-ochre-700"}`}>{done ? "Fixed" : "Open"}</span>
       </div>
       <p className="mt-2 text-sm text-ink whitespace-pre-wrap">{p.what_happened}</p>
+      {p.follow_ups?.map((f, i) => (
+        <p key={i} className="mt-2 text-sm text-ink/80 whitespace-pre-wrap border-l-2 border-ink/20 pl-2"><span className="text-xs text-ink/50">{f.by || "Follow-up"} · {when(f.at)}</span><br />{f.note}</p>
+      ))}
       {p.screenshots.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {p.screenshots.map((s, i) => s.url ? (
@@ -39,7 +82,12 @@ function ProblemCard({ p, canResolve, onChanged }) {
           ) : <span key={i} className="text-xs text-ink/50">{s.filename} (not available)</span>)}
         </div>
       )}
-      {done && p.resolution_note && <p className="mt-3 text-sm text-jade-700 border-l-2 border-jade-500 pl-2">Fixed{p.resolved_by ? ` by ${p.resolved_by}` : ""}: {p.resolution_note}</p>}
+      {!(done && p.resolution_note) && (
+        <p className={`mt-3 flex items-center gap-1.5 text-xs ${agentLabel.cls}`}><Bot size={13} /> {agentLabel.text}</p>
+      )}
+      {!done && agentState === "needs_person" && p.agent?.reply && <p className="mt-1 text-sm text-ink/80 whitespace-pre-wrap border-l-2 border-rust-500 pl-2">{p.agent.reply}</p>}
+      {done && p.resolution_note && <p className="mt-3 text-sm text-jade-700 border-l-2 border-jade-500 pl-2 whitespace-pre-wrap">Fixed{p.resolved_by ? ` by ${p.resolved_by}` : ""}: {p.resolution_note}</p>}
+      {(done || agentState === "needs_person") && <FollowUp id={p.id} onChanged={onChanged} />}
       {canResolve && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {!done && <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was fixed (shown to them)" aria-label="Fix note" className={`${inputCls} max-w-sm`} />}
@@ -74,6 +122,13 @@ export default function Problems() {
     }
   };
   useEffect(() => { load(); }, []);
+  // Refresh quietly while the agent still has something open, so its answer appears without a reload.
+  const agentBusy = (data?.problems || []).some((p) => p.status !== "done" && ["queued", "working", "failed"].includes(p.agent?.state || "queued"));
+  useEffect(() => {
+    if (!agentBusy) return undefined;
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [agentBusy]);
 
   const addFiles = (files) => {
     const imgs = [...files].filter((f) => f.type.startsWith("image/"));
@@ -101,7 +156,7 @@ export default function Problems() {
       }
       await api.post("/api/problems", { what_happened: text, where, screenshots: uploaded });
       setText(""); setWhere(""); setShots([]);
-      setSent("Sent. It is on the list below and the developer can see it.");
+      setSent("Sent. The agent picks it up within a few minutes and its answer appears below.");
       await load();
     } catch (err) {
       setError(err.response?.data?.detail || err.message || "Could not send. Nothing was saved, try again.");
@@ -113,7 +168,7 @@ export default function Problems() {
   return (
     <div className="max-w-3xl">
       <h2 className="font-display text-2xl text-ink flex items-center gap-2"><Bug size={20} /> Problems</h2>
-      <p className="text-xs text-ink/70 mt-1">Something not working, or showing wrong? Write what happened and add a screenshot of the error. You can paste a screenshot with Ctrl+V.</p>
+      <p className="text-xs text-ink/70 mt-1">Something not working, or showing wrong? Write what happened and add a screenshot of the error (paste with Ctrl+V). The Problems Agent investigates each one, fixes it when it can, and writes back here.</p>
 
       <form onSubmit={submit} className="mt-5 space-y-3 rounded-sm border border-ink/10 bg-paper p-4">
         <label className="block text-xs text-ink/70">Which page or screen?

@@ -1,4 +1,5 @@
 import logging
+import os
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -154,4 +155,5 @@ store_timings.load_time_slots_into_payroll()
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "jade-hr"}
+    # commit lets the Problems Agent confirm its fix is the one live before it checks salaries
+    return {"ok": True, "service": "jade-hr", "commit": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:12]}

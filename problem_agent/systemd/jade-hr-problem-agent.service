@@ -1,0 +1,13 @@
+[Unit]
+Description=jade-hr Problems Agent (resolves problems reported on the console's Problems page)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/jade-hr
+Environment=HOME=/root
+ExecStart=/usr/bin/python3 /root/jade-hr/problem_agent/problem_agent.py
+StandardOutput=append:/var/log/jade-hr-problem-agent.log
+StandardError=append:/var/log/jade-hr-problem-agent.log
+TimeoutStartSec=3h
