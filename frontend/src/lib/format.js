@@ -149,3 +149,10 @@ export function lateAllowanceInfo(d) {
     short: used ? "Allowed · extra hrs" : `Allowed till ${until}`,
   };
 }
+
+// ISO date of the clock-out day: the dispute date, or the day after when the shift ran past midnight.
+export function nextDayIso(dateStr, nextDay) {
+  const d = new Date(`${String(dateStr).slice(0, 10)}T00:00:00Z`);
+  if (nextDay) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}

@@ -1,0 +1,154 @@
+"""Problems: Laki and Nimit report something wrong in the console with a screenshot and a plain description.
+
+Stored as hr_tasks rows whose title starts with PROBLEM_PREFIX (no schema change, so nothing to mirror to the
+Supabase fallback). The structured part (text, page, screenshots, resolution) is JSON in `description`.
+hr_tasks.list/report hide these rows so they never show up as ordinary HR tasks.
+"""
+
+import base64
+import json
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from auth import get_current_user, require_permission, user_can
+from database import maybe_single_data, supabase
+from routers.disputes import BUCKET, MAX_UPLOAD_BYTES, _signed_urls
+
+router = APIRouter(prefix="/api/problems", tags=["problems"])
+
+PROBLEM_PREFIX = "[PROBLEM] "
+PERMISSION = "problems.report"
+MAX_SCREENSHOTS = 4
+IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+
+
+class ProblemUpload(BaseModel):
+    filename: str
+    content_base64: str
+    content_type: str = "image/png"
+
+
+class ProblemShot(BaseModel):
+    path: str
+    filename: str = ""
+
+
+class ProblemCreate(BaseModel):
+    what_happened: str = Field(min_length=10, max_length=4000)
+    where: str = Field(default="", max_length=300)  # page / screen where it happened
+    screenshots: list[ProblemShot] = []
+
+
+class ProblemResolve(BaseModel):
+    status: str  # open | done
+    note: str = Field(default="", max_length=2000)
+
+
+def _is_reviewer(user: dict) -> bool:
+    return user.get("role") == "accounts"
+
+
+def _parse(row: dict) -> dict:
+    try:
+        data = json.loads(row.get("description") or "{}")
+    except ValueError:
+        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def _shape(row: dict, urls: dict[str, str | None]) -> dict:
+    d = _parse(row)
+    who = row.get("assigner") or {}
+    return {
+        "id": row["id"],
+        "what_happened": d.get("text", ""),
+        "where": d.get("where", ""),
+        "screenshots": [{"filename": s.get("filename") or "screenshot", "url": urls.get(s.get("path"))} for s in d.get("shots", [])],
+        "status": row.get("status", "open"),
+        "resolution_note": d.get("resolution", ""),
+        "resolved_by": d.get("resolved_by", ""),
+        "reported_by": f"{who.get('first_name', '')} {who.get('last_name') or ''}".strip(),
+        "reported_by_code": who.get("employee_code"),
+        "created_at": row.get("created_at"),
+        "completed_at": row.get("completed_at"),
+    }
+
+
+@router.post("/upload")
+def upload_screenshot(body: ProblemUpload, user: dict = Depends(require_permission(PERMISSION))):
+    if body.content_type not in IMAGE_TYPES:
+        raise HTTPException(status_code=400, detail="Attach a screenshot image (PNG, JPG, WEBP or GIF)")
+    try:
+        file_bytes = base64.b64decode(body.content_base64.split(",", 1)[-1])
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid image data")
+    if len(file_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Image too large, please use one under 4MB")
+    now = datetime.now(timezone.utc)
+    safe = body.filename.replace("/", "_").replace("\\", "_") or "screenshot.png"
+    path = f"problems/{user['id']}/{now.strftime('%Y%m%d_%H%M%S')}_{now.microsecond}_{safe}"
+    try:
+        supabase.storage.from_(BUCKET).upload(path, file_bytes, {"content-type": body.content_type})
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Upload failed: {e}")
+    return {"path": path, "filename": body.filename}
+
+
+@router.post("")
+def report_problem(body: ProblemCreate, user: dict = Depends(require_permission(PERMISSION))):
+    if len(body.screenshots) > MAX_SCREENSHOTS:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_SCREENSHOTS} screenshots")
+    for s in body.screenshots:  # only paths this endpoint's own upload could have produced
+        if not s.path.startswith("problems/"):
+            raise HTTPException(status_code=400, detail="Invalid screenshot")
+    text = body.what_happened.strip()
+    headline = " ".join(text.split())[:80]
+    payload = {"text": text, "where": body.where.strip(), "shots": [s.model_dump() for s in body.screenshots]}
+    row = {
+        "title": PROBLEM_PREFIX + headline,
+        "description": json.dumps(payload),
+        "priority": "normal",
+        "created_by": user["id"],
+    }
+    inserted = supabase.table("hr_tasks").insert(row).execute()
+    return {"id": inserted.data[0]["id"], "ok": True}
+
+
+@router.get("")
+def list_problems(user: dict = Depends(require_permission(PERMISSION))):
+    rows = (
+        supabase.table("hr_tasks")
+        .select("*, assigner:hr_employees!hr_tasks_created_by_fkey(first_name,last_name,employee_code)")
+        .like("title", PROBLEM_PREFIX + "%")
+        .order("created_at", desc=True)
+        .limit(300)
+        .execute()
+        .data
+    ) or []
+    paths = [s.get("path") for r in rows for s in _parse(r).get("shots", [])]
+    urls = _signed_urls(paths)
+    return {"problems": [_shape(r, urls) for r in rows], "can_resolve": _is_reviewer(user)}
+
+
+@router.put("/{problem_id}")
+def resolve_problem(problem_id: str, body: ProblemResolve, user: dict = Depends(get_current_user)):
+    if not _is_reviewer(user):
+        raise HTTPException(status_code=403, detail="Only the developer/Accounts login can mark a problem fixed")
+    if body.status not in ("open", "done"):
+        raise HTTPException(status_code=400, detail="status must be 'open' or 'done'")
+    row = maybe_single_data(
+        supabase.table("hr_tasks").select("id,title,description").eq("id", problem_id).maybe_single().execute()
+    )
+    if not row or not (row.get("title") or "").startswith(PROBLEM_PREFIX):
+        raise HTTPException(status_code=404, detail="Problem not found")
+    d = _parse(row)
+    d["resolution"] = body.note.strip() if body.status == "done" else ""
+    d["resolved_by"] = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip() if body.status == "done" else ""
+    supabase.table("hr_tasks").update({
+        "status": body.status,
+        "description": json.dumps(d),
+        "completed_at": datetime.now(timezone.utc).isoformat() if body.status == "done" else None,
+    }).eq("id", problem_id).execute()
+    return {"ok": True}

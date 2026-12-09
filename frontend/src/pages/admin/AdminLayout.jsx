@@ -1,4 +1,4 @@
-import { ChevronDown, Coins, Database, UserX, GraduationCap, Briefcase, Gauge, BookOpen, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CheckSquare, ClipboardList, DoorOpen, FileBarChart, FileText, Flag, GitBranch, HelpCircle, Home, KeyRound, LayoutDashboard, LogOut, Mail, ReceiptText, MapPin, Menu, Network, Plane, Receipt, Search, Shield, ShieldAlert, ShieldCheck, Stamp, UserPlus, Users, Users2, Wallet, X } from "lucide-react";
+import { Bug, ChevronDown, Coins, Database, UserX, GraduationCap, Briefcase, Gauge, BookOpen, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CheckSquare, ClipboardList, DoorOpen, FileBarChart, FileText, Flag, GitBranch, HelpCircle, Home, KeyRound, LayoutDashboard, LogOut, Mail, ReceiptText, MapPin, Menu, Network, Plane, Receipt, Search, Shield, ShieldAlert, ShieldCheck, Stamp, UserPlus, Users, Users2, Wallet, X } from "lucide-react";
 import AskHRLauncher from "../../components/AskHRLauncher.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDrawerDrag } from "../../lib/useDrawerDrag.js";
@@ -34,6 +34,7 @@ const navItems = [
 
   // Time & Leave — requests, tracking, policy
   { to: "/admin/leave", label: "Leave", icon: Plane, badgeKey: "leave", permission: "leave.manage", sectionBreak: true, group: "Time & Leave" },
+  { to: "/admin/problems", label: "Problems", icon: Bug, permission: "problems.report", group: "Time & Leave" },
   { to: "/admin/all-requests", label: "All requests", icon: ClipboardList, nimitOnly: true, sectionBreak: true, group: "Time & Leave" },
   { to: "/admin/leave-entry", label: "Leave entry", icon: ClipboardList, permission: "leave.manage", group: "Time & Leave" },
   { to: "/admin/wfh-requests", label: "WFH Requests", icon: Home, badgeKey: "wfh", permission: ["leave.manage", "wfh.approve"], group: "Time & Leave" },

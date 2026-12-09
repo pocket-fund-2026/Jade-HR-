@@ -36,7 +36,7 @@ def hr_tasks_report(user: dict = Depends(require_hr_role)):
         .execute()
         .data
     ) or []
-    tasks = [t for t in tasks if (t.get("assignee") or {}).get("is_active", True)]
+    tasks = [t for t in tasks if (t.get("assignee") or {}).get("is_active", True) and not (t.get("title") or "").startswith("[PROBLEM] ")]
     today = date.today()
 
     open_tasks = [t for t in tasks if t["status"] != "done"]

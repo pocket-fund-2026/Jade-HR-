@@ -272,8 +272,12 @@ export default function AttendanceReport() {
   const [rangeError, setRangeError] = useState("");
   const [editing, setEditing] = useState(null); // { employee, day }
   const [showImport, setShowImport] = useState(false);
+  // Edits are saved straight away but the sheet is NOT reloaded after each one (a reload of every employee is slow).
+  // The count shows how many are waiting to appear; "Refresh sheet" loads them when HR is ready.
+  const [unseenEdits, setUnseenEdits] = useState(0);
 
   const loadMonth = () => {
+    setUnseenEdits(0);
     setLoading(true);
     api.get("/api/reports/attendance", { params: { year, month } })
       .then(({ data }) => setRows(data))
@@ -281,6 +285,7 @@ export default function AttendanceReport() {
   };
 
   const loadRange = (from, to) => {
+    setUnseenEdits(0);
     setLoading(true);
     setRangeError("");
     api.get("/api/reports/attendance-range", { params: { from, to } })
@@ -494,14 +499,21 @@ export default function AttendanceReport() {
         </table>
       </div>
 
+      {unseenEdits > 0 && (
+        <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-sm bg-ink text-paper px-4 py-2.5 text-sm shadow-lg">
+          <span>{unseenEdits} {unseenEdits === 1 ? "change" : "changes"} saved. The sheet will show {unseenEdits === 1 ? "it" : "them"} after a refresh.</span>
+          <button type="button" onClick={load} className="rounded-sm bg-jade-500 px-3 py-1 text-xs font-semibold text-white hover:bg-jade-600">Refresh sheet</button>
+        </div>
+      )}
+
       {editing && (
         <EditCellModal
           employee={editing.employee}
           day={editing.day}
           canCorrect={canEdit}
-          onReload={load}
+          onReload={() => setUnseenEdits((n) => n + 1)}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); load(); }}
+          onSaved={() => { setEditing(null); setUnseenEdits((n) => n + 1); }}
         />
       )}
 

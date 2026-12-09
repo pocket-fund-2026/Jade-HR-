@@ -6,7 +6,7 @@ import EmptyState from "../../components/EmptyState.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import { AllCaughtUp, ApprovalCard, CardList, DecisionBar, MoreText, PageHeader, ReviewProgress, TeamTabs, Waiting, oldestFirst, useReviewSession } from "../../components/TeamUI.jsx";
 import api from "../../lib/api.js";
-import { formatHolidayDate } from "../../lib/format.js";
+import { formatHolidayDate, nextDayIso } from "../../lib/format.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
 const TABS = [
@@ -66,6 +66,7 @@ function DisputeDetails({ d }) {
 function DisputeCard({ dispute, onResolved }) {
   const [firstIn, setFirstIn] = useState(dispute.claimed_in?.slice(0, 5) || "");
   const [lastOut, setLastOut] = useState(dispute.claimed_out?.slice(0, 5) || "");
+  const [outNextDay, setOutNextDay] = useState(!!dispute.claimed_out_date && String(dispute.claimed_out_date).slice(0, 10) > String(dispute.date).slice(0, 10));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -80,6 +81,7 @@ function DisputeCard({ dispute, onResolved }) {
         admin_note: adminNote,
         first_in: firstIn ? `${firstIn}:00` : null,
         last_out: lastOut ? `${lastOut}:00` : null,
+        last_out_date: lastOut ? nextDayIso(dispute.date, outNextDay) : null,
         status_override: dispute.issue_type === "weekly_off" ? "weekoff" : "present",
       });
       onResolved(dispute.id);
@@ -116,6 +118,7 @@ function DisputeCard({ dispute, onResolved }) {
               <div className="grid grid-cols-2 gap-2 md:flex md:flex-shrink-0">
                 <label className="block text-[11px] text-ink/60">Confirm in<input type="time" value={firstIn} onChange={(e) => setFirstIn(e.target.value)} aria-label="Confirmed clock-in" className={`${timeInput} mt-0.5`} /></label>
                 <label className="block text-[11px] text-ink/60">Confirm out<input type="time" value={lastOut} onChange={(e) => setLastOut(e.target.value)} aria-label="Confirmed clock-out" className={`${timeInput} mt-0.5`} /></label>
+                <label className="col-span-2 flex items-center gap-1.5 text-[11px] text-ink/60 md:self-end"><input type="checkbox" checked={outNextDay} onChange={(e) => setOutNextDay(e.target.checked)} aria-label="Clock-out is after midnight" />After midnight</label>
               </div>
             )}
           />

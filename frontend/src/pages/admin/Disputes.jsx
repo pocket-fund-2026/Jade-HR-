@@ -6,7 +6,7 @@ import { useOutletContext } from "react-router-dom";
 import { useAuth } from "../../lib/auth.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
-import { formatDate } from "../../lib/format.js";
+import { formatDate, nextDayIso } from "../../lib/format.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
 const TABS = [
@@ -82,6 +82,7 @@ function DelayAndResponse({ dispute }) {
 function ResolveRow({ dispute, onResolved }) {
   const [firstIn, setFirstIn] = useState(dispute.claimed_in?.slice(0, 5) || "");
   const [lastOut, setLastOut] = useState(dispute.claimed_out?.slice(0, 5) || "");
+  const [outNextDay, setOutNextDay] = useState(!!dispute.claimed_out_date && String(dispute.claimed_out_date).slice(0, 10) > String(dispute.date).slice(0, 10));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -95,6 +96,7 @@ function ResolveRow({ dispute, onResolved }) {
         admin_note: note,
         first_in: firstIn ? `${firstIn}:00` : null,
         last_out: lastOut ? `${lastOut}:00` : null,
+        last_out_date: lastOut ? nextDayIso(dispute.date, outNextDay) : null,
         status_override: dispute.issue_type === "weekly_off" ? "weekoff" : "present",
       });
       const who = `${dispute.hr_employees?.first_name || ""} ${dispute.hr_employees?.last_name || ""}`.trim();
@@ -160,6 +162,10 @@ function ResolveRow({ dispute, onResolved }) {
             className="w-24 rounded-sm border border-ink/15 bg-manila/40 px-4 py-1.5 text-xs font-nums focus:outline-none focus:ring-2 focus:ring-jade-500"
           />
         </div>
+        <label className="flex items-center gap-1.5 text-[11px] text-ink/70 mt-1.5">
+          <input type="checkbox" checked={outNextDay} onChange={(e) => setOutNextDay(e.target.checked)} aria-label="Clock-out is after midnight" />
+          Out time is after midnight (next day)
+        </label>
         <p className="text-[10.5px] text-ink/50 mt-1 max-w-[13rem]">Pre-filled from the employee’s claim. Correct them before approving.</p>
       </td>
       <td className="px-5 py-3.5">

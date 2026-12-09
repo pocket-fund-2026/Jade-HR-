@@ -623,7 +623,7 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
   useEffect(() => {
     // Every employee, active or not — Relieving/Termination letters are
     // almost always written for someone who has already been deactivated.
-    api.get("/api/employees", { params: { lite: true } }).then(({ data }) => {
+    api.get("/api/employees", { params: { lite: true, include_inactive: true } }).then(({ data }) => {
       const sorted = [...data].sort((a, b) => {
         if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
         return `${a.first_name} ${a.last_name || ""}`.localeCompare(`${b.first_name} ${b.last_name || ""}`);

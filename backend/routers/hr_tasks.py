@@ -25,7 +25,8 @@ def list_tasks(status: str | None = None, priority: str | None = None, user: dic
         query = query.eq("priority", priority)
     resp = query.order("created_at", desc=True).execute()
     # Tasks assigned to a deactivated employee stay hidden until reactivation (unassigned ones stay).
-    return [t for t in resp.data if (t.get("assignee") or {}).get("is_active", True)]
+    # Problem reports (routers/problems.py) share this table but have their own page.
+    return [t for t in resp.data if (t.get("assignee") or {}).get("is_active", True) and not (t.get("title") or "").startswith("[PROBLEM] ")]
 
 
 @router.post("")
