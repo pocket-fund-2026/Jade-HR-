@@ -13,6 +13,7 @@ import { dayCode, dayNumber, dayRemark, parseRemarkNumber, exportAttendanceExcel
 import { formatHoursMins, formatTime, lateAllowanceInfo } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
+import TimeAmPm from "../../../components/TimeAmPm.jsx";
 
 const STATUS_CLASS = {
   present: "bg-jade-50 text-jade-700", absent: "bg-rust-50 text-rust-600", weekoff: "bg-ink/5 text-ink/70",
@@ -166,13 +167,11 @@ function EditCellModal({ employee, day, onClose, onSaved, onReload, canCorrect }
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label htmlFor="fld-143" className="block text-xs font-semibold text-ink/70 mb-1.5">In time</label>
-                <input id="fld-143" type="time" value={inVal} onChange={(e) => setInVal(e.target.value)}
-                  className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm font-nums focus:outline-none focus:ring-2 focus:ring-jade-500" />
+                <TimeAmPm id="fld-143" label="In time" compact value={inVal} onChange={setInVal} />
               </div>
               <div>
                 <label htmlFor="fld-148" className="block text-xs font-semibold text-ink/70 mb-1.5">Out time</label>
-                <input id="fld-148" type="time" value={outVal} onChange={(e) => setOutVal(e.target.value)}
-                  className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm font-nums focus:outline-none focus:ring-2 focus:ring-jade-500" />
+                <TimeAmPm id="fld-148" label="Out time" compact value={outVal} onChange={setOutVal} />
               </div>
               <label htmlFor="fld-out-next" className="col-span-2 flex items-center gap-2 text-xs text-ink/80">
                 <input id="fld-out-next" type="checkbox" checked={outNextDay} onChange={(e) => setOutNextDay(e.target.checked)} />
@@ -272,12 +271,7 @@ export default function AttendanceReport() {
   const [rangeError, setRangeError] = useState("");
   const [editing, setEditing] = useState(null); // { employee, day }
   const [showImport, setShowImport] = useState(false);
-  // Edits are saved straight away but the sheet is NOT reloaded after each one (a reload of every employee is slow).
-  // The count shows how many are waiting to appear; "Refresh sheet" loads them when HR is ready.
-  const [unseenEdits, setUnseenEdits] = useState(0);
-
   const loadMonth = () => {
-    setUnseenEdits(0);
     setLoading(true);
     api.get("/api/reports/attendance", { params: { year, month } })
       .then(({ data }) => setRows(data))
@@ -285,7 +279,6 @@ export default function AttendanceReport() {
   };
 
   const loadRange = (from, to) => {
-    setUnseenEdits(0);
     setLoading(true);
     setRangeError("");
     api.get("/api/reports/attendance-range", { params: { from, to } })
@@ -499,21 +492,14 @@ export default function AttendanceReport() {
         </table>
       </div>
 
-      {unseenEdits > 0 && (
-        <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-sm bg-ink text-paper px-4 py-2.5 text-sm shadow-lg">
-          <span>{unseenEdits} {unseenEdits === 1 ? "change" : "changes"} saved. The sheet will show {unseenEdits === 1 ? "it" : "them"} after a refresh.</span>
-          <button type="button" onClick={load} className="rounded-sm bg-jade-500 px-3 py-1 text-xs font-semibold text-white hover:bg-jade-600">Refresh sheet</button>
-        </div>
-      )}
-
       {editing && (
         <EditCellModal
           employee={editing.employee}
           day={editing.day}
           canCorrect={canEdit}
-          onReload={() => setUnseenEdits((n) => n + 1)}
+          onReload={load}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); setUnseenEdits((n) => n + 1); }}
+          onSaved={() => { setEditing(null); load(); }}
         />
       )}
 

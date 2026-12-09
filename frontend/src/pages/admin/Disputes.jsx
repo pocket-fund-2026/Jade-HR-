@@ -8,6 +8,7 @@ import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { formatDate, nextDayIso } from "../../lib/format.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
+import TimeAmPm from "../../components/TimeAmPm.jsx";
 
 const TABS = [
   { key: "pending", label: "Pending" },
@@ -147,20 +148,8 @@ function ResolveRow({ dispute, onResolved }) {
       </td>
       <td className="px-5 py-3.5">
         <div className="flex gap-2">
-          <input
-            type="time"
-            value={firstIn}
-            onChange={(e) => setFirstIn(e.target.value)}
-            aria-label="Actual clock-in" placeholder="In"
-            className="w-24 rounded-sm border border-ink/15 bg-manila/40 px-4 py-1.5 text-xs font-nums focus:outline-none focus:ring-2 focus:ring-jade-500"
-          />
-          <input
-            type="time"
-            value={lastOut}
-            onChange={(e) => setLastOut(e.target.value)}
-            aria-label="Actual clock-out" placeholder="Out"
-            className="w-24 rounded-sm border border-ink/15 bg-manila/40 px-4 py-1.5 text-xs font-nums focus:outline-none focus:ring-2 focus:ring-jade-500"
-          />
+          <div><p className="text-[10.5px] text-ink/60 mb-0.5">In</p><TimeAmPm label="Actual clock-in" compact value={firstIn} onChange={setFirstIn} /></div>
+          <div><p className="text-[10.5px] text-ink/60 mb-0.5">Out</p><TimeAmPm label="Actual clock-out" compact value={lastOut} onChange={setLastOut} /></div>
         </div>
         <label className="flex items-center gap-1.5 text-[11px] text-ink/70 mt-1.5">
           <input type="checkbox" checked={outNextDay} onChange={(e) => setOutNextDay(e.target.checked)} aria-label="Clock-out is after midnight" />

@@ -998,9 +998,12 @@ def compute_daily_attendance(
 
         if d in DIWALI_ALL_STAFF_HOLIDAYS and d <= today and not is_register_day:
             real_punches = [p for p in by_day.get(d, []) if p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF]
-            if not real_punches:
+            if len(real_punches) < 2:
+                # No punch, or a lone punch (cannot show a worked day, and the single-punch rule would turn it into
+                # Absent on a paid holiday): the paid holiday. Two or more punches = worked, handled below.
                 rows.append({
-                    "date": d.isoformat(), "first_in": None, "last_out": None, "hours_worked": 0.0, "ot_hours": 0.0,
+                    "date": d.isoformat(), "first_in": real_punches[0].isoformat() if real_punches else None, "last_out": None,
+                    "hours_worked": 0.0, "ot_hours": 0.0,
                     "status": "holiday", "late": False, "holiday_description": DIWALI_ALL_STAFF_HOLIDAYS[d],
                 })
                 d += timedelta(days=1)

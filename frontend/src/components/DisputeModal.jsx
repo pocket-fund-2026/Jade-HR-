@@ -2,6 +2,7 @@ import { AlarmClock, CalendarX, Flag, HelpCircle, LogIn, LogOut, Plane, Repeat }
 import { useEffect, useState } from "react";
 
 import api from "../lib/api.js";
+import TimeAmPm from "./TimeAmPm.jsx";
 import { prepareUpload } from "../lib/upload.js";
 import { formatDate } from "../lib/format.js";
 import RequestSheet, {
@@ -19,44 +20,6 @@ const ISSUES = [
 ];
 
 const REASON_SUGGESTIONS = ["Biometric wasn't working", "Signed the register instead", "Forgot to punch", "Was at another store"];
-
-// Explicit hour / minute / AM-PM selects. A native <input type="time"> only shows
-// AM/PM when the device locale is 12-hour, so many people could not pick AM/PM.
-// Value in/out is "HH:MM" in 24-hour form (what the API expects), "" when unset.
-const selectCls = "min-h-[44px] rounded-sm border border-ink/15 bg-manila/40 px-2 py-2.5 text-sm font-nums text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
-function TimeAmPm({ id, value, onChange }) {
-  const [h24, m] = value ? value.split(":").map(Number) : [null, null];
-  const hour12 = h24 == null ? "" : h24 % 12 === 0 ? 12 : h24 % 12;
-  const minute = m == null ? "" : m;
-  const ampm = h24 == null ? "" : h24 >= 12 ? "PM" : "AM";
-  const emit = (hh, mm, ap) => {
-    if (hh === "" || ap === "") { onChange(""); return; }
-    const base = Number(hh) % 12;
-    const h = ap === "PM" ? base + 12 : base;
-    onChange(`${String(h).padStart(2, "0")}:${String(mm === "" ? 0 : Number(mm)).padStart(2, "0")}`);
-  };
-  return (
-    <div className="flex gap-1.5" id={id}>
-      <select aria-label="Hour" className={selectCls} value={hour12} onChange={(e) => emit(e.target.value, minute, ampm || "AM")}>
-        <option value="">Hr</option>
-        {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
-      </select>
-      <select aria-label="Minute" className={selectCls} value={minute} onChange={(e) => emit(hour12, e.target.value, ampm)}>
-        <option value="">Min</option>
-        {Array.from({ length: 60 }, (_, i) => i).map((n) => <option key={n} value={n}>{String(n).padStart(2, "0")}</option>)}
-      </select>
-      <div className="flex rounded-sm border border-ink/15 overflow-hidden" role="group" aria-label="AM or PM">
-        {["AM", "PM"].map((p) => (
-          <button key={p} type="button" onClick={() => emit(hour12 || 12, minute, p)}
-            aria-pressed={ampm === p}
-            className={`px-2.5 min-w-[44px] text-xs font-semibold transition-colors ${ampm === p ? "bg-ledger-800 text-manila" : "bg-manila/40 text-ink/70 hover:text-ink"}`}>
-            {p}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 const dayLabel = (iso, today) => {
   if (iso === today) return "Today";

@@ -8,6 +8,7 @@ import { AllCaughtUp, ApprovalCard, CardList, DecisionBar, MoreText, PageHeader,
 import api from "../../lib/api.js";
 import { formatHolidayDate, nextDayIso } from "../../lib/format.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
+import TimeAmPm from "../../components/TimeAmPm.jsx";
 
 const TABS = [
   { key: "pending", label: "Pending" },
@@ -116,8 +117,8 @@ function DisputeCard({ dispute, onResolved }) {
             approveLabel="Approve" rejectReasons={REJECT_REASONS}
             extra={dispute.issue_type !== "weekly_off" && dispute.issue_type !== "leave" && (
               <div className="grid grid-cols-2 gap-2 md:flex md:flex-shrink-0">
-                <label className="block text-[11px] text-ink/60">Confirm in<input type="time" value={firstIn} onChange={(e) => setFirstIn(e.target.value)} aria-label="Confirmed clock-in" className={`${timeInput} mt-0.5`} /></label>
-                <label className="block text-[11px] text-ink/60">Confirm out<input type="time" value={lastOut} onChange={(e) => setLastOut(e.target.value)} aria-label="Confirmed clock-out" className={`${timeInput} mt-0.5`} /></label>
+                <div className="text-[11px] text-ink/60">Confirm in<div className="mt-0.5"><TimeAmPm label="Confirmed clock-in" compact value={firstIn} onChange={setFirstIn} /></div></div>
+                <div className="text-[11px] text-ink/60">Confirm out<div className="mt-0.5"><TimeAmPm label="Confirmed clock-out" compact value={lastOut} onChange={setLastOut} /></div></div>
                 <label className="col-span-2 flex items-center gap-1.5 text-[11px] text-ink/60 md:self-end"><input type="checkbox" checked={outNextDay} onChange={(e) => setOutNextDay(e.target.checked)} aria-label="Clock-out is after midnight" />After midnight</label>
               </div>
             )}

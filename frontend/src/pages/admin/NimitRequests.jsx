@@ -3,6 +3,7 @@ import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
 
 import EmptyState from "../../components/EmptyState.jsx";
+import TimeAmPm from "../../components/TimeAmPm.jsx";
 const TABS = [["leave", "Leave requests"], ["absence", "Work absences"], ["disputes", "Attendance disputes"]];
 const dateLabel = (v) => v ? new Date(`${v.slice(0, 10)}T12:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const employeeName = (r) => `${r.hr_employees?.first_name || r.employee_name || "Employee"} ${r.hr_employees?.last_name || ""}`.trim();
@@ -103,12 +104,10 @@ export default function NimitRequests() {
         {(row.attachment_url || row.photo_url) && <a href={row.attachment_url || row.photo_url} target="_blank" rel="noreferrer" className="text-sm text-jade-700 underline mt-2 inline-block">View attachment</a>}
         {row.status === "pending" && <div className="mt-4 pt-4 border-t border-ink/10 space-y-4">
           {tab === "disputes" && <div className="flex flex-wrap gap-4">
-            <label className="text-xs text-ink/70">Corrected in <input type="time" value={times[row.id]?.first_in ?? row.claimed_in?.slice(0, 5) ?? ""}
-              onChange={(e) => setTimes((current) => ({ ...current, [row.id]: { ...current[row.id], first_in: e.target.value } }))}
-              className="block border border-ink/20 bg-paper px-2 py-1 mt-1" /></label>
-            <label className="text-xs text-ink/70">Corrected out <input type="time" value={times[row.id]?.last_out ?? row.claimed_out?.slice(0, 5) ?? ""}
-              onChange={(e) => setTimes((current) => ({ ...current, [row.id]: { ...current[row.id], last_out: e.target.value } }))}
-              className="block border border-ink/20 bg-paper px-2 py-1 mt-1" /></label>
+            <div className="text-xs text-ink/70">Corrected in <div className="mt-1"><TimeAmPm label="Corrected in" compact value={times[row.id]?.first_in ?? row.claimed_in?.slice(0, 5) ?? ""}
+              onChange={(v) => setTimes((current) => ({ ...current, [row.id]: { ...current[row.id], first_in: v } }))} /></div></div>
+            <div className="text-xs text-ink/70">Corrected out <div className="mt-1"><TimeAmPm label="Corrected out" compact value={times[row.id]?.last_out ?? row.claimed_out?.slice(0, 5) ?? ""}
+              onChange={(v) => setTimes((current) => ({ ...current, [row.id]: { ...current[row.id], last_out: v } }))} /></div></div>
           </div>}
           <input aria-label={`Note for ${employeeName(row)}`} placeholder="Decision note (optional)" value={notes[row.id] || ""}
             onChange={(e) => setNotes((current) => ({ ...current, [row.id]: e.target.value }))}

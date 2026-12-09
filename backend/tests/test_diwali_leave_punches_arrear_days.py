@@ -226,3 +226,10 @@ def test_accounts_and_payroll_viewing_hr_can_still_enter_amounts(monkeypatch):
     assert arrears.can_enter_amounts({"id": "n", "role": "hr"}) is True
     monkeypatch.setattr(arrears, "user_can", lambda u, *k: any(x in {"salary.edit"} for x in k))  # plain HR, no days grant
     assert arrears.can_enter_amounts({"id": "h", "role": "hr"}) is True
+
+
+def test_lone_punch_on_diwali_is_the_paid_holiday_not_absent():
+    # A single punch cannot show a worked day; the single-punch rule used to make it Absent on a paid holiday.
+    d = date(2026, 11, 10)
+    rows = compute_daily_attendance(2026, 11, [_punch(d, 10, 56)], 8.0, is_corporate=False, weekly_off_day=6, date_range=(d, d))
+    assert _day(rows, "2026-11-10")["status"] == "holiday"
