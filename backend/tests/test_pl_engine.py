@@ -111,3 +111,41 @@ def test_confirmed_27_nov_not_in_sheet_gets_policy_pl():
     assert sim["balance"] == 1.0 and sim["events"][0]["date"] == date(2026, 11, 27)  # confirmed after the 15th: 1 day
     assert pe.simulate(h, [], [], date(2026, 12, 10))["balance"] == 3.0                # + 2 on the 10th
     assert pe.simulate(h, [], [], date(2026, 11, 22))["balance"] == 0                  # paid Nov cycle unchanged
+
+
+class _Boom:
+    def table(self, *a):
+        raise ConnectionError("tunnel down")
+
+
+class _Marker:
+    def __init__(self, rows): self.rows = rows
+    def table(self, *a): return self
+    def select(self, *a): return self
+    def eq(self, *a): return self
+    def ilike(self, *a): return self
+    def limit(self, *a): return self
+    def execute(self):
+        class R: pass
+        r = R(); r.data = self.rows
+        return r
+
+
+def test_engine_switch_never_guesses_off_on_a_fresh_instance(monkeypatch):
+    import pytest
+    monkeypatch.setattr(pe.time, "sleep", lambda s: None)
+    pe.reset_marker_cache()
+    monkeypatch.setattr(pe, "supabase", _Boom())
+    with pytest.raises(RuntimeError):
+        pe.engine_active()
+
+
+def test_engine_switch_keeps_last_read_value_on_error(monkeypatch):
+    monkeypatch.setattr(pe.time, "sleep", lambda s: None)
+    pe.reset_marker_cache()
+    monkeypatch.setattr(pe, "supabase", _Marker([{"id": "m"}]))
+    assert pe.engine_active() is True
+    pe._marker_cache["at"] = 0.0  # cache expired
+    monkeypatch.setattr(pe, "supabase", _Boom())
+    assert pe.engine_active() is True
+    pe.reset_marker_cache()

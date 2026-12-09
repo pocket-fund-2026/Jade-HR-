@@ -8,6 +8,7 @@ import pytest
 from postgrest.exceptions import APIError
 
 import paging
+import pl_engine
 from routers import leave, payroll, wfh
 
 
@@ -214,7 +215,8 @@ def test_register_rows_page_and_employee_filter(db):
     assert [r["date"] for r in one] == ["2026-09-10", "2026-09-11", "2026-09-12"]
 
 
-def test_overrides_no_longer_truncate_at_1000_rows(db):
+def test_overrides_no_longer_truncate_at_1000_rows(db, monkeypatch):
+    monkeypatch.setattr(pl_engine, "engine_active", lambda: False)  # fake DB has no engine switch row
     ov = [{"employee_id": f"e{e:03d}", "date": f"2026-09-{d:02d}", "status_override": "present",
            "first_in": None, "last_out": None} for e in range(60) for d in range(1, 26)]
     db(hr_attendance_overrides=ov, hr_attendance_register=[])
@@ -222,7 +224,8 @@ def test_overrides_no_longer_truncate_at_1000_rows(db):
     assert sum(len(v) for v in by_emp.values()) == 1500
 
 
-def test_bulk_leaves_and_wfh_page_and_still_expand_days(db):
+def test_bulk_leaves_and_wfh_page_and_still_expand_days(db, monkeypatch):
+    monkeypatch.setattr(pl_engine, "engine_active", lambda: False)  # fake DB has no engine switch row
     leaves = [{"id": i, "employee_id": f"e{i % 50}", "leave_type": "paid", "status": "approved",
                "start_date": "2026-09-10", "end_date": "2026-09-11"} for i in range(1200)]
     db(hr_leave_requests=leaves, hr_wfh_requests=[])

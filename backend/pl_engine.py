@@ -58,7 +58,7 @@ HQ_LOCATION = "Madhu Estate, Mumbai"
 MERGED_TYPES = ("paid", "casual", "sick", "earned", "compassionate")
 
 _EPS = 1e-9
-_marker_cache: dict = {"at": 0.0, "value": False}
+_marker_cache: dict = {"at": 0.0, "value": False, "known": False}
 _MARKER_TTL = 30.0
 
 
@@ -69,21 +69,28 @@ def engine_active() -> bool:
     now = time.monotonic()
     if now - _marker_cache["at"] < _MARKER_TTL:
         return _marker_cache["value"]
-    try:
-        rows = (
-            supabase.table("hr_leave_ledger").select("id")
-            .eq("leave_type", "paid").ilike("remarks", f"%{LEDGER_READY_TAG}%").limit(1).execute().data
-        )
-        value = bool(rows)
-    except Exception:
-        # Can't tell: keep the last known answer rather than flip payslips.
-        return _marker_cache["value"]
-    _marker_cache.update(at=now, value=value)
-    return value
+    last_error = None
+    for attempt in range(3):
+        try:
+            rows = (
+                supabase.table("hr_leave_ledger").select("id")
+                .eq("leave_type", "paid").ilike("remarks", f"%{LEDGER_READY_TAG}%").limit(1).execute().data
+            )
+            value = bool(rows)
+            _marker_cache.update(at=now, value=value, known=True)
+            return value
+        except Exception as e:  # transient DB/tunnel error
+            last_error = e
+            time.sleep(0.3 * (attempt + 1))
+    if _marker_cache.get("known"):
+        return _marker_cache["value"]  # the last answer this instance actually read
+    # A fresh instance that cannot read the switch must not guess: guessing "off" silently moved payslips and
+    # payroll to the old PL formula (2026-12-09: Hardik's already-paid Nov cycle showed 30.75 paid days, not 22.75).
+    raise RuntimeError(f"Could not read the Paid Leave engine switch, try again: {last_error}")
 
 
 def reset_marker_cache() -> None:
-    _marker_cache.update(at=0.0, value=False)
+    _marker_cache.update(at=0.0, value=False, known=False)
 
 
 # ───────────────────────── pure simulation ─────────────────────────
