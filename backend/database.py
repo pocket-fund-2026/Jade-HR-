@@ -113,3 +113,25 @@ def drop_inactive(rows: list[dict], rel: str = "hr_employees") -> list[dict]:
     """Deactivated employees stay off every screen until their access is switched back
     on. Rows come from a PostgREST join that selected `is_active` on the employee."""
     return [r for r in rows if (r.get(rel) or {}).get("is_active", True)]
+
+
+_ABSCONDED_TTL_S = 60
+_absconded_cache: tuple[float, set[str]] | None = None
+
+
+def absconded_ids(force: bool = False) -> set[str]:
+    """Employees with an open absconding case. They stay in headcount, reports and payroll (their pay is on hold),
+    but daily lists (late digest, reminders, greetings, pending-approval nudges) skip them. Returns an empty set when
+    sql/101 has not been applied yet, so nothing breaks before the migration."""
+    import time
+    global _absconded_cache
+    now = time.time()
+    if not force and _absconded_cache and now - _absconded_cache[0] < _ABSCONDED_TTL_S:
+        return _absconded_cache[1]
+    try:
+        rows = supabase.table("hr_abscond_cases").select("employee_id").eq("status", "open").execute().data or []
+        ids = {r["employee_id"] for r in rows}
+    except Exception:
+        ids = set()
+    _absconded_cache = (now, ids)
+    return ids

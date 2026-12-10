@@ -6,6 +6,7 @@ import DisputeModal from "./DisputeModal.jsx";
 import DateRangePicker from "./DateRangePicker.jsx";
 import StampBadge from "./StampBadge.jsx";
 import api from "../lib/api.js";
+import { AddEvidence, AttachmentLinks } from "./EvidenceFiles.jsx";
 import { exportDailyAttendanceExcel } from "../lib/attendanceExport.js";
 import { formatDate, formatHoursMins, formatTime, lateAllowanceInfo } from "../lib/format.js";
 
@@ -241,6 +242,8 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
                       <Paperclip size={11} /> {x.photo_filename || "Photo"}
                     </a>
                   )}
+                  <AttachmentLinks attachments={x.attachments} />
+                  {x.status === "pending" && <AddEvidence disputeId={x.id} canCctv onDone={loadDisputes} />}
                 </div>
                 <div className="min-w-0 sm:text-right sm:max-w-[45%]">
                   <StampBadge status={x.status}>{x.status}</StampBadge>

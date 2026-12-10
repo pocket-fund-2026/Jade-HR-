@@ -65,7 +65,7 @@ def login(body: LoginRequest, response: Response, request: Request):
         .execute()
     )
     employee = maybe_single_data(resp)
-    if not employee or not employee["is_active"]:
+    if not employee or not employee["is_active"] or employee.get("absconded_at"):
         burn_password_check()
         raise HTTPException(status_code=401, detail="Invalid employee code or password")
 

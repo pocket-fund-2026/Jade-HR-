@@ -15,7 +15,7 @@ from routers import (
     attendance_register,
     absence, arrears, auth, biometric, careers, careers_recruitment, clocks, comp_off, confirmations, data_readiness, disputes, email_log, employee_profile, help_media, org_chart,
     employees,
-    exit_procedure, hr_tasks_report,
+    exit_procedure, hr_tasks_report, absconding,
     celebrations, holidays, hr_actions, hr_tasks, invoice_reconciliation, invoices, late_policy, leave, leave_ledger, leave_reminders, letters, offers, loans, dept_head, market_visits, new_joiner_email, nimit_requests, problems, onboarding,
     payroll,
     payslip_approvals, permissions, personal_info, policy_ack, policy_notices, assistant, reports, salary_paid, salary_structure,
@@ -136,6 +136,8 @@ app.include_router(comp_off.me_router)
 app.include_router(confirmations.router)
 app.include_router(org_chart.router)
 app.include_router(exit_procedure.router)
+app.include_router(absconding.router)
+app.include_router(selfie.admin_router)
 app.include_router(exit_procedure.me_router)
 app.include_router(exit_procedure.signoff_router)
 app.include_router(exit_procedure.public_router)

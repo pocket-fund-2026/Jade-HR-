@@ -7,7 +7,7 @@ import email_service
 from arrears_calc import apply_arrears
 from auth import CONSOLE_ROLES, get_current_user, my_report_ids, require_accounts, require_console, require_permission, user_can
 from config import IST
-from database import maybe_single_data, supabase
+from database import absconded_ids, maybe_single_data, supabase
 from paging import ContextThreadPoolExecutor, fetch_all_paged
 from models import SalaryHoldUpdate
 from payroll import (
@@ -816,7 +816,7 @@ def late_digest(
     """
     target = for_date or datetime.now(IST).date()
     target_iso = target.isoformat()
-    late = _late_arrivals(target)
+    late = [e for e in _late_arrivals(target) if e.get("employee_id") not in absconded_ids()]
 
     public_late = [{k: v for k, v in e.items() if k != "employee_id"} for e in late]
     emailed, email_error = False, None
@@ -925,7 +925,7 @@ def absence_hold_scan(
         )
         profiles_future = pool.submit(_fetch_all_compliance_profiles)
         holidays_future = pool.submit(_fetch_holidays)
-        employees = employees_future.result()
+        employees = [e for e in employees_future.result() if e["id"] not in absconded_ids()]
         profiles_by_employee = profiles_future.result()
         holidays = holidays_future.result()
 

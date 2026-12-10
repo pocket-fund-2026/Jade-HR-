@@ -1,10 +1,37 @@
-import { Camera, CheckCircle2, RotateCcw, X } from "lucide-react";
+import { Camera, CheckCircle2, MapPin, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import api from "../lib/api.js";
 import { formatTime } from "../lib/format.js";
 
 const SUCCESS_MS = 2200;
+
+const stampTime = (d) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
+
+// Evidence stamp burned into the picture itself: date/time (IST) and where the phone says it is.
+function stampPhoto(canvas, when, geo) {
+  const ctx = canvas.getContext("2d");
+  const size = Math.max(14, Math.round(canvas.width / 28));
+  const lines = [stampTime(when), geo ? `${geo.latitude.toFixed(5)}, ${geo.longitude.toFixed(5)} (±${Math.round(geo.accuracy_m)} m)` : "Location not available"];
+  ctx.font = `600 ${size}px sans-serif`;
+  const pad = Math.round(size * 0.5);
+  const h = lines.length * size * 1.25 + pad * 2;
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  ctx.fillRect(0, canvas.height - h, canvas.width, h);
+  ctx.fillStyle = "#fff";
+  lines.forEach((t, i) => ctx.fillText(t, pad, canvas.height - h + pad + size * (i + 1) * 1.1));
+}
+
+function readPosition() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy_m: p.coords.accuracy }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    );
+  });
+}
 
 // idle -> capturing -> preview -> submitting -> success -> idle
 export default function SelfieCheckinCard() {
@@ -13,6 +40,8 @@ export default function SelfieCheckinCard() {
   const [photo, setPhoto] = useState(null);
   const [error, setError] = useState("");
   const [justPunched, setJustPunched] = useState(null);
+  const [geo, setGeo] = useState(null);
+  const [capturedAt, setCapturedAt] = useState(null);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const dismissTimer = useRef(null);
@@ -35,6 +64,7 @@ export default function SelfieCheckinCard() {
   const startCapture = async () => {
     setError("");
     setMode("capturing");
+    readPosition().then(setGeo);   // ask for location while the camera opens
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
       streamRef.current = stream;
@@ -55,6 +85,9 @@ export default function SelfieCheckinCard() {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     canvas.getContext("2d").drawImage(video, 0, 0);
+    const when = new Date();
+    stampPhoto(canvas, when, geo);
+    setCapturedAt(when);
     setPhoto(canvas.toDataURL("image/jpeg", 0.85));
     stopStream();
     setMode("preview");
@@ -76,7 +109,11 @@ export default function SelfieCheckinCard() {
     setMode("submitting");
     setError("");
     try {
-      const { data } = await api.post("/api/me/selfie-checkin", { photo_base64: photo });
+      const { data } = await api.post("/api/me/selfie-checkin", {
+        photo_base64: photo,
+        latitude: geo?.latitude ?? null, longitude: geo?.longitude ?? null, accuracy_m: geo?.accuracy_m ?? null,
+        device_time: (capturedAt || new Date()).toISOString(),
+      });
       setPhoto(null);
       setJustPunched(data);
       setMode("success");
@@ -143,6 +180,9 @@ export default function SelfieCheckinCard() {
       {(mode === "preview" || mode === "submitting") && photo && (
         <div className="space-y-4">
           <img src={photo} alt="Selfie preview" className="w-full max-w-xs rounded-sm aspect-square object-cover" />
+          <p className={`flex items-center gap-1.5 text-xs ${geo ? "text-jade-700" : "text-ochre-700"}`}>
+            <MapPin size={12} /> {geo ? "Time and location are stamped on this photo." : "Location is off, so only the time is stamped. Allow location for this site for proof of where you arrived."}
+          </p>
           <div className="flex gap-4">
             <button
               onClick={submit}

@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 
 import api from "../lib/api.js";
 import TimeAmPm from "./TimeAmPm.jsx";
-import { prepareUpload } from "../lib/upload.js";
+import { EvidencePicker, uploadEvidence } from "./EvidenceFiles.jsx";
 import { formatDate } from "../lib/format.js";
 import RequestSheet, {
-  ChoiceCard, ErrorNote, FilePick, QuickPick, SectionLabel, SubmitRow, SuggestChips, inputCls, shiftDays,
+  ChoiceCard, ErrorNote, QuickPick, SectionLabel, SubmitRow, SuggestChips, inputCls, shiftDays,
 } from "./RequestSheet.jsx";
 
 const ISSUES = [
@@ -36,7 +36,8 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
   useEffect(() => { setOutDate((o) => (o < date ? date : o)); }, [date]);
   const [reason, setReason] = useState("");
   const [delayReason, setDelayReason] = useState("");
-  const [photo, setPhoto] = useState(null);
+  const [images, setImages] = useState([]);
+  const [clips, setClips] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [policy, setPolicy] = useState(null);
@@ -63,7 +64,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
   const submit = async (e) => {
     e.preventDefault();
     setError("");
-    if (!photo && !photoOptional) {
+    if (!images.length && !photoOptional) {
       setError("Please attach a photo of the attendance register — HR needs it to fix the record.");
       return;
     }
@@ -73,11 +74,11 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
     }
     setBusy(true);
     try {
-      let uploaded = { path: "", filename: null };
-      if (photo) {
-        const prepared = await prepareUpload(photo);
-        uploaded = (await api.post("/api/disputes/upload", prepared)).data;
-      }
+      // The first photo stays the dispute's main photo (what older screens show); everything else rides as evidence.
+      const all = await uploadEvidence(images, clips);
+      const firstImage = all.find((a) => a.kind === "image");
+      const uploaded = firstImage ? { path: firstImage.path, filename: firstImage.filename } : { path: "", filename: null };
+      const extra = all.filter((a) => a !== firstImage);
       const { data: created } = await api.post("/api/me/disputes", {
         date,
         issue_type: issueType,
@@ -88,6 +89,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
         delay_reason: needsDelay ? delayReason.trim() : "",
         photo_path: uploaded.path,
         photo_filename: uploaded.filename,
+        attachments: extra,
       });
       if (created?.auto_rejected) {
         setRejected(created.auto_reject_reason);
@@ -111,7 +113,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
       title={`Something wrong on ${formatDate(date)}?`}
       onClose={onClose}
       progress={!rejected && {
-        done: (reason.trim() ? 1 : 0) + (photoOptional ? 0 : photo ? 1 : 0)
+        done: (reason.trim() ? 1 : 0) + (photoOptional ? 0 : images.length ? 1 : 0)
           + (needsDelay && delayWords >= minWords && delayReason.trim().length >= 40 ? 1 : 0),
         total: 1 + (photoOptional ? 0 : 1) + (needsDelay ? 1 : 0),
       }}
@@ -206,8 +208,8 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
             </div>
           )}
 
-          <SectionLabel optional={photoOptional} required={!photoOptional}>Photo of the attendance register</SectionLabel>
-          <FilePick file={photo} onChange={setPhoto} accept="image/*" placeholder="Take or attach a photo" />
+          <SectionLabel optional={photoOptional} required={!photoOptional}>Photos: attendance register or other proof</SectionLabel>
+          <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips} imageLabel="Take or attach photos" setError={setError} />
 
           <ErrorNote>{error}</ErrorNote>
         </form>

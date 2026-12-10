@@ -29,7 +29,7 @@ from fastapi import APIRouter, Depends, Query
 import email_service
 from auth import require_accounts, require_console
 from config import IST
-from database import supabase
+from database import absconded_ids, supabase
 from routers.leave import _attach_reporting_manager, current_cycle_start
 
 router = APIRouter(prefix="/api/leave-reminders", tags=["leave-reminders"])
@@ -126,6 +126,7 @@ def leave_reminder_digest(
         .execute()
         .data
     ) or []
+    pending = [r for r in pending if r.get("employee_id") not in absconded_ids()]
     _attach_reporting_manager(pending)
     wfh_open = _open_wfh_requests(today)
 

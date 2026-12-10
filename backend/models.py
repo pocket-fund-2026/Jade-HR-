@@ -124,6 +124,19 @@ class HrFileDisputes(BaseModel):
     notify_manager: bool = True
 
 
+class AttachmentIn(BaseModel):
+    kind: str                     # image | cctv
+    path: str                     # storage path returned by the upload step
+    filename: str | None = None
+    content_type: str | None = None
+    taken_at: datetime | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    accuracy_m: float | None = None
+    footage_time: str | None = None   # CCTV: the time shown on the footage, typed by the uploader
+    note: str | None = None
+
+
 class DisputeCreate(BaseModel):
     date: date
     issue_type: str  # missed_clock_in | missed_clock_out | both | late_coming | weekly_off | other
@@ -139,6 +152,8 @@ class DisputeCreate(BaseModel):
     delay_reason: str = ""
     # Night work: the clock-out may fall on a later date than the clock-in (the dispute's own date).
     claimed_out_date: Optional[date] = None
+    # Extra evidence filed with the dispute: more photos and/or CCTV clips (see routers/disputes.py AttachmentIn).
+    attachments: list[AttachmentIn] = []
 
 
 class DisputePhotoUpload(BaseModel):
@@ -269,6 +284,11 @@ class PayslipApprovalResolve(BaseModel):
 
 class SelfieCheckinRequest(BaseModel):
     photo_base64: str  # may be a data: URL or raw base64
+    # Evidence stamp, all optional so older app versions keep working: where the phone says it is, and its own clock.
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy_m: Optional[float] = None
+    device_time: Optional[datetime] = None
 
 
 class MarketVisitCreate(BaseModel):

@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Query
 import email_service
 from auth import require_accounts, require_console
 from config import IST
-from database import supabase
+from database import absconded_ids, supabase
 
 router = APIRouter(prefix="/api/celebrations", tags=["celebrations"])
 
@@ -63,6 +63,7 @@ def find_celebrants(today: date) -> dict:
         .eq("is_active", True)
         .execute().data
     ) or []
+    employees = [e for e in employees if e["id"] not in absconded_ids()]
     profiles = {
         p["employee_id"]: p
         for p in (supabase.table("hr_employee_profile").select("employee_id,date_of_birth,personal_email_id").execute().data or [])

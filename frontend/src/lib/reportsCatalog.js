@@ -84,6 +84,7 @@ export const REPORT_CATEGORIES = [
     items: [
       { to: "/admin/reports/attendance", label: "Attendance Sheet", desc: "Daily attendance for every employee over a pay period, exportable to Excel", icon: Clock, permission: "attendance.restricted_reports" },
       { to: "/admin/reports/punctuality", label: "Punctuality Calculator", desc: "On-time %, tier counts, Yellow/Red Card months, average reporting time", icon: TrendingUp, permission: "attendance.restricted_reports" },
+      { to: "/admin/reports/selfie-checkins", label: "Selfie Check-ins", desc: "Arrival photos with time and location stamped, server vs phone time, and whether the phone was at the store", icon: ShieldCheck, permission: "employees.view" },
       { to: "/admin/reports/late-night-safety", label: "Late-Working Safety", desc: "Women employees whose last punch was after a cutoff hour, for arranging transport", icon: ShieldAlert, permission: "attendance.restricted_reports" },
     ],
   },

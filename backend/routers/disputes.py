@@ -11,9 +11,11 @@ from workflow_log import record_step
 import dispute_policy
 import os
 from routers.market_visits import attach_movement
-from models import AttendanceImportRequest, AttendanceOverrideUpsert, DisputeCreate, DisputePhotoUpload, DisputeResolve, HrFileDisputes
+from models import AttachmentIn, AttendanceImportRequest, AttendanceOverrideUpsert, DisputeCreate, DisputePhotoUpload, DisputeResolve, HrFileDisputes
 from arrears_calc import ARREAR_NET_PAY_FROM, pay_period_for_date, period_bounds
 import email_service
+from paging import fetch_all_paged
+from auth import user_can
 
 # Automatic rejection (filing-time policy check, policy-sweep, AI review) is OFF (user request 27 Nov 2026).
 # Every dispute waits for a person. Set DISPUTE_AUTO_REJECT_ENABLED=on to turn it back on.
@@ -60,6 +62,124 @@ def _signed_urls(paths: list[str | None]) -> dict[str, str | None]:
         return {r["path"]: (r.get("signedURL") or r.get("signedUrl")) for r in results if not r.get("error")}
     except Exception:
         return {}
+
+
+MAX_IMAGES = 8          # evidence photos per dispute (the register photo counts as the first)
+MAX_CCTV = 3            # CCTV clips per dispute
+CCTV_TYPES = {"video/mp4", "video/quicktime", "video/webm", "video/x-matroska"}
+
+
+class CctvUploadRequest(BaseModel):
+    filename: str
+    content_type: str
+
+
+def _attach_files(rows: list[dict], include_cctv: bool) -> None:
+    """Adds `attachments` (with signed links) to each dispute row. CCTV is only ever sent to the console.
+    Quietly gives empty lists if sql/101 has not been applied."""
+    for r in rows:
+        r["attachments"] = []
+    ids = {r["id"] for r in rows}
+    if not ids:
+        return
+    try:
+        atts = fetch_all_paged("hr_dispute_attachments", "*", ("id",), lambda q: q if include_cctv else q.eq("kind", "image"))
+    except Exception:
+        return
+    atts = [a for a in atts if a["dispute_id"] in ids]
+    urls = _signed_urls([a["path"] for a in atts])
+    by: dict[str, list[dict]] = {}
+    for a in sorted(atts, key=lambda a: a.get("created_at") or ""):
+        a["url"] = urls.get(a["path"])
+        by.setdefault(a["dispute_id"], []).append(a)
+    for r in rows:
+        r["attachments"] = by.get(r["id"], [])
+
+
+def _validate_attachment(a: AttachmentIn, user: dict) -> dict:
+    if a.kind not in ("image", "cctv"):
+        raise HTTPException(status_code=400, detail="kind must be image or cctv")
+    prefix = f"{user['id']}/" if a.kind == "image" else f"cctv/{user['id']}/"
+    if not a.path.startswith(prefix) or ".." in a.path:
+        raise HTTPException(status_code=400, detail="Invalid file reference")
+    if a.kind == "cctv":
+        if not (a.footage_time or "").strip():
+            raise HTTPException(status_code=400, detail="Enter the time shown on the CCTV footage")
+        if (a.content_type or "") not in CCTV_TYPES:
+            raise HTTPException(status_code=400, detail="CCTV must be a video file (MP4, MOV or WebM)")
+    for v, lo, hi, label in ((a.latitude, -90, 90, "latitude"), (a.longitude, -180, 180, "longitude")):
+        if v is not None and not (lo <= v <= hi):
+            raise HTTPException(status_code=400, detail=f"Invalid {label}")
+    return {
+        "kind": a.kind, "path": a.path, "filename": (a.filename or "")[:200] or None, "content_type": a.content_type,
+        "uploaded_by": user["id"], "uploaded_by_role": user.get("role"),
+        "taken_at": a.taken_at.isoformat() if a.taken_at else None,
+        "latitude": a.latitude, "longitude": a.longitude, "accuracy_m": a.accuracy_m,
+        "footage_time": (a.footage_time or "").strip() or None, "note": (a.note or "").strip()[:500] or None,
+    }
+
+
+def _check_attachment_room(dispute_id: str, new: list[dict]) -> None:
+    try:
+        have = supabase.table("hr_dispute_attachments").select("kind").eq("dispute_id", dispute_id).execute().data or []
+    except Exception as e:
+        raise HTTPException(status_code=503, detail="Extra evidence needs the latest database update (sql/101)") from e
+    imgs = sum(1 for h in have if h["kind"] == "image") + sum(1 for n in new if n["kind"] == "image")
+    clips = sum(1 for h in have if h["kind"] == "cctv") + sum(1 for n in new if n["kind"] == "cctv")
+    if imgs > MAX_IMAGES:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_IMAGES} images per dispute")
+    if clips > MAX_CCTV:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_CCTV} CCTV clips per dispute")
+
+
+@router.post("/disputes/cctv-upload-url")
+def cctv_upload_url(body: CctvUploadRequest, user: dict = Depends(get_current_user)):
+    """Clips are too big for the JSON upload, so the browser sends them straight to private storage with this one-time link."""
+    ensure_applications_open(user)
+    if body.content_type not in CCTV_TYPES:
+        raise HTTPException(status_code=400, detail="CCTV must be a video file (MP4, MOV or WebM)")
+    now = datetime.now(timezone.utc)
+    safe = body.filename.replace("/", "_").replace("\\", "_") or "clip"
+    path = f"cctv/{user['id']}/{now.strftime('%Y%m%d_%H%M%S')}_{now.microsecond}_{safe}"
+    try:
+        signed = supabase.storage.from_(BUCKET).create_signed_upload_url(path)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not prepare the upload: {e}")
+    return {"path": path, "signed_url": signed.get("signed_url") or signed.get("signedUrl"), "token": signed.get("token")}
+
+
+@router.post("/disputes/{dispute_id}/attachments")
+def add_attachments(dispute_id: str, body: list[AttachmentIn], user: dict = Depends(get_current_user)):
+    """The employee adds evidence while the dispute is pending; HR/Accounts (disputes.manage) can add at any time."""
+    ensure_applications_open(user)
+    d = maybe_single_data(supabase.table("hr_attendance_disputes").select("id,employee_id,status").eq("id", dispute_id).maybe_single().execute())
+    if not d:
+        raise HTTPException(status_code=404, detail="Dispute not found")
+    is_console = user_can(user, "disputes.manage")
+    if not is_console and (d["employee_id"] != user["id"] or d["status"] != "pending"):
+        raise HTTPException(status_code=403, detail="Evidence can be added only to your own pending disputes")
+    if not body:
+        raise HTTPException(status_code=400, detail="Nothing to add")
+    rows = [{"dispute_id": dispute_id, **_validate_attachment(a, user)} for a in body]
+    _check_attachment_room(dispute_id, rows)
+    return supabase.table("hr_dispute_attachments").insert(rows).execute().data
+
+
+@router.delete("/disputes/{dispute_id}/attachments/{attachment_id}")
+def remove_attachment(dispute_id: str, attachment_id: str, user: dict = Depends(get_current_user)):
+    a = maybe_single_data(supabase.table("hr_dispute_attachments").select("*").eq("id", attachment_id).eq("dispute_id", dispute_id).maybe_single().execute())
+    if not a:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    if not user_can(user, "disputes.manage"):
+        d = maybe_single_data(supabase.table("hr_attendance_disputes").select("status").eq("id", dispute_id).maybe_single().execute()) or {}
+        if a.get("uploaded_by") != user["id"] or d.get("status") != "pending":
+            raise HTTPException(status_code=403, detail="You can remove only your own files, while the dispute is pending")
+    supabase.table("hr_dispute_attachments").delete().eq("id", attachment_id).execute()
+    try:
+        supabase.storage.from_(BUCKET).remove([a["path"]])
+    except Exception:
+        pass
+    return {"ok": True}
 
 
 @router.post("/me/disputes")
@@ -116,6 +236,14 @@ def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
             row["reason"] = f"{row['reason']}\n\nReason for delay: {delay_reason}"
         inserted = supabase.table("hr_attendance_disputes").insert(row).execute()
     created = inserted.data[0]
+    if body.attachments:
+        extra = [{"dispute_id": created["id"], **_validate_attachment(a, user)} for a in body.attachments]
+        try:
+            _check_attachment_room(created["id"], extra)
+            supabase.table("hr_dispute_attachments").insert(extra).execute()
+        except HTTPException:
+            supabase.table("hr_attendance_disputes").delete().eq("id", created["id"]).execute()  # never file half a dispute
+            raise
     if verdict:
         _log_auto_reject(created, verdict)
         created["auto_rejected"] = True
@@ -288,6 +416,7 @@ def my_disputes(user: dict = Depends(get_current_user)):
     urls = _signed_urls([r.get("photo_path") for r in resp.data])
     for r in resp.data:
         r["photo_url"] = urls.get(r.get("photo_path"))
+    _attach_files(resp.data, include_cctv=False)
     return resp.data
 
 
@@ -303,6 +432,7 @@ def list_disputes(status: str | None = Query(None), admin: dict = Depends(requir
     urls = _signed_urls([r.get("photo_path") for r in resp.data])
     for r in resp.data:
         r["photo_url"] = urls.get(r.get("photo_path"))
+    _attach_files(resp.data, include_cctv=True)
     _attach_appeal_context(resp.data)
     attach_movement(resp.data)
     return resp.data
@@ -630,6 +760,7 @@ def team_disputes(status: str | None = Query(None), user: dict = Depends(get_cur
     urls = _signed_urls([r.get("photo_path") for r in rows])
     for r in rows:
         r["photo_url"] = urls.get(r.get("photo_path"))
+    _attach_files(rows, include_cctv=False)
     _attach_appeal_context(rows)
     attach_movement(rows)
     return rows

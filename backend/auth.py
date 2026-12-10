@@ -100,7 +100,7 @@ def get_current_user(request: Request) -> dict:
 
     resp = supabase.table("hr_employees").select("*").eq("id", employee_id).maybe_single().execute()
     employee = maybe_single_data(resp)
-    if not employee or not employee["is_active"]:
+    if not employee or not employee["is_active"] or employee.get("absconded_at"):
         raise _credentials_error()
     if payload.get("pv") != _password_fingerprint(employee["password_hash"]):
         raise _credentials_error()

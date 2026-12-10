@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Query
 import email_service
 from auth import require_accounts, require_console
 from config import IST
-from database import supabase
+from database import absconded_ids, supabase
 
 router = APIRouter(prefix="/api/hr-actions", tags=["hr-actions"])
 
@@ -50,7 +50,7 @@ def collect(today: date | None = None) -> dict:
     leave = (supabase.table("hr_leave_requests")
              .select("*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,is_active)")
              .eq("status", "pending").order("created_at").execute().data) or []
-    leave = [r for r in leave if (r.get("hr_employees") or {}).get("is_active", True)]
+    leave = [r for r in leave if (r.get("hr_employees") or {}).get("is_active", True) and r.get("employee_id") not in absconded_ids()]
     for r in leave:
         waited = _age_days(r, today)
         past = r["end_date"] < today.isoformat()
@@ -64,7 +64,7 @@ def collect(today: date | None = None) -> dict:
     disputes = (supabase.table("hr_attendance_disputes")
                 .select("*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code,is_active)")
                 .eq("status", "pending").order("created_at").execute().data) or []
-    disputes = [r for r in disputes if (r.get("hr_employees") or {}).get("is_active", True)]
+    disputes = [r for r in disputes if (r.get("hr_employees") or {}).get("is_active", True) and r.get("employee_id") not in absconded_ids()]
     for r in disputes:
         waited = _age_days(r, today)
         if waited > DISPUTE_ESCALATE_DAYS:
@@ -74,7 +74,7 @@ def collect(today: date | None = None) -> dict:
 
     aips = supabase.table("hr_aip_records").select("*, hr_employees!hr_aip_records_employee_id_fkey(first_name,last_name,employee_code,is_active)") \
         .eq("status", "active").execute().data or []
-    aips = [r for r in aips if (r.get("hr_employees") or {}).get("is_active", True)]
+    aips = [r for r in aips if (r.get("hr_employees") or {}).get("is_active", True) and r.get("employee_id") not in absconded_ids()]
     for r in aips:
         rec = aip_recommendation(r, today)
         if rec:

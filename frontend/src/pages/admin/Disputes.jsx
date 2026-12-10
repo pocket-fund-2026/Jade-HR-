@@ -1,4 +1,5 @@
 import EmptyState from "../../components/EmptyState.jsx";
+import { AddEvidence, AttachmentLinks } from "../../components/EvidenceFiles.jsx";
 import { Check, CheckCircle2, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
@@ -132,6 +133,8 @@ function ResolveRow({ dispute, onResolved }) {
             <Paperclip size={11} /> {dispute.photo_filename || "Photo"}
           </a>
         )}
+        <AttachmentLinks attachments={dispute.attachments} />
+        <AddEvidence disputeId={dispute.id} canCctv onDone={onResolved} />
         {dispute.claims_store_visit && (
           <div className={`text-[11px] mt-1.5 font-semibold ${dispute.store_visit_verified ? "text-jade-700" : (dispute.movement || []).length ? "text-ochre-700" : "text-rust-500"}`}>
             Claims a store visit: {dispute.store_visit_verified ? "backed by a verified geotag check-in" : (dispute.movement || []).length ? "a check-in exists but was not verified at the store" : "no geotag check-in that day"}
