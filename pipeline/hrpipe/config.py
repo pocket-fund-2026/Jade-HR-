@@ -87,6 +87,23 @@ JOBS = {
         after={"topic": "attendance_synced", "within_min": 360},
         parse=[r"hr-actions: (?P<total>\d+) items on [\d-]+, emailed=(?P<emailed>\w+)"],
         enabled=MAIL_ENABLED),
+    # Read-only watchers (moved here from stand-alone cron files). They only read the console and alert Kabir; no HR rules involved.
+    # Notices a new deploy and compares every CTC with the last snapshot; alerts on any drop.
+    "deploy_salary_watch": dict(
+        cmd=[PY, f"{ROOT}/deploy_salary_watch.py"], slots=_every(0, 23, 5), window_min=4, gate=None, idempotent=True, alert_missed=False,
+        max_attempts=1, timeout_s=240, retry_min=5, success_re=r"baseline|commit [0-9a-f]+: \d+ drops|no change|health unreadable", log=f"{LOG}/jade-hr-deploy-watch.log"),
+    # Roster feed stale > 36h: say why (SmartOffice's own message) and warn ahead of the Quarter Red Card. One alert a day.
+    "so_watch": dict(
+        cmd=[PY, f"{ROOT}/smartoffice_health_watch.py"], slots=["04:30"], window_min=360, gate=None, idempotent=False,
+        max_attempts=3, timeout_s=120, retry_min=15, success_re=r"roster fresh|alerted|already alerted|roster feed not found", log=f"{LOG}/jade-hr-so-watch.log"),
+    # Mondays: console logins and who holds roles.manage / policy.manage / employees.manage, with week-on-week changes.
+    "security_digest": dict(
+        cmd=[PY, f"{ROOT}/security_digest.py"], slots=["04:15"], dow={1}, window_min=360, gate=None, idempotent=False,
+        max_attempts=3, timeout_s=180, retry_min=15, success_re=r"sent, \d+ changes", log=f"{LOG}/jade-hr-security-digest.log"),
+    # The 20th (cycle closes on the 22nd): what would make payroll wrong or late.
+    "payroll_eve_check": dict(
+        cmd=[PY, f"{ROOT}/payroll_eve_check.py"], slots=["04:20"], dom={20}, window_min=360, gate=None, idempotent=False,
+        max_attempts=3, timeout_s=180, retry_min=15, success_re=r"Payroll eve check", log=f"{LOG}/jade-hr-payroll-eve.log"),
     "dispute_ai_review": dict(
         cmd=[PY, f"{ROOT}/dispute_ai_review.py"], slots=["04:30", "07:30", "10:30", "13:30"], window_min=120, gate=None, idempotent=True,
         max_attempts=3, timeout_s=900, retry_min=10, success_re=r"dispute-ai: ", log=f"{LOG}/jade-hr-dispute-ai.log",
