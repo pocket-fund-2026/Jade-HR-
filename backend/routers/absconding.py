@@ -59,6 +59,16 @@ def list_cases(status: str = "open", user: dict = Depends(require_permission("em
         _require_table_ready(e)
 
 
+@router.get("/suggestions")
+def suggestions(user: dict = Depends(require_permission("employees.manage"))):
+    """People who may have absconded: an ongoing run of unapproved absent days past the salary-hold threshold, with a recent
+    punch trail before it started. A read-only preview of the absence scan: nothing is applied, HR decides."""
+    from routers import payroll
+    res = payroll.absence_hold_scan(dry_run=True, user=user)
+    people = [{**p, "salary_on_hold": False} for p in res["newly_held"]] + [{**p, "salary_on_hold": True} for p in res["already_on_hold"]]
+    return {"as_of": res["date"], "threshold_days": res["threshold_days"], "people": sorted(people, key=lambda p: -p["days"])}
+
+
 @router.post("")
 def mark_absconded(body: MarkAbsconded, user: dict = Depends(require_permission("employees.manage"))):
     reason = (body.reason or "").strip()

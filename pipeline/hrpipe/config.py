@@ -92,6 +92,10 @@ JOBS = {
     "deploy_salary_watch": dict(
         cmd=[PY, f"{ROOT}/deploy_salary_watch.py"], slots=_every(0, 23, 5), window_min=4, gate=None, idempotent=True, alert_missed=False,
         max_attempts=1, timeout_s=240, retry_min=5, success_re=r"baseline|commit [0-9a-f]+: \d+ drops|no change|health unreadable", log=f"{LOG}/jade-hr-deploy-watch.log"),
+    # Calls the key read endpoints every 30 min; a 5xx (bad deploy, migration missing on the primary, outage) raises one alert a day per endpoint.
+    "console_smoke_check": dict(
+        cmd=[PY, f"{ROOT}/console_smoke_check.py"], slots=_every(0, 23, 30), window_min=25, gate=None, idempotent=True, alert_missed=False,
+        max_attempts=1, timeout_s=290, retry_min=30, success_re=r"all ok|\d+ failing", log=f"{LOG}/jade-hr-smoke-check.log"),
     # Roster feed stale > 36h: say why (SmartOffice's own message) and warn ahead of the Quarter Red Card. One alert a day.
     "so_watch": dict(
         cmd=[PY, f"{ROOT}/smartoffice_health_watch.py"], slots=["04:30"], window_min=360, gate=None, idempotent=False,

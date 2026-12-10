@@ -74,3 +74,18 @@ def test_ids_empty_when_table_missing(monkeypatch):
     monkeypatch.setattr(database, "supabase", Boom())
     database._absconded_cache = None
     assert database.absconded_ids(force=True) == set()
+
+
+def test_suggestions_is_a_read_only_preview(monkeypatch):
+    from routers import payroll
+    seen = {}
+
+    def fake_scan(dry_run, user):
+        seen["dry"] = dry_run
+        return {"date": "2026-12-10", "threshold_days": 5,
+                "newly_held": [{"employee_code": "1", "name": "A", "days": 6, "start": "2026-12-04", "end": "2026-12-09"}],
+                "already_on_hold": [{"employee_code": "2", "name": "B", "days": 9, "start": "2026-12-01", "end": "2026-12-09"}]}
+    monkeypatch.setattr(payroll, "absence_hold_scan", fake_scan)
+    out = ab.suggestions(user=HR)
+    assert seen["dry"] is True
+    assert [p["employee_code"] for p in out["people"]] == ["2", "1"] and out["people"][0]["salary_on_hold"] is True

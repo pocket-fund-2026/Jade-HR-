@@ -12,7 +12,7 @@ const inputCls = "w-full rounded-sm border border-ink/15 bg-manila/40 px-3 py-2 
 const NOTICE_LABELS = { absence_show_cause: "Show-cause notice", abandonment_notice: "Abandonment notice" };
 const empName = (e) => `${e?.first_name || ""} ${e?.last_name || ""}`.trim();
 
-function MarkForm({ employees, onDone }) {
+function MarkForm({ employees, onDone, prefill }) {
   const confirm = useConfirm();
   const [q, setQ] = useState("");
   const [empId, setEmpId] = useState("");
@@ -27,6 +27,13 @@ function MarkForm({ employees, onDone }) {
     return employees.filter((e) => e.role === "employee" && `${e.employee_code} ${empName(e)}`.toLowerCase().includes(t)).slice(0, 6);
   }, [q, employees]);
   const picked = employees.find((e) => e.id === empId);
+
+  useEffect(() => {
+    if (!prefill) return;
+    setEmpId(prefill.id);
+    setLastDay(prefill.lastDay || "");
+    setReason(prefill.reason || "");
+  }, [prefill]);
 
   const submit = async (ev) => {
     ev.preventDefault();
@@ -138,12 +145,43 @@ function CaseRow({ c, onChanged }) {
   );
 }
 
+function Suggestions({ employees, onStart }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const load = () => { setData(null); setError(""); api.get("/api/absconding/suggestions").then(({ data: d }) => setData(d)).catch((err) => setError(err.response?.data?.detail || "Could not check")); };
+  if (data === null && !error) return <button onClick={load} className="mb-6 text-sm font-semibold text-jade-700 hover:underline">Check who may have absconded</button>;
+  if (error) return <p role="alert" className="text-sm text-rust-500 mb-6">{error}</p>;
+  return (
+    <div className="bg-paper rounded-sm shadow-card p-5 mb-6">
+      <div className="flex items-center justify-between mb-2">
+        <p className="font-display text-lg text-ink">Possibly absconded</p>
+        <button onClick={load} className="text-xs text-ink/70 hover:text-ink">Refresh</button>
+      </div>
+      <p className="text-xs text-ink/65 mb-3">Absent more than {data.threshold_days} working days in a row, still ongoing, with no approved leave, and seen at work before that. This is only a prompt; nothing happens until you start a case.</p>
+      {data.people.length === 0 ? <p className="text-sm text-ink/70">Nobody matches right now.</p> : (
+        <ul className="divide-y divide-ink/[0.06]">
+          {data.people.map((p) => {
+            const emp = employees.find((e) => e.employee_code === p.employee_code);
+            return (
+              <li key={p.employee_code} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>{p.name} <span className="font-nums text-ink/60">{p.employee_code}</span> <span className="text-ink/70">absent {p.days} days since {formatDate(p.start)}</span>{p.salary_on_hold && <span className="ml-2 text-xs text-ochre-700">salary already on hold</span>}</span>
+                {emp && <button type="button" onClick={() => onStart({ id: emp.id, lastDay: "", reason: `Absent ${p.days} working days since ${p.start} with no approved leave. ` })} className="text-xs font-semibold text-ink hover:text-jade-700">Start a case</button>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function Absconding() {
   const [cases, setCases] = useState(null);
   const [employees, setEmployees] = useState([]);
   const [tab, setTab] = useState("open");
   const [flash, setFlash] = useState("");
   const [error, setError] = useState("");
+  const [prefill, setPrefill] = useState(null);
 
   const load = () => api.get("/api/absconding", { params: { status: tab } }).then(({ data }) => setCases(data)).catch((err) => setError(err.response?.data?.detail || "Could not load cases"));
   useEffect(() => { load(); }, [tab]);
@@ -155,7 +193,8 @@ export default function Absconding() {
     <div>
       <h2 className="font-display text-2xl text-ink mb-1 flex items-center gap-2"><AlertTriangle size={20} className="text-rust-500" /> Absconding</h2>
       <p className="text-sm text-ink/70 mb-5 max-w-2xl">A separate process from deactivating someone. The person stays in headcount and reports as Absconded; their login is blocked, pending salary is held, and they drop out of the daily lists. Every step is kept on the case and can be reversed.</p>
-      <MarkForm employees={employees} onDone={changed} />
+      <Suggestions employees={employees} onStart={(p) => { setPrefill(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+      <MarkForm employees={employees} onDone={changed} prefill={prefill} />
       {flash && <p role="status" className="text-sm text-jade-700 border-l-2 border-jade-500 pl-2.5 py-0.5 mb-4">{flash}</p>}
       {error && <p role="alert" className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mb-4">{error}</p>}
       <div className="flex gap-4 mb-3 text-sm">
