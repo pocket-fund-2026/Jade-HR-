@@ -15,6 +15,9 @@ from workflow_log import record_step
 from config import IST
 from models import AbsenceUpload, CompOffGrant, LeaveRequestCreate, LeaveResolve
 import pl_engine
+import leave_insight
+import request_timeline
+from pydantic import BaseModel
 from payroll import WEEKOFF_LOOKBACK_DAYS, _holidays_for_employee, apply_late_coming_policy, compute_daily_attendance, pay_period_bounds
 
 router = APIRouter(prefix="/api", tags=["leave"])
@@ -699,7 +702,115 @@ def my_leave_requests(user: dict = Depends(get_current_user)):
     unseen_resolved = [r["id"] for r in resp.data if r["status"] != "pending" and not r["seen_by_employee"]]
     if unseen_resolved:
         supabase.table("hr_leave_requests").update({"seen_by_employee": True}).in_("id", unseen_resolved).execute()
+    _attach_timeline(resp.data, user)
     return _attach_proof_urls(resp.data)
+
+
+def _attach_timeline(rows: list[dict], user: dict) -> None:
+    """`timeline` on each of the employee's own requests: Sent, then Waiting for <approver> or Approved/Not approved by <name>."""
+    try:
+        resolver_ids = list({r["resolved_by"] for r in rows if r.get("resolved_by")})
+        names = {}
+        if resolver_ids:
+            names = {e["id"]: f"{e['first_name']} {e.get('last_name') or ''}".strip()
+                     for e in supabase.table("hr_employees").select("id,first_name,last_name").in_("id", resolver_ids).execute().data or []}
+        waiting = None
+        if any(r.get("status") == "pending" for r in rows):
+            approver_id = user.get("leave_approver_id")
+            if not approver_id:
+                prof = maybe_single_data(supabase.table("hr_employee_profile").select("reporting_to_id,reporting_to").eq("employee_id", user["id"]).maybe_single().execute()) or {}
+                approver_id = prof.get("reporting_to_id")
+                waiting = (prof.get("reporting_to") or "").strip() or None
+            if approver_id:
+                a = maybe_single_data(supabase.table("hr_employees").select("first_name,last_name").eq("id", approver_id).maybe_single().execute())
+                if a:
+                    waiting = f"{a['first_name']} {a.get('last_name') or ''}".strip()
+            waiting = waiting or "HR"
+        for r in rows:
+            r["timeline"] = request_timeline.build(r, "leave", names.get(r.get("resolved_by")), waiting)
+    except Exception:
+        logger.exception("leave timeline failed")
+
+
+class LeaveBulkApprove(BaseModel):
+    ids: list[str]
+    admin_note: str = ""
+
+
+class LeaveReasonEdit(BaseModel):
+    reason: str
+
+
+@router.post("/leave-requests/bulk-approve")
+def bulk_approve_leave(body: LeaveBulkApprove, user: dict = Depends(require_permission("leave.manage"))):
+    """Approve many CLEAN requests at once. Each request is re-checked on the server (balance and team clashes); anything that
+    is not clean is skipped and reported, never approved. Every approval goes through the normal single-request path, so
+    comp-off consumption, emails and the audit trail are identical."""
+    ids = list(dict.fromkeys(body.ids))[:50]
+    if not ids:
+        raise HTTPException(status_code=400, detail="Select at least one request")
+    rows = (supabase.table("hr_leave_requests")
+            .select("*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,location,department,is_active)")
+            .in_("id", ids).execute().data) or []
+    rows = [r for r in rows if r.get("status") == "pending"]
+    _attach_insights(rows)
+    note = (body.admin_note or "").strip() or "Approved by HR (bulk)"
+    approved, skipped = [], []
+    found = {r["id"] for r in rows}
+    skipped += [{"id": i, "why": "Not found or no longer pending"} for i in ids if i not in found]
+    for r in rows:
+        ins = r.get("insight")
+        if not ins or not ins["clean"]:
+            skipped.append({"id": r["id"], "why": "; ".join((ins or {}).get("flags") or ["Could not check this request"])})
+            continue
+        try:
+            resolve_leave_request(r["id"], LeaveResolve(action="approve", admin_note=note), user)
+            approved.append(r["id"])
+        except HTTPException as e:
+            skipped.append({"id": r["id"], "why": str(e.detail)})
+    return {"approved": approved, "skipped": skipped}
+
+
+@router.get("/leave-calendar")
+def leave_calendar(year: int = Query(...), month: int = Query(..., ge=1, le=12),
+                   user: dict = Depends(require_permission("leave.manage", "payroll.view"))):
+    """Approved and pending leave overlapping one month, with each person's store and department, for the Leave calendar."""
+    start = date(year, month, 1)
+    end = (date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1))
+    rows = (supabase.table("hr_leave_requests")
+            .select("id,employee_id,leave_type,status,start_date,end_date,half_day_session,hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code,location,department,is_active)")
+            .in_("status", ["approved", "pending"]).lte("start_date", end.isoformat()).gte("end_date", start.isoformat())
+            .order("start_date").execute().data) or []
+    return {"start": start.isoformat(), "end": end.isoformat(), "rows": drop_inactive(rows)}
+
+
+@router.delete("/me/leave-requests/{request_id}")
+def withdraw_leave_request(request_id: str, user: dict = Depends(get_current_user)):
+    """The employee takes back their own PENDING request. Nothing was decided, so it is removed (the step is kept in the audit log)."""
+    r = maybe_single_data(supabase.table("hr_leave_requests").select("*").eq("id", request_id).eq("employee_id", user["id"]).maybe_single().execute())
+    if not r:
+        raise HTTPException(status_code=404, detail="Leave request not found")
+    if r["status"] != "pending":
+        raise HTTPException(status_code=409, detail="This request has already been decided, so it can no longer be withdrawn")
+    gone = supabase.table("hr_leave_requests").delete().eq("id", request_id).eq("status", "pending").execute().data
+    if not gone:
+        raise HTTPException(status_code=409, detail="This request has already been decided, so it can no longer be withdrawn")
+    record_step("leave", request_id, "withdrawn", user, employee_id=user["id"],
+                basis={"leave_type": r["leave_type"], "start": r["start_date"], "end": r["end_date"]}, note="Withdrawn by the employee")
+    return {"ok": True}
+
+
+@router.put("/me/leave-requests/{request_id}")
+def edit_leave_reason(request_id: str, body: LeaveReasonEdit, user: dict = Depends(get_current_user)):
+    """Fix the wording of a pending request. Dates and type are fixed once sent: withdraw and send a new one to change them."""
+    reason = (body.reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(status_code=400, detail="Please write a reason")
+    done = (supabase.table("hr_leave_requests").update({"reason": reason})
+            .eq("id", request_id).eq("employee_id", user["id"]).eq("status", "pending").execute().data)
+    if not done:
+        raise HTTPException(status_code=409, detail="Only your own pending requests can be edited")
+    return {"ok": True}
 
 
 def _carried_forward_bulk(employees: list[dict], year: int) -> dict[str, float]:
@@ -954,7 +1065,35 @@ def list_leave_requests(status: str | None = Query(None), admin: dict = Depends(
     resp = query.order("created_at", desc=True).execute()
     # Deactivated employees stay off every screen until their access is switched back on.
     rows = drop_inactive(resp.data or [])
+    _attach_insights(rows)
     return _attach_proof_urls(_attach_reporting_manager(rows))
+
+
+def _attach_insights(rows: list[dict]) -> None:
+    """`insight` on every PENDING request: days, balance after, team clashes, and whether it is clean enough for bulk approval.
+    Best effort: a failure here must never stop the list from loading."""
+    pending = [r for r in rows if r.get("status") == "pending"]
+    if not pending:
+        return
+    try:
+        ids = list({r["employee_id"] for r in pending})
+        paid_bal: dict[str, float] = {}
+        if any(r["leave_type"] in MERGED_PAID_LEAVE_TYPES or r["leave_type"] == "half_day" for r in pending):
+            if pl_engine.engine_active():
+                sims = pl_engine.simulate_for(ids, datetime.now(IST).date())
+                paid_bal = {eid: float(sims[eid]["balance"]) for eid in ids}
+            else:
+                emps = {e["id"]: e for e in supabase.table("hr_employees").select("*").in_("id", ids).execute().data or []}
+                paid_bal = {eid: paid_leave_balance_as_of(emps[eid], datetime.now(IST).date()) for eid in ids if eid in emps}
+        lo, hi = min(r["start_date"] for r in pending), max(r["end_date"] for r in pending)
+        others = (supabase.table("hr_leave_requests")
+                  .select("id,employee_id,status,start_date,end_date,hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,location,department,is_active)")
+                  .in_("status", ["approved", "pending"]).lte("start_date", hi).gte("end_date", lo).execute().data) or []
+        for r in pending:
+            comp = _comp_off_available(r["employee_id"], date.fromisoformat(r["end_date"])) if r["leave_type"] == "comp_off" else None
+            r["insight"] = leave_insight.build(r, others, paid_bal.get(r["employee_id"]), comp, MERGED_PAID_LEAVE_TYPES)
+    except Exception:
+        logger.exception("leave insight failed")
 
 
 def _attach_reporting_manager(requests: list[dict]) -> list[dict]:

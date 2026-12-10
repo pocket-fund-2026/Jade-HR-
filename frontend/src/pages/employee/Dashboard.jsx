@@ -25,6 +25,7 @@ import { useAuth } from "../../lib/auth.jsx";
 import { currentPayPeriod, formatDate, formatHolidayDate, formatHoursMins, formatTime, lateAllowanceInfo } from "../../lib/format.js";
 import { LEAVE_LABELS } from "../../lib/leaveTypes.js";
 import AnimatedNumber from "../../components/AnimatedNumber.jsx";
+import { PendingControls, Timeline } from "../../components/RequestActions.jsx";
 
 const today = new Date();
 const DAY_TYPE_LABELS = {
@@ -64,12 +65,12 @@ function wfhNote(w) {
 
 // Everything the person has asked for (leave, work absence, WFH, loans) in one
 // list, newest first, instead of four separate tables.
-function MyRequests({ leave, absence, loans, wfh }) {
+function MyRequests({ leave, absence, loans, wfh, onChanged }) {
   const [kind, setKind] = useState("all");
   const [showAll, setShowAll] = useState(false);
   const range = (a, b) => (a === b ? formatDate(a) : `${formatDate(a)} – ${formatDate(b)}`);
   const rows = [
-    ...leave.map((l) => ({ id: `l-${l.id}`, kind: "leave", label: LEAVE_LABELS[l.leave_type] || "Leave", when: range(l.start_date, l.end_date), sort: l.created_at || l.start_date, text: l.reason, status: l.status, note: l.admin_note })),
+    ...leave.map((l) => ({ id: `l-${l.id}`, kind: "leave", label: LEAVE_LABELS[l.leave_type] || "Leave", when: range(l.start_date, l.end_date), sort: l.created_at || l.start_date, text: l.reason, status: l.status, note: l.admin_note, leaveId: l.id, timeline: l.timeline })),
     ...absence.map((a) => ({ id: `a-${a.id}`, kind: "absence", label: "Work absence", when: `${range(a.start_date, a.end_date)} · ${a.number_of_days} day${Number(a.number_of_days) === 1 ? "" : "s"}`, sort: a.created_at || a.start_date, text: a.details, status: a.status, note: a.admin_note })),
     ...wfh.map((w) => ({ id: `w-${w.id}`, kind: "wfh", label: "WFH", when: range(w.start_date, w.end_date), sort: w.created_at || w.start_date, text: w.reason, status: w.status, note: wfhNote(w) })),
     ...loans.map((l) => ({ id: `n-${l.id}`, kind: "loan", label: "Loan", when: `₹${Number(l.amount).toLocaleString("en-IN")} · ${l.repayment_months} months`, sort: l.created_at || "", text: l.reason, status: l.status, note: l.admin_note })),
@@ -113,6 +114,8 @@ function MyRequests({ leave, absence, loans, wfh }) {
                 <span className="text-ink/60 font-nums"> · {r.when}</span>
               </p>
               {r.text && <p className="text-sm text-ink/65 break-words">{r.text}</p>}
+              {r.kind === "leave" && <Timeline steps={r.timeline} />}
+              {r.kind === "leave" && r.status === "pending" && <PendingControls kind="leave" id={r.leaveId} reason={r.text} onChanged={onChanged} />}
             </div>
             <div className="min-w-0 sm:text-right sm:max-w-[45%]">
               <StampBadge status={r.status}>{r.status}</StampBadge>
@@ -525,7 +528,7 @@ export default function Dashboard() {
             )}
           </div>
 
-          <MyRequests leave={leaveRequests} absence={absenceRequests} loans={loanRequests} wfh={wfhRequests} />
+          <MyRequests leave={leaveRequests} absence={absenceRequests} loans={loanRequests} wfh={wfhRequests} onChanged={load} />
         </div>
       )}
 

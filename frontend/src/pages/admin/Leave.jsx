@@ -1,6 +1,8 @@
-import { ArrowDownUp, Check, CheckCircle2, ShieldAlert, Users, X } from "lucide-react";
+import { AlertTriangle, ArrowDownUp, CalendarDays, Check, CheckCircle2, ShieldAlert, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
+
+import { useConfirm } from "../../components/ConfirmDialog.jsx";
 
 import { LeaveProofLink } from "../../components/LeaveProofField.jsx";
 import LeaveRequestModal from "../../components/LeaveRequestModal.jsx";
@@ -141,7 +143,26 @@ function ReportsTo({ name, email }) {
   );
 }
 
-function ResolveRow({ request, onResolved }) {
+// What the approver needs before deciding: balance after this leave, who else is off, and any warning.
+function Insight({ insight }) {
+  if (!insight) return null;
+  const bal = insight.balance_kind
+    ? `${insight.balance_kind === "paid" ? "Paid leave" : "Comp-off"}: ${insight.balance_before} now, ${insight.balance_after} after`
+    : null;
+  return (
+    <div className="mt-1.5 space-y-0.5 text-[11px]">
+      {bal && <p className={insight.enough === false ? "text-rust-500 font-semibold" : "text-ink/65"}>{bal}</p>}
+      {insight.clash_count > 0 && (
+        <p className={insight.clash_count >= 2 ? "text-ochre-700 font-semibold" : "text-ink/65"} title={insight.clashes.join(", ")}>
+          Also off: {insight.clashes.slice(0, 3).join(", ")}{insight.clash_count > 3 ? ` +${insight.clash_count - 3} more` : ""}
+        </p>
+      )}
+      {insight.clean && <p className="text-jade-700">Clean: enough balance, no team clash</p>}
+    </div>
+  );
+}
+
+function ResolveRow({ request, onResolved, picked, onToggle }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -164,6 +185,11 @@ function ResolveRow({ request, onResolved }) {
 
   return (
     <tr className="border-b border-ink/[0.06] last:border-0 align-top">
+      <td className="pl-5 pr-0 py-3.5 w-8">
+        {request.insight?.clean && (
+          <input type="checkbox" checked={!!picked} onChange={() => onToggle(request.id)} aria-label={`Select ${employee?.first_name || "request"} for bulk approval`} />
+        )}
+      </td>
       <td className="px-5 py-3.5">
         <span className="text-ink font-medium">{employee?.first_name} {employee?.last_name}</span>
         <div className="text-xs text-ink/70 font-nums">{employee?.employee_code}</div>
@@ -175,6 +201,7 @@ function ResolveRow({ request, onResolved }) {
         {formatDate(request.start_date)}–{formatDate(request.end_date)}
         <div className="text-xs text-ink/70">{days} day{days > 1 ? "s" : ""}</div>
         <AgeFlags request={request} />
+        <Insight insight={request.insight} />
       </td>
       <td className="px-5 py-3.5 max-w-xs text-ink/70">
         {request.reason}
@@ -281,6 +308,9 @@ export default function Leave() {
   const [q, setQ] = useState("");
   const [attention, setAttention] = useState("");
   const skipNextLoad = useRef(hasLayoutData);
+  const confirm = useConfirm();
+  const [picked, setPicked] = useState(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   useEffect(() => {
     if (!flash) return undefined;
@@ -328,6 +358,21 @@ export default function Leave() {
   const overdueCount = byLocation.filter(isOverdue).length;
   const pastCount = byLocation.filter(isPastDate).length;
   const changeGroupBy = (v) => { setGroupBy(v); setTeam(""); };
+  const cleanIds = filtered.filter((r) => r.insight?.clean).map((r) => r.id);
+  const pickedVisible = cleanIds.filter((id) => picked.has(id));
+
+  const bulkApprove = async () => {
+    if (!(await confirm(`Approve ${pickedVisible.length} clean leave request${pickedVisible.length === 1 ? "" : "s"}? Each is checked again on the server first; anything that is no longer clean is skipped.`, { confirmLabel: "Approve them" }))) return;
+    setBulkBusy(true);
+    try {
+      const { data } = await api.post("/api/leave-requests/bulk-approve", { ids: pickedVisible });
+      setFlash(`Approved ${data.approved.length}.${data.skipped.length ? ` Skipped ${data.skipped.length}: ${data.skipped.map((s) => s.why).slice(0, 2).join("; ")}` : ""}`);
+      setPicked(new Set());
+      load(true);
+    } catch (err) {
+      setFlash(err.response?.data?.detail || "Bulk approval failed. Nothing was changed.");
+    } finally { setBulkBusy(false); }
+  };
 
   return (
     <div>
@@ -348,6 +393,7 @@ export default function Leave() {
               <option key={loc} value={loc}>{loc}</option>
             ))}
           </select>
+          <Link to="/admin/leave-calendar" className="inline-flex items-center gap-1.5 text-sm font-semibold text-jade-700 hover:underline"><CalendarDays size={15} /> Leave calendar</Link>
           <RedCardExceptionTrigger onFiled={() => load(true)} />
         </div>
       </div>
@@ -402,10 +448,23 @@ export default function Leave() {
         {(team || q || attention) && <span className="text-xs text-ink/60">Showing {filtered.length} of {byLocation.length}</span>}
       </div>
 
+      {tab === "pending" && cleanIds.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 mb-3 rounded-sm border border-jade-500/30 bg-jade-500/[0.06] px-4 py-2.5 text-sm">
+          <span className="text-ink">{cleanIds.length} clean request{cleanIds.length === 1 ? "" : "s"} (enough balance, no team clash)</span>
+          <button type="button" onClick={() => setPicked(new Set(cleanIds))} className="text-xs font-semibold text-jade-700 hover:underline">Select all clean</button>
+          {pickedVisible.length > 0 && <button type="button" onClick={() => setPicked(new Set())} className="text-xs text-ink/70 hover:underline">Clear</button>}
+          <button type="button" disabled={!pickedVisible.length || bulkBusy} onClick={bulkApprove}
+            className="ml-auto flex items-center gap-1 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-jade-700 disabled:opacity-50 transition-colors">
+            <Check size={13} /> {bulkBusy ? "Approving…" : `Approve selected (${pickedVisible.length})`}
+          </button>
+        </div>
+      )}
+
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left sticky top-0 z-10 bg-paper shadow-edge">
             <tr className="border-b-2 border-ink/10">
+              {tab === "pending" && <th className="pl-5 pr-0 py-3 w-8"><span className="sr-only">Select</span></th>}
               <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Employee</th>
               <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Location</th>
               <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Type</th>
@@ -418,9 +477,9 @@ export default function Leave() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={7}>Loading ledger…</td></tr>
+              <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={8}>Loading ledger…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={7}>{(team || q || attention || location !== "all") && requests.length > 0 ? (
+              <tr><td colSpan={8}>{(team || q || attention || location !== "all") && requests.length > 0 ? (
                 <EmptyState title="No leave requests match" action={{ label: "Clear filters", onClick: () => { setTeam(""); setQ(""); setAttention(""); setLocation("all"); } }}>The search, location or team filter is hiding {requests.length} {tab} request{requests.length === 1 ? "" : "s"}.</EmptyState>
               ) : tab === "pending" ? (
                 <EmptyState title="All caught up" action={{ label: "View approved", onClick: () => { setTab("approved"); setSort("newest"); } }}>No leave request is waiting for a decision.</EmptyState>
@@ -432,6 +491,8 @@ export default function Leave() {
                 <ResolveRow
                   key={r.id}
                   request={r}
+                  picked={picked.has(r.id)}
+                  onToggle={(id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; })}
                   onResolved={(msg) => {
                     const left = Math.max(0, requests.length - 1);
                     setFlash(`${msg} ${left ? `${left} still waiting.` : "That was the last one, the queue is clear."}`);

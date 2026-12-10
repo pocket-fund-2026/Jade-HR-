@@ -9,6 +9,8 @@ from auth import get_current_user, my_report_ids, require_permission, ensure_app
 from database import drop_inactive, maybe_single_data, supabase
 from workflow_log import record_step
 import dispute_policy
+import dispute_hint
+import request_timeline
 import os
 from routers.market_visits import attach_movement
 from models import AttachmentIn, AttendanceImportRequest, AttendanceOverrideUpsert, DisputeCreate, DisputePhotoUpload, DisputeResolve, HrFileDisputes
@@ -179,6 +181,82 @@ def remove_attachment(dispute_id: str, attachment_id: str, user: dict = Depends(
         supabase.storage.from_(BUCKET).remove([a["path"]])
     except Exception:
         pass
+    return {"ok": True}
+
+
+def _attach_hints(rows: list[dict]) -> None:
+    """`hint` ({verdict, reasons}) on every PENDING dispute, for the person deciding. Advice only; best effort."""
+    pending = [r for r in rows if r.get("status") == "pending"]
+    if not pending:
+        return
+    try:
+        from routers import payroll as payroll_router
+        today = datetime.now(timezone.utc).astimezone(dispute_policy.IST).date()
+        recent = [r for r in pending if 0 <= (today - date_type.fromisoformat(str(r["date"])[:10])).days <= 45]
+        if not recent:
+            return
+        lo = min(date_type.fromisoformat(str(r["date"])[:10]) for r in recent)
+        hi = max(date_type.fromisoformat(str(r["date"])[:10]) for r in recent)
+        punches = payroll_router._fetch_all_punches_by_employee_range(lo, hi)
+        leaves = (supabase.table("hr_leave_requests").select("employee_id,start_date,end_date")
+                  .eq("status", "approved").lte("start_date", hi.isoformat()).gte("end_date", lo.isoformat()).execute().data) or []
+        by_emp = {}
+        for r in rows:
+            by_emp.setdefault(r["employee_id"], []).append(r)
+        for r in recent:
+            day = str(r["date"])[:10]
+            covered = any(l["employee_id"] == r["employee_id"] and l["start_date"] <= day <= l["end_date"] for l in leaves)
+            code = (r.get("hr_employees") or {}).get("employee_code")
+            atts = r.get("attachments") or []
+            photos = len([a for a in atts if a["kind"] == "image"]) + (1 if r.get("photo_path") else 0)
+            r["hint"] = dispute_hint.suggest(r, punches.get(code, []), covered, by_emp.get(r["employee_id"], []), photos, len([a for a in atts if a["kind"] == "cctv"]))
+    except Exception:
+        pass
+
+
+class DisputeEdit(BaseModel):
+    reason: str | None = None
+    claimed_in: str | None = None    # HH:MM or HH:MM:SS
+    claimed_out: str | None = None
+
+
+@router.delete("/me/disputes/{dispute_id}")
+def withdraw_dispute(dispute_id: str, user: dict = Depends(get_current_user)):
+    """The employee takes back their own PENDING dispute. Nothing was decided, so it is removed (kept in the audit log)."""
+    d = maybe_single_data(supabase.table("hr_attendance_disputes").select("*").eq("id", dispute_id).eq("employee_id", user["id"]).maybe_single().execute())
+    if not d:
+        raise HTTPException(status_code=404, detail="Dispute not found")
+    if d["status"] != "pending":
+        raise HTTPException(status_code=409, detail="This dispute has already been decided, so it can no longer be withdrawn")
+    gone = supabase.table("hr_attendance_disputes").delete().eq("id", dispute_id).eq("status", "pending").execute().data
+    if not gone:
+        raise HTTPException(status_code=409, detail="This dispute has already been decided, so it can no longer be withdrawn")
+    record_step("dispute", dispute_id, "withdrawn", user, employee_id=user["id"],
+                basis={"date": str(d["date"])[:10], "issue_type": d.get("issue_type")}, note="Withdrawn by the employee")
+    return {"ok": True}
+
+
+@router.put("/me/disputes/{dispute_id}")
+def edit_dispute(dispute_id: str, body: DisputeEdit, user: dict = Depends(get_current_user)):
+    """Fix the reason or the claimed times of a pending dispute. The day and type are fixed: withdraw and file a new one to change them."""
+    updates = {}
+    if body.reason is not None:
+        if len(body.reason.strip()) < 3:
+            raise HTTPException(status_code=400, detail="Please write a reason")
+        updates["reason"] = body.reason.strip()
+    for key in ("claimed_in", "claimed_out"):
+        v = getattr(body, key)
+        if v:
+            try:
+                updates[key] = (datetime.strptime(v[:5], "%H:%M").time()).isoformat()
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Times must look like 09:30")
+    if not updates:
+        raise HTTPException(status_code=400, detail="Nothing to change")
+    done = (supabase.table("hr_attendance_disputes").update(updates)
+            .eq("id", dispute_id).eq("employee_id", user["id"]).eq("status", "pending").execute().data)
+    if not done:
+        raise HTTPException(status_code=409, detail="Only your own pending disputes can be edited")
     return {"ok": True}
 
 
@@ -417,6 +495,8 @@ def my_disputes(user: dict = Depends(get_current_user)):
     for r in resp.data:
         r["photo_url"] = urls.get(r.get("photo_path"))
     _attach_files(resp.data, include_cctv=False)
+    for r in resp.data:
+        r["timeline"] = request_timeline.build(r, "dispute", None, "HR or your reporting manager")
     return resp.data
 
 
@@ -433,6 +513,7 @@ def list_disputes(status: str | None = Query(None), admin: dict = Depends(requir
     for r in resp.data:
         r["photo_url"] = urls.get(r.get("photo_path"))
     _attach_files(resp.data, include_cctv=True)
+    _attach_hints(resp.data)
     _attach_appeal_context(resp.data)
     attach_movement(resp.data)
     return resp.data

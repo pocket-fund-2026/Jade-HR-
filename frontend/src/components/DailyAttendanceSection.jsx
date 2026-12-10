@@ -7,6 +7,7 @@ import DateRangePicker from "./DateRangePicker.jsx";
 import StampBadge from "./StampBadge.jsx";
 import api from "../lib/api.js";
 import { AddEvidence, AttachmentLinks } from "./EvidenceFiles.jsx";
+import { PendingControls, Timeline } from "./RequestActions.jsx";
 import { exportDailyAttendanceExcel } from "../lib/attendanceExport.js";
 import { formatDate, formatHoursMins, formatTime, lateAllowanceInfo } from "../lib/format.js";
 
@@ -243,7 +244,9 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
                     </a>
                   )}
                   <AttachmentLinks attachments={x.attachments} />
+                  <Timeline steps={x.timeline} />
                   {x.status === "pending" && <AddEvidence disputeId={x.id} canCctv onDone={loadDisputes} />}
+                  {x.status === "pending" && <PendingControls kind="dispute" id={x.id} reason={x.reason} onChanged={loadDisputes} />}
                 </div>
                 <div className="min-w-0 sm:text-right sm:max-w-[45%]">
                   <StampBadge status={x.status}>{x.status}</StampBadge>

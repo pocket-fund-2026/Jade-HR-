@@ -1,10 +1,11 @@
 import { BookOpen, CalendarClock, FileText, Gavel, HelpCircle, KeyRound, LayoutDashboard, LogOut, Receipt, UserPlus, Users } from "lucide-react";
 import AskHRLauncher from "../../components/AskHRLauncher.jsx";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import Avatar from "../../components/Avatar.jsx";
 import ChangePasswordModal from "../../components/ChangePasswordModal.jsx";
+import DecisionUpdates from "../../components/DecisionUpdates.jsx";
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
 
@@ -39,6 +40,7 @@ export default function EmployeeLayout() {
   const [pendingTeam, setPendingTeam] = useState({ leave: 0, disputes: 0, visits: 0, absence: 0, exits: 0 });
   const [showPw, setShowPw] = useState(false);
   const [interviewer, setInterviewer] = useState(false);
+  const [overdueLeave, setOverdueLeave] = useState(0);
 
   // Reporting managers and store managers can interview candidates, so they get "Interviews" to manage their own slots.
   useEffect(() => {
@@ -50,7 +52,12 @@ export default function EmployeeLayout() {
   const refetchPendingCount = () => {
     if (!user?.is_leave_approver) return;
     Promise.all([
-      api.get("/api/me/team-leave-requests", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
+      api.get("/api/me/team-leave-requests", { params: { status: "pending" } }).then(({ data }) => {
+        const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+        const waited = (r) => (r.created_at ? (Date.parse(today) - Date.parse(r.created_at.slice(0, 10))) / 86400000 : 0);
+        setOverdueLeave(data.filter((r) => waited(r) > 2).length);
+        return data.length;
+      }).catch(() => null),
       api.get("/api/me/team-disputes", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
       api.get("/api/market-visits/my-team", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
       api.get("/api/absence-requests/my-team", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
@@ -122,6 +129,13 @@ export default function EmployeeLayout() {
       </header>
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <div key={location.pathname} className="page-transition">
+          <DecisionUpdates />
+          {user?.is_leave_approver && overdueLeave > 0 && !location.pathname.startsWith("/employee/team-leave") && (
+            <div role="status" className="mb-5 rounded-sm border border-ochre-400/40 bg-ochre-50 px-4 py-3 text-sm text-ink flex flex-wrap items-center gap-3">
+              <span><strong>{overdueLeave}</strong> leave request{overdueLeave === 1 ? " has" : "s have"} been waiting more than 2 days for your decision.</span>
+              <Link to="/employee/team-leave" className="font-semibold text-jade-700 hover:underline">Review now</Link>
+            </div>
+          )}
           <Outlet context={{ pendingTeam, pendingTeamLeave: pendingTeam.leave, refetchPendingCount, refreshTeamLeaveBadge: refetchPendingCount }} />
         </div>
       </main>
