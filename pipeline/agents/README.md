@@ -1,6 +1,6 @@
 # HR pipeline agents
 
-Ten single-purpose agents run the VPS-side HR automation. Each has a spec here (`<job>.md`), and its code is the script named in the spec; the shared engine is `../hrpipe/`. They are **code-only: no model, no tokens.** They do not call each other: when one finishes it sends a typed **hand-off** carrying what it found, and the jobs that depend on it react.
+Fourteen single-purpose agents run the VPS-side HR automation. Each has a spec here (`<job>.md`), and its code is the script named in the spec; the shared engine is `../hrpipe/`. They are **code-only: no model, no tokens.** They do not call each other: when one finishes it sends a typed **hand-off** carrying what it found, and the jobs that depend on it react.
 
 ```
  attendance_sync ──attendance_synced {inserted,skipped,total}──┬─> late_digest        (waits for it; runs right after it lands)
