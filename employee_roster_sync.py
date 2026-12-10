@@ -115,6 +115,8 @@ def export_employee_master_csv() -> str:
         browser = p.chromium.launch(headless=True, executable_path=CHROME_PATH)
         context = browser.new_context(accept_downloads=True)
         page = context.new_page()
+        popups = []  # SmartOffice reports login problems (licence limit, bad password) only in an alert() popup
+        page.on("dialog", lambda d: (popups.append(d.message.strip()), d.dismiss()))
         page.goto(f"{SMARTOFFICE_BASE}/Default.aspx", timeout=30000)
         page.fill("#txt_Login", SMARTOFFICE_WEB_USER)
         page.fill("#txt_Password", SMARTOFFICE_WEB_PASS)
@@ -123,7 +125,8 @@ def export_employee_master_csv() -> str:
 
         if "Default.aspx" in page.url:
             browser.close()
-            raise RuntimeError("SmartOffice web login failed — check SMARTOFFICE_WEB_USER/PASS")
+            said = "; ".join(m for m in popups if m)
+            raise RuntimeError("SmartOffice web login failed: " + (f"SmartOffice says \"{said}\"" if said else "no message (check SMARTOFFICE_WEB_USER/PASS)"))
 
         with page.expect_download(timeout=30000) as download_info:
             try:
@@ -417,8 +420,8 @@ def main():
         sys.exit(1)
     wait = login_block_remaining_min()
     if wait:
-        print(f"ERROR exporting from SmartOffice: SmartOffice web login failed earlier; paused for {wait} more min so the account is not "
-              f"locked by repeated attempts. Fix SMARTOFFICE_WEB_USER/PASS in /etc/jade-hr-sync.env, then run once with ROSTER_FORCE=1.", file=sys.stderr)
+        print(f"ERROR exporting from SmartOffice: SmartOffice web login failed earlier; paused for {wait} more min (see the first "
+              f"failure above for SmartOffice's own message). Once it is fixed, run once with ROSTER_FORCE=1 or edit /etc/jade-hr-sync.env.", file=sys.stderr)
         sys.exit(1)
     try:
         csv_text = export_employee_master_csv()
