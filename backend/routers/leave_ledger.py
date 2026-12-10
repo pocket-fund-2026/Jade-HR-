@@ -6,6 +6,7 @@ from auth import require_permission
 from database import maybe_single_data, supabase
 from models import LeaveLedgerEntryCreate
 import pl_engine
+from paging import fetch_all_paged
 from routers.leave import (
     MERGED_PAID_LEAVE_TYPES, _days_in_range, _pl_accrued_to_date, get_carried_forward, paid_leave_balance_as_of,
 )
@@ -13,8 +14,42 @@ from routers.leave import (
 router = APIRouter(prefix="/api/leave-ledger", tags=["leave-ledger"])
 
 
+@router.get("/balances")
+def all_balances(
+    status: str = Query(default="active"),  # active | inactive | both
+    user: dict = Depends(require_permission("leave.manage", "payroll.view")),
+):
+    """Paid Leave balance of everyone as of today, for the Reports > Leave Ledger overview. One bulk read through the
+    ledger engine, so the numbers equal each person's own ledger report closing balance."""
+    today = datetime.now(timezone.utc).date()
+    emps = fetch_all_paged(
+        "hr_employees", "id,employee_code,first_name,last_name,location,department,is_active,role", ("id",),
+        lambda q: q if status == "both" else q.eq("is_active", status == "active"),
+    )
+    emps = [e for e in emps if e.get("role") == "employee"]
+    if pl_engine.engine_active():
+        sims = pl_engine.simulate_for(None, today)
+        balances = {e["id"]: round(float((sims.get(e["id"]) or {}).get("balance", 0.0)), 2) for e in emps}
+    else:
+        full = {e["id"]: e for e in fetch_all_paged("hr_employees", "*", ("id",), lambda q: q)}
+        balances = {e["id"]: paid_leave_balance_as_of(full[e["id"]], today) for e in emps if e["id"] in full}
+    rows = [{
+        "id": e["id"], "employee_code": e["employee_code"], "name": f"{e['first_name']} {e.get('last_name') or ''}".strip(),
+        "location": e.get("location"), "department": e.get("department"), "is_active": e.get("is_active"),
+        "balance": balances.get(e["id"], 0.0),
+    } for e in emps]
+    rows.sort(key=lambda r: (r["name"] or "").lower())
+    return {"as_of": today.isoformat(), "engine": pl_engine.engine_active(), "rows": rows}
+
+
 @router.post("")
 def create_entry(body: LeaveLedgerEntryCreate, user: dict = Depends(require_permission("leave.manage"))):
+    if body.leave_type != "paid":
+        raise HTTPException(status_code=400, detail="Only Paid Leave can be adjusted here")
+    if not body.amount or abs(body.amount) > 60:
+        raise HTTPException(status_code=400, detail="Amount must be non-zero and at most 60 days")
+    if not (body.remarks or "").strip():
+        raise HTTPException(status_code=400, detail="A reason is required for every leave adjustment")
     row = {
         "employee_id": body.employee_id,
         "leave_type": body.leave_type,

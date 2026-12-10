@@ -1,5 +1,5 @@
-import { ArrowLeft, FileSpreadsheet } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, FileSpreadsheet, SlidersHorizontal } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import api from "../../../lib/api.js";
@@ -26,6 +26,102 @@ async function exportExcel(report) {
   XLSX.writeFile(wb, `jade-hr-leave-ledger-${report.employee_code}-${report.year}.xlsx`);
 }
 
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+// Everyone at a glance: Paid Leave balance as of today, with an inline Adjust form (writes the same ledger entry the
+// Leave Entry page does, so balances, payslips and each person's ledger report all move together).
+function AllBalances({ onOpen }) {
+  const [data, setData] = useState(null);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null);
+  const [form, setForm] = useState({ amount: "", remarks: "", entry_date: todayIso() });
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  const load = () => api.get("/api/leave-ledger/balances").then(({ data: d }) => setData(d)).catch((err) => setError(err.response?.data?.detail || "Could not load balances"));
+  useEffect(() => { load(); }, []);
+
+  const save = async (row) => {
+    const amount = Number(form.amount);
+    if (!amount || !form.remarks.trim()) { setError("Enter a non-zero number of days and a reason."); return; }
+    setSaving(true); setError("");
+    try {
+      await api.post("/api/leave-ledger", {
+        employee_id: row.id, leave_type: "paid", transaction_type: "adjustment",
+        amount, remarks: form.remarks.trim(), entry_date: form.entry_date,
+      });
+      setMsg(`${amount > 0 ? "+" : ""}${amount} day(s) recorded for ${row.name}.`);
+      setOpen(null); setForm({ amount: "", remarks: "", entry_date: todayIso() });
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save the adjustment");
+    } finally { setSaving(false); }
+  };
+
+  if (!data) return <p className="text-ink/70">{error || "Loading balances…"}</p>;
+  const rows = data.rows.filter((r) => `${r.employee_code} ${r.name} ${r.location || ""}`.toLowerCase().includes(q.toLowerCase()));
+  const inputCls = "rounded-sm border border-ink/15 bg-paper px-3 py-1.5 text-sm text-ink font-nums focus:outline-none focus:ring-2 focus:ring-jade-500";
+
+  return (
+    <div className="bg-paper rounded-sm shadow-card p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <p className="text-sm text-ink"><span className="font-semibold">Paid Leave balance of everyone</span> as of {formatDate(data.as_of)} ({rows.length} of {data.rows.length})</p>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, code or location" aria-label="Search employees" className={`${inputCls} w-64`} />
+      </div>
+      {msg && <p className="text-sm text-jade-700 border-l-2 border-jade-500 pl-2.5 py-0.5 mb-3">{msg}</p>}
+      {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mb-3">{error}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm tabular-nums">
+          <thead className="text-left bg-paper shadow-edge">
+            <tr className="border-b-2 border-ink/10">
+              {["Code", "Name", "Location", "Balance (days)", ""].map((h, i) => <th key={i} className={`px-3 py-2.5 font-semibold text-[11px] text-ink/70 ${i === 3 ? "text-right" : ""}`}>{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <Fragment key={r.id}>
+                <tr className="border-b border-ink/[0.06] hover:bg-manila/50 transition-colors">
+                  <td className="px-3 py-2 font-nums text-ink/70">{r.employee_code}</td>
+                  <td className="px-3 py-2 text-ink">{r.name}{!r.is_active ? " (Inactive)" : ""}</td>
+                  <td className="px-3 py-2 text-ink/70">{r.location || "—"}</td>
+                  <td className="px-3 py-2 font-nums text-right font-semibold">{r.balance}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <button onClick={() => onOpen(r.id)} className="text-xs text-jade-700 hover:underline mr-3">View ledger</button>
+                    <button onClick={() => { setOpen(open === r.id ? null : r.id); setError(""); setMsg(""); }} className="inline-flex items-center gap-1 text-xs font-semibold text-ink hover:text-jade-700">
+                      <SlidersHorizontal size={12} /> Adjust
+                    </button>
+                  </td>
+                </tr>
+                {open === r.id && (
+                  <tr className="bg-manila/40 border-b border-ink/[0.06]">
+                    <td colSpan={5} className="px-3 py-3">
+                      <div className="flex flex-wrap items-end gap-3">
+                        <label className="text-xs font-semibold text-ink/70">Days (+ adds, − removes)
+                          <input type="number" step="0.5" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={`${inputCls} block w-28 mt-1`} />
+                        </label>
+                        <label className="text-xs font-semibold text-ink/70">Date
+                          <input type="date" value={form.entry_date} onChange={(e) => setForm({ ...form, entry_date: e.target.value })} className={`${inputCls} block mt-1`} />
+                        </label>
+                        <label className="text-xs font-semibold text-ink/70 flex-1 min-w-[14rem]">Reason (kept in the audit trail)
+                          <input value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={`${inputCls} block w-full mt-1`} />
+                        </label>
+                        <button disabled={saving} onClick={() => save(r)} className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors disabled:opacity-50">
+                          {saving ? "Saving…" : "Save adjustment"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export default function LeaveLedgerReport() {
   const [employees, setEmployees] = useState([]);
   const [employeeId, setEmployeeId] = useState("");
@@ -42,9 +138,19 @@ export default function LeaveLedgerReport() {
   // The employee list already leaves out deactivated people until they are reactivated.
   const filteredEmployees = employees;
 
+  const openLedger = (id) => {
+    setLoading(true);
+    setError("");
+    api.get(`/api/leave-ledger/report/${id}`, { params: { leave_type: leaveType, year } })
+      .then(({ data }) => setReport(data))
+      .catch((err) => setError(err.response?.data?.detail || "Could not load report"))
+      .finally(() => setLoading(false));
+  };
+
   const search = () => {
     if (!employeeId) {
-      setError("Select an employee to view their detailed leave ledger.");
+      setReport(null);
+      setError("");
       return;
     }
     setLoading(true);
@@ -71,7 +177,7 @@ export default function LeaveLedgerReport() {
               onChange={(e) => setEmployeeId(e.target.value)}
               className="w-full rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
             >
-              <option value="">All Employees are Selected</option>
+              <option value="">All employees (balances overview)</option>
               {filteredEmployees.map((e) => (
                 <option key={e.id} value={e.id}>{e.employee_code} — {e.first_name} {e.last_name}</option>
               ))}
@@ -108,9 +214,11 @@ export default function LeaveLedgerReport() {
         {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mt-3">{error}</p>}
       </div>
 
+      {!employeeId && !loading && <AllBalances onOpen={(id) => { setEmployeeId(id); openLedger(id); }} />}
+
       {loading && <p className="text-ink/70"><span className="t-shimmer" data-text="Loading…">Loading…</span></p>}
 
-      {report && !loading && (
+      {employeeId && report && !loading && (
         <div className="bg-paper rounded-sm shadow-card p-6">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
             <p className="text-sm text-ink">

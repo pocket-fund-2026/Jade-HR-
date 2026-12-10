@@ -125,7 +125,7 @@ function EntryForm({ employees, onAdded }) {
         </div>
         <div>
           <label htmlFor="fld-123" className="block text-xs font-semibold text-ink/70 mb-1.5">Remarks</label>
-          <input id="fld-123"
+          <input id="fld-123" required
             placeholder="Why, for the audit trail"
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
