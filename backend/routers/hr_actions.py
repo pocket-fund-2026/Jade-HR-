@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, Query
 
 import email_service
-from auth import require_accounts, require_console
+from auth import require_accounts, require_console, require_permission
 from config import IST
 from database import absconded_ids, supabase
 
@@ -158,6 +158,12 @@ def escalate_leave(today: date, dry_run: bool) -> list[dict]:
         ok = None if dry_run else email_service.send_email_detailed(email, f"Leave waiting on approval: {len(g['lines'])} request(s)", body, kind="leave_escalation")[0]
         out.append({"to": email, "requests": len(g["lines"]), "sent": ok})
     return out
+
+
+@router.get("")
+def list_actions(user: dict = Depends(require_permission("leave.manage"))):
+    """The same list the daily email carries, live, for the 'Needs you' page. Read-only: decisions go through the normal endpoints."""
+    return collect()
 
 
 @router.post("/digest")

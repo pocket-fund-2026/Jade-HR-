@@ -130,3 +130,31 @@ def test_follow_up_reopens_and_requeues(monkeypatch):
     d = json.loads(db.q.updated["description"])
     assert db.q.updated["status"] == "open" and d["agent"]["state"] == "queued"
     assert d["follow_ups"][0]["note"] == "Still shows the old time"
+
+
+def test_approval_only_from_awaiting_state_and_only_by_reviewer(monkeypatch):
+    db = _wire(monkeypatch, [_row(state="awaiting_approval")])
+    with pytest.raises(HTTPException) as e:
+        problems.approve_fix("p1", {"role": "hr"})
+    assert e.value.status_code == 403
+    problems.approve_fix("p1", {"role": "accounts", "first_name": "Kabir"})
+    agent = json.loads(db.q.updated["description"])["agent"]
+    assert agent["state"] == "approved" and agent["approved_by"] == "Kabir"
+
+    _wire(monkeypatch, [_row(state="working")])
+    with pytest.raises(HTTPException) as e:
+        problems.approve_fix("p1", {"role": "accounts"})
+    assert e.value.status_code == 409
+
+
+def test_decline_sends_it_to_a_person_and_keeps_it_open(monkeypatch):
+    db = _wire(monkeypatch, [_row(state="awaiting_approval")])
+    problems.decline_fix("p1", problems.ApprovalDecision(note="touches payroll"), {"role": "accounts"})
+    agent = json.loads(db.q.updated["description"])["agent"]
+    assert agent["state"] == "needs_person" and "touches payroll" in agent["reply"] and "status" not in db.q.updated
+
+
+def test_queue_includes_approved_but_not_awaiting(monkeypatch):
+    rows = [_row(state="approved"), {**_row(state="awaiting_approval"), "id": "p2"}]
+    _wire(monkeypatch, rows)
+    assert [p["id"] for p in problems.agent_queue({"role": "accounts"})["problems"]] == ["p1"]

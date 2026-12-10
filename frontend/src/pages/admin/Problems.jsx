@@ -13,6 +13,8 @@ const AGENT_LABEL = {
   working: { text: "Agent is working on it", cls: "text-ochre-700" },
   failed: { text: "Agent will try again", cls: "text-ochre-700" },
   needs_person: { text: "Needs a person", cls: "text-rust-500" },
+  awaiting_approval: { text: "A fix is ready and waiting for approval", cls: "text-ochre-700" },
+  approved: { text: "Approved, going live in a few minutes", cls: "text-jade-700" },
   fixed: { text: "Fixed by the agent", cls: "text-jade-700" },
   answered: { text: "Answered by the agent", cls: "text-jade-700" },
 };
@@ -53,6 +55,12 @@ function ProblemCard({ p, canResolve, onChanged }) {
   const done = p.status === "done";
   const agentState = p.agent?.state || "queued";
   const agentLabel = AGENT_LABEL[agentState] || AGENT_LABEL.queued;
+  const decide = async (what) => {
+    setBusy(true);
+    setError("");
+    try { await api.post(`/api/problems/${p.id}/${what}`, what === "decline" ? { note } : undefined); await onChanged(); }
+    catch (err) { setError(err.response?.data?.detail || "Could not save your decision."); } finally { setBusy(false); }
+  };
   const setStatus = async (status) => {
     setBusy(true);
     setError("");
@@ -87,6 +95,13 @@ function ProblemCard({ p, canResolve, onChanged }) {
       )}
       {!done && agentState === "needs_person" && p.agent?.reply && <p className="mt-1 text-sm text-ink/80 whitespace-pre-wrap border-l-2 border-rust-500 pl-2">{p.agent.reply}</p>}
       {done && p.resolution_note && <p className="mt-3 text-sm text-jade-700 border-l-2 border-jade-500 pl-2 whitespace-pre-wrap">Fixed{p.resolved_by ? ` by ${p.resolved_by}` : ""}: {p.resolution_note}</p>}
+      {!done && agentState === "awaiting_approval" && p.agent?.reply && <p className="mt-1 text-sm text-ink/80 whitespace-pre-wrap border-l-2 border-ochre-500 pl-2">{p.agent.reply}</p>}
+      {!done && agentState === "awaiting_approval" && canResolve && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => decide("approve")} className="rounded-sm bg-jade-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-jade-700 disabled:opacity-60">Approve and deploy</button>
+          <button type="button" disabled={busy} onClick={() => decide("decline")} className="rounded-sm border border-rust-500 px-3 py-1.5 text-xs font-semibold text-rust-500 disabled:opacity-60">Decline</button>
+        </div>
+      )}
       {(done || agentState === "needs_person") && <FollowUp id={p.id} onChanged={onChanged} />}
       {canResolve && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -123,7 +138,7 @@ export default function Problems() {
   };
   useEffect(() => { load(); }, []);
   // Refresh quietly while the agent still has something open, so its answer appears without a reload.
-  const agentBusy = (data?.problems || []).some((p) => p.status !== "done" && ["queued", "working", "failed"].includes(p.agent?.state || "queued"));
+  const agentBusy = (data?.problems || []).some((p) => p.status !== "done" && ["queued", "working", "failed", "approved"].includes(p.agent?.state || "queued"));
   useEffect(() => {
     if (!agentBusy) return undefined;
     const t = setInterval(load, 30000);

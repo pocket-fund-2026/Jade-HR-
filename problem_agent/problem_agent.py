@@ -42,6 +42,7 @@ DAILY_CAP = int(os.environ.get("PROBLEM_AGENT_DAILY_CAP", "15"))        # model 
 BUDGET_USD = os.environ.get("PROBLEM_AGENT_BUDGET_USD", "8")           # per problem
 MODEL_TIMEOUT_S = int(os.environ.get("PROBLEM_AGENT_TIMEOUT_S", "2400"))
 DEPLOY_TIMEOUT_S = int(os.environ.get("PROBLEM_AGENT_DEPLOY_TIMEOUT_S", "1200"))
+APPROVAL_REQUIRED = os.environ.get("PROBLEM_AGENT_APPROVAL", "1") != "0"   # a verified fix waits for a person before it deploys
 MAX_DIFF_LINES = int(os.environ.get("PROBLEM_AGENT_MAX_DIFF_LINES", "400"))
 
 BLOCKED = (
@@ -377,6 +378,66 @@ def ship(api: Api, wt: str, p: dict, ans: dict, files: list[str], run_dir: str) 
     return "fixed", ans["reply"], sha[:12]
 
 
+def pending_dir(pid: str) -> str:
+    return os.path.join(STATE, "pending", pid)
+
+
+def hold_for_approval(wt: str, p: dict, ans: dict, files: list[str], run_dir: str) -> tuple[str, str]:
+    """The fix passed every automatic check: save it and wait for a person. Nothing is pushed."""
+    ok, report = verify(wt, files)
+    open(os.path.join(run_dir, "verify.txt"), "w").write(report)
+    if not ok:
+        ans["detail"] += "\n\nRunner verification failed:\n" + report[-2000:]
+        return "needs_person", ""
+    sh(["git", "add", "-A"], wt, check=True)
+    patch = sh(["git", "diff", "--cached", "--binary"], wt, check=True).stdout
+    d = pending_dir(p["id"])
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, "change.patch"), "w").write(patch)
+    json.dump({"answer": ans, "files": files}, open(os.path.join(d, "meta.json"), "w"), indent=1)
+    ans["detail"] += f"\n\nFix ready, waiting for approval. Files: {', '.join(files)}. Tests, lint and build passed on the runner."
+    alert("fix waiting for your approval", f"Problem {p['id']} from {p.get('reported_by')} ({p.get('where')}):\n{p.get('what_happened', '')[:400]}\n\n"
+          f"Prepared fix touches: {', '.join(files)}. Tests, lint and build passed. Approve or decline on the Problems page; nothing goes live until you do.")
+    return "awaiting_approval", "A fix is ready and waiting for approval before it goes live. " + (ans.get("reply") or "")
+
+
+def handle_approved(api: Api, p: dict, dry: bool) -> None:
+    """A person approved the saved fix: re-apply it to the newest main, re-check it, deploy it, compare salaries."""
+    pid = p["id"]
+    d = pending_dir(pid)
+    patch_file, meta_file = os.path.join(d, "change.patch"), os.path.join(d, "meta.json")
+    if dry:
+        log(f"dry run: would deploy the approved fix for {pid}")
+        return
+    if not (os.path.exists(patch_file) and os.path.exists(meta_file)):
+        api.post(f"/api/problems/{pid}/agent", {"state": "needs_person", "reply": "The approved fix could not be found on the runner, so the developer will redo it."})
+        return
+    meta = json.load(open(meta_file))
+    ans = meta["answer"]
+    wt = None
+    try:
+        wt = make_worktree(f"{pid[:8]}-appr-{now_tag()}")
+        if sh(["git", "apply", "--index", "--3way", patch_file], wt).returncode != 0:
+            api.post(f"/api/problems/{pid}/agent", {"state": "needs_person", "reply": "The approved fix no longer applies to the newest code (something changed since). The developer will redo it."})
+            return
+        files = changed_files(wt)
+        bad, size = blocked_files(files), diff_lines(wt)
+        if bad or size > MAX_DIFF_LINES or suspicious_added_lines(wt):
+            api.post(f"/api/problems/{pid}/agent", {"state": "needs_person", "reply": "The approved fix failed the safety checks when re-applied. The developer will look at it."})
+            return
+        state, reply, commit = ship(api, wt, p, ans, files, os.path.dirname(patch_file))
+        api.post(f"/api/problems/{pid}/agent", {"state": state, "reply": reply or ans.get("reply", ""), "detail": ans["detail"][-7900:], "commit": commit})
+        if state in ("fixed", "answered"):
+            shutil.rmtree(d, ignore_errors=True)
+        log(f"problem {pid}: approved fix -> {state} {commit}")
+    except Exception as e:
+        log(f"problem {pid}: approved deploy failed: {e}")
+        api.post(f"/api/problems/{pid}/agent", {"state": "needs_person", "reply": "Deploying the approved fix failed, so nothing went live.", "detail": str(e)[:1500]})
+    finally:
+        if wt:
+            drop_worktree(wt)
+
+
 def handle(api: Api, p: dict, dry: bool) -> None:
     pid = p["id"]
     attempts = (p.get("agent") or {}).get("attempts", 0)
@@ -426,6 +487,8 @@ def handle(api: Api, p: dict, dry: bool) -> None:
             elif dry:
                 ok, report = verify(wt, files)
                 log(f"dry run: would ship {files}; verify ok={ok}\n{report}")
+            elif APPROVAL_REQUIRED:
+                state, reply = hold_for_approval(wt, p, ans, files, run_dir)
             else:
                 state, shipped_reply, commit = ship(api, wt, p, ans, files, run_dir)
                 reply = shipped_reply or reply
@@ -467,8 +530,12 @@ def main() -> None:
     if only:
         queue = [p for p in queue if p["id"] == only]
     log(f"problem-agent: {len(queue)} waiting")
+    queue.sort(key=lambda x: (x.get("agent") or {}).get("state") != "approved")   # approved fixes go out first
     for p in queue[:MAX_PER_RUN]:
-        handle(api, p, dry)
+        if (p.get("agent") or {}).get("state") == "approved":
+            handle_approved(api, p, dry)
+        else:
+            handle(api, p, dry)
     log("problem-agent run finished")
 
 

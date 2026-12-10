@@ -51,7 +51,7 @@ class ProblemFollowUp(BaseModel):
 
 
 # What the Problems Agent (problem_agent/ on the VPS) reports back. Final states close the problem.
-AGENT_STATES = {"working", "fixed", "answered", "needs_person", "failed"}
+AGENT_STATES = {"working", "fixed", "answered", "needs_person", "failed", "awaiting_approval", "approved"}
 AGENT_FINAL_DONE = {"fixed", "answered"}
 AGENT_NAME = "Problems Agent"
 
@@ -219,7 +219,7 @@ def agent_queue(user: dict = Depends(get_current_user)):
         .execute()
         .data
     ) or []
-    rows = [r for r in rows if (_parse(r).get("agent") or {}).get("state", "queued") in ("queued", "working", "failed")]
+    rows = [r for r in rows if (_parse(r).get("agent") or {}).get("state", "queued") in ("queued", "working", "failed", "approved")]
     urls = _signed_urls([s.get("path") for r in rows for s in _parse(r).get("shots", [])])
     out = []
     for r in rows:
@@ -227,6 +227,40 @@ def agent_queue(user: dict = Depends(get_current_user)):
         item["agent_detail"] = (_parse(r).get("agent") or {}).get("detail", "")
         out.append(item)
     return {"problems": out}
+
+
+class ApprovalDecision(BaseModel):
+    note: str = Field(default="", max_length=1000)
+
+
+def _awaiting(problem_id: str, user: dict) -> tuple[dict, dict]:
+    if not _is_reviewer(user):
+        raise HTTPException(status_code=403, detail="Only the developer/Accounts login can approve a fix")
+    row, d = _load_problem(problem_id)
+    if (d.get("agent") or {}).get("state") != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="There is no fix waiting for approval on this problem")
+    return row, d
+
+
+@router.post("/{problem_id}/approve")
+def approve_fix(problem_id: str, user: dict = Depends(get_current_user)):
+    """Release the verified fix the agent prepared. The runner picks it up within minutes, re-checks it against the
+    newest main, deploys it and compares every salary before and after."""
+    row, d = _awaiting(problem_id, user)
+    name = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
+    d["agent"] = {**d["agent"], "state": "approved", "approved_by": name, "approved_at": _now(), "updated_at": _now()}
+    supabase.table("hr_tasks").update({"description": json.dumps(d)}).eq("id", problem_id).eq("status", "open").execute()
+    return {"ok": True}
+
+
+@router.post("/{problem_id}/decline")
+def decline_fix(problem_id: str, body: ApprovalDecision, user: dict = Depends(get_current_user)):
+    """Do not release the prepared fix. The problem stays open and needs a person."""
+    row, d = _awaiting(problem_id, user)
+    d["agent"] = {**d["agent"], "state": "needs_person", "reply": "The prepared fix was not approved." + (f" {body.note.strip()}" if body.note.strip() else ""),
+                  "declined": True, "updated_at": _now()}
+    supabase.table("hr_tasks").update({"description": json.dumps(d)}).eq("id", problem_id).eq("status", "open").execute()
+    return {"ok": True}
 
 
 @router.post("/{problem_id}/agent")

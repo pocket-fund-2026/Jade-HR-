@@ -71,3 +71,10 @@ Finish with exactly one JSON object as the last thing you print (nothing after i
 Write the reply the way a careful colleague would: specific (name the employee, date, page), no filler, no promises
 you can't keep. If you changed code, say the fix goes live in a few minutes. Never claim something is fixed unless you
 changed the code and the tests pass, or verified it in live data.
+
+## Approval before release (2026-12-10)
+A fix that passes every automatic check is no longer pushed by the runner. It is saved under
+`/var/lib/jade-hr-problem-agent/pending/<problem-id>/`, the problem moves to `awaiting_approval`, and an alert goes out.
+A person taps "Approve and deploy" (or "Decline") on the Problems page; the runner then re-applies the saved patch to the
+newest main, re-checks it, pushes, waits for the deploy and compares every salary (auto-revert on a drop) as before.
+`PROBLEM_AGENT_APPROVAL=0` restores the old auto-release.
