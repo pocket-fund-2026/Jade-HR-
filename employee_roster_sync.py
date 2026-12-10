@@ -70,6 +70,43 @@ def _encrypt_password(plaintext: str) -> str:
     return base64.b64encode(ct).decode("ascii")
 
 
+# After SmartOffice rejects the web login, stop retrying for a while: repeating a bad password every 10-15 minutes
+# (roster sync + new-joiner pickup) is what locks the account, and nothing gets fixed by trying again.
+LOGIN_BLOCK_FILE = os.environ.get("ROSTER_LOGIN_BLOCK_FILE", "/var/lib/jade-hr-pipeline/smartoffice_login_block")
+LOGIN_BLOCK_HOURS = 6
+
+
+def login_block_remaining_min(now: float | None = None) -> int:
+    """Minutes left on the pause after a rejected SmartOffice login (0 = free to try). ROSTER_FORCE=1 ignores it."""
+    import time
+    if os.environ.get("ROSTER_FORCE") == "1":
+        return 0
+    try:
+        blocked_at = float(open(LOGIN_BLOCK_FILE).read().strip())
+    except (OSError, ValueError):
+        return 0
+    try:  # credentials edited after the failure: whoever fixed them wants it tried at once
+        if os.path.getmtime(os.environ.get("ROSTER_ENV_FILE", "/etc/jade-hr-sync.env")) > blocked_at:
+            return 0
+    except OSError:
+        pass
+    left = blocked_at + LOGIN_BLOCK_HOURS * 3600 - (now if now is not None else time.time())
+    return max(0, int(left // 60))
+
+
+def _login_block_set(on: bool) -> None:
+    import time
+    try:
+        if on:
+            os.makedirs(os.path.dirname(LOGIN_BLOCK_FILE), exist_ok=True)
+            with open(LOGIN_BLOCK_FILE, "w") as f:
+                f.write(str(time.time()))
+        elif os.path.exists(LOGIN_BLOCK_FILE):
+            os.remove(LOGIN_BLOCK_FILE)
+    except OSError:
+        pass
+
+
 def export_employee_master_csv() -> str:
     """Logs into SmartOffice and returns the raw CSV text of the employee export."""
     from playwright.sync_api import sync_playwright
@@ -378,9 +415,17 @@ def main():
     if missing:
         print(f"ERROR: missing env vars (see /etc/jade-hr-sync.env): {', '.join(missing)}", file=sys.stderr)
         sys.exit(1)
+    wait = login_block_remaining_min()
+    if wait:
+        print(f"ERROR exporting from SmartOffice: SmartOffice web login failed earlier; paused for {wait} more min so the account is not "
+              f"locked by repeated attempts. Fix SMARTOFFICE_WEB_USER/PASS in /etc/jade-hr-sync.env, then run once with ROSTER_FORCE=1.", file=sys.stderr)
+        sys.exit(1)
     try:
         csv_text = export_employee_master_csv()
+        _login_block_set(False)
     except Exception as e:
+        if "web login failed" in str(e):
+            _login_block_set(True)
         print(f"ERROR exporting from SmartOffice: {e}", file=sys.stderr)
         sys.exit(1)
 

@@ -81,3 +81,32 @@ class Guard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LoginPause(unittest.TestCase):
+    def test_pause_after_rejected_login(self):
+        m = load()
+        d = tempfile.mkdtemp()
+        m.LOGIN_BLOCK_FILE = os.path.join(d, "block")
+        os.environ["ROSTER_ENV_FILE"] = os.path.join(d, "missing.env")
+        self.assertEqual(m.login_block_remaining_min(), 0)
+        m._login_block_set(True)
+        self.assertGreater(m.login_block_remaining_min(), 300)
+        os.environ["ROSTER_FORCE"] = "1"
+        try:
+            self.assertEqual(m.login_block_remaining_min(), 0)
+        finally:
+            del os.environ["ROSTER_FORCE"]
+        m._login_block_set(False)
+        self.assertEqual(m.login_block_remaining_min(), 0)
+
+    def test_editing_the_credentials_file_lifts_the_pause(self):
+        m = load()
+        d = tempfile.mkdtemp()
+        m.LOGIN_BLOCK_FILE = os.path.join(d, "block")
+        env = os.path.join(d, "sync.env")
+        os.environ["ROSTER_ENV_FILE"] = env
+        m._login_block_set(True)
+        open(env, "w").write("x")
+        os.utime(env, (os.path.getmtime(m.LOGIN_BLOCK_FILE) + 60,) * 2)
+        self.assertEqual(m.login_block_remaining_min(), 0)
