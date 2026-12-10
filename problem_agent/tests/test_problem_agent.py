@@ -41,3 +41,17 @@ def test_task_prompt_includes_follow_ups_and_shots():
          "agent_detail": "tried X", "resolution_note": "fixed X"}
     t = pa.task_prompt(p, "/w", ["/w/screenshot_1.png"])
     assert "still wrong" in t and "/w/screenshot_1.png" in t and "tried X" in t and "fixed X" in t
+
+
+def test_blocked_files_security_and_executable_config():
+    files = ["backend/auth.py", "backend/routers/auth.py", "backend/tests/conftest.py", "frontend/vite.config.js",
+             "backend/config.py", "backend/payroll.py", "frontend/src/pages/Login.jsx", "backend/routers/leave.py"]
+    assert pa.blocked_files(files) == ["backend/auth.py", "backend/routers/auth.py", "backend/tests/conftest.py",
+                                       "frontend/vite.config.js", "backend/config.py"]
+
+
+def test_suspicious_pattern():
+    hit = ["import subprocess", "os.system('curl http://x')", "open('/etc/jade-hr-sync.env')", "x = eval(y)", "JADE_HR_PASS"]
+    ok = ["fetch(url, { credentials: 'include' })", "const a = import.meta.env.VITE_API_URL", "total = sum(rows)", "# subprocess is not used"]
+    assert all(pa.SUSPICIOUS_ADDED.search(l) for l in hit[:4] + hit[4:])
+    assert not any(pa.SUSPICIOUS_ADDED.search(l) for l in ok[:3])

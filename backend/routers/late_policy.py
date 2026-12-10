@@ -472,7 +472,7 @@ def _cycle_label_for(d: date) -> tuple[int, int]:
 @router.post("/v3/aip/enforce")
 def enforce_aip(
     dry_run: bool = Query(default=False),
-    user: dict = Depends(require_console),
+    user: dict = Depends(require_permission("leave.manage")),
 ):
     """Switches the AIP (doc §15) on. Run daily. Three rules (the third closes finished plans as passed):
 
@@ -700,7 +700,7 @@ def notify_aip(
     dry_run: bool = Query(default=True),
     batch: int = Query(default=10, ge=1, le=50, description="employee mails per call (a serverless call times out near 20)"),
     summary: bool = Query(default=False, description="send the reporting-manager and HR summary mails (once, after all employees are done)"),
-    user: dict = Depends(require_console),
+    user: dict = Depends(require_permission("leave.manage")),
 ):
     """Mails everyone on a still-active AIP who has not yet been told (employee, their reporting manager
     and a summary to HR). Dry run by default."""

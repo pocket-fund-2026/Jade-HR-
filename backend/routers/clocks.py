@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends, Query
 
 import email_service
-from auth import require_console, require_permission
+from auth import require_accounts, require_console, require_permission
 from database import supabase
 from routers.payroll import _reporting_manager_emails
 
@@ -134,7 +134,7 @@ def get_clocks(user: dict = Depends(require_permission("employees.view"))):
 
 
 @router.post("/digest")
-def clocks_digest(dry_run: bool = Query(default=False), user: dict = Depends(require_console)):
+def clocks_digest(dry_run: bool = Query(default=False), user: dict = Depends(require_accounts)):
     """Daily clocks digest — the AIP/Probation/Notice equivalent of
     payroll.py's late_digest. HR gets one email with every clock currently in
     the red/amber urgency zone (days_remaining <= DIGEST_URGENCY_DAYS, same

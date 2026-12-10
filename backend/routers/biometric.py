@@ -2,7 +2,7 @@ from datetime import datetime, time
 
 from fastapi import APIRouter, Depends
 
-from auth import hash_password, require_console, require_permission
+from auth import hash_password, require_accounts, require_console, require_permission
 from config import EXCLUDED_SERIAL_LABELS, IST, NO_AUTO_PROVISION_SERIALS, SERIAL_TO_LOCATION, serial_allowed
 from database import supabase
 from initial_passwords import initial_employee_password
@@ -58,7 +58,7 @@ def _auto_provision_employees(rows: list[dict]) -> int:
 
 
 @router.post("/ingest")
-def ingest(records: list[BiometricPunch], admin: dict = Depends(require_console)):
+def ingest(records: list[BiometricPunch], admin: dict = Depends(require_accounts)):
     rows = []
     dates = []
 

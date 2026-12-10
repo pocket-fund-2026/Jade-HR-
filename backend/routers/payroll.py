@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 import email_service
 from arrears_calc import apply_arrears
-from auth import CONSOLE_ROLES, get_current_user, my_report_ids, require_console, require_permission, user_can
+from auth import CONSOLE_ROLES, get_current_user, my_report_ids, require_accounts, require_console, require_permission, user_can
 from config import IST
 from database import maybe_single_data, supabase
 from paging import ContextThreadPoolExecutor, fetch_all_paged
@@ -789,7 +789,7 @@ def team_late(for_date: date | None = Query(default=None), user: dict = Depends(
 def late_digest(
     for_date: date | None = Query(default=None),
     dry_run: bool = Query(default=False),
-    user: dict = Depends(require_console),
+    user: dict = Depends(require_accounts),
 ):
     """Daily late-marking digest: one email to HR listing every corporate
     employee whose first punch on `for_date` (default: today, IST) was after
@@ -898,7 +898,7 @@ def _longest_trailing_absence_run(daily: list[dict], today_iso: str) -> tuple[in
 @router.post("/attendance/absence-hold-scan")
 def absence_hold_scan(
     dry_run: bool = Query(default=False),
-    user: dict = Depends(require_console),
+    user: dict = Depends(require_permission("salary.edit")),
 ):
     """Flags anyone currently on a run of MORE than SALARY_HOLD_ABSENCE_DAYS
     consecutive unapproved absent days, sets salary_hold on their profile,

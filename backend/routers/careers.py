@@ -13,6 +13,7 @@ separate login step or shared credential is exposed to the browser.
 """
 
 import logging
+import time
 
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -40,7 +41,8 @@ def _actor(user: dict | None) -> str | None:
 
 def _careers_token(user: dict | None = None) -> str:
     # "name" is who jade-careers records against notes, interviews and status changes.
-    payload = {"id": 1, "email": "careers@jadecouture.com"}
+    # Short-lived: minted per request, so a token that leaks (the careers service is reached over plain http) stops working in minutes.
+    payload = {"exp": int(time.time()) + 15 * 60, "id": 1, "email": "careers@jadecouture.com"}
     if _actor(user):
         payload["name"] = _actor(user)
     return jwt.encode(payload, CAREERS_JWT_SECRET, algorithm="HS256")

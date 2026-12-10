@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, Query
 
 import email_service
-from auth import require_console
+from auth import require_accounts, require_console
 from config import IST
 from database import supabase
 from routers.leave import _attach_reporting_manager, current_cycle_start
@@ -114,7 +114,7 @@ def _no_manager_summary() -> dict:
 def leave_reminder_digest(
     dry_run: bool = Query(default=False),
     weekly: bool | None = Query(default=None, description="Include the no-manager section; defaults to Mondays"),
-    user: dict = Depends(require_console),
+    user: dict = Depends(require_accounts),
 ):
     today = datetime.now(IST).date()
     include_weekly = today.weekday() == 0 if weekly is None else weekly

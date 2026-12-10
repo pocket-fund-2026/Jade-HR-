@@ -95,7 +95,7 @@ def _fetch_punches(from_dt: str, to_dt: str) -> list:
         f"&FromDate={urllib.parse.quote(from_dt)}"
         f"&ToDate={urllib.parse.quote(to_dt)}"
     )
-    print(f"  Calling: {url}")
+    print(f"  Calling: {url.replace(SMARTOFFICE_API_KEY, '***') if SMARTOFFICE_API_KEY else url}")
     with urllib.request.urlopen(url, timeout=30) as resp:
         data = json.loads(resp.read())
     if not isinstance(data, list):

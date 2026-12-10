@@ -104,7 +104,7 @@ def comp_off_accrual_scan(
     month: int | None = Query(default=None),
     dry_run: bool = Query(default=False),
     only_date: date | None = Query(default=None, description="Credit just this day worked"),
-    user: dict = Depends(require_console),
+    user: dict = Depends(require_accounts),
 ):
     """Credits every comp-off earned in the given pay period (default: the
     current one). Safe to run repeatedly — the ledger's unique constraint on

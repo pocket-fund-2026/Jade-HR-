@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from auth import get_current_user, require_permission
 from database import supabase
+from routers.letters import sanitize_letter_html
 
 router = APIRouter(prefix="/api/policy", tags=["policy-notices"])
 
@@ -21,7 +22,8 @@ class PolicyNoticeUpdate(BaseModel):
 @router.get("/notices")
 def list_notices(user: dict = Depends(get_current_user)):
     resp = supabase.table("hr_policy_notices").select("*").execute()
-    return resp.data
+    # Rendered as HTML for every employee: sanitize on the way out too, so a notice saved before the write-side check existed can't run script.
+    return [{**r, "body_html": sanitize_letter_html(r.get("body_html") or "")} for r in resp.data]
 
 
 @router.put("/notices/{key}")
@@ -32,7 +34,7 @@ def update_notice(
 ):
     row = {
         "title": body.title,
-        "body_html": body.body_html,
+        "body_html": sanitize_letter_html(body.body_html),
         "updated_by": user["id"],
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }

@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, Query
 
 import email_service
-from auth import require_console
+from auth import require_accounts, require_console
 from config import IST
 from database import supabase
 
@@ -161,7 +161,7 @@ def escalate_leave(today: date, dry_run: bool) -> list[dict]:
 
 
 @router.post("/digest")
-def hr_actions_digest(dry_run: bool = Query(default=False), user: dict = Depends(require_console)):
+def hr_actions_digest(dry_run: bool = Query(default=False), user: dict = Depends(require_accounts)):
     data = collect()
     try:
         escalated = escalate_leave(datetime.now(IST).date(), dry_run)

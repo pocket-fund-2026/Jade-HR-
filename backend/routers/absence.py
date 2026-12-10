@@ -204,12 +204,14 @@ def _resolve_absence(request_id: str, body: AbsenceResolve, user: dict, allowed_
         raise HTTPException(status_code=400, detail="A remark is required: write why you are approving or rejecting this absence")
 
     status = "approved" if body.action == "approve" else "rejected"
-    supabase.table("hr_absence_requests").update({
+    claimed = supabase.table("hr_absence_requests").update({
         "status": status,
         "admin_note": body.admin_note,
         "resolved_by": user["id"],
         "resolved_at": datetime.now(timezone.utc).isoformat(),
-    }).eq("id", request_id).execute()
+    }).eq("id", request_id).eq("status", "pending").execute()
+    if not claimed.data:  # someone else resolved it between the check above and now
+        raise HTTPException(status_code=409, detail="Absence request already resolved")
     record_step(
         "absence", request_id, body.action, user, employee_id=absence_request.get("employee_id"),
         basis={"start": absence_request["start_date"], "end": absence_request["end_date"]}, note=body.admin_note or "",

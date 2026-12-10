@@ -675,6 +675,21 @@ def _require_role_grant_allowed(user: dict, role: str | None) -> None:
         raise HTTPException(status_code=403, detail="Not permitted to assign HR/Accounts console roles — ask Accounts for access")
 
 
+# Changing these on an HR/Accounts login (reset its password, repoint its email so a magic link reaches someone else,
+# deactivate it, rename its code) is an account takeover for anyone who holds only employees.manage / policy.manage.
+CONSOLE_ACCOUNT_FIELDS = {"password", "email", "is_active", "role"}
+
+
+def _protect_console_target(user: dict, employee_id: str, touched: set[str]) -> None:
+    """Editing the credentials of a console (hr/accounts) login needs 'roles.manage' (Accounts always has it); your own login is exempt."""
+    if not (touched & CONSOLE_ACCOUNT_FIELDS) or employee_id == user["id"] or user_can(user, "roles.manage"):
+        return
+    resp = supabase.table("hr_employees").select("role").eq("id", employee_id).maybe_single().execute()
+    target = maybe_single_data(resp)
+    if target and target.get("role") in CONSOLE_ROLES:
+        raise HTTPException(status_code=403, detail="Changing the password, email or status of an HR/Accounts login needs the 'roles.manage' permission — ask Accounts")
+
+
 @router.get("/{employee_id}")
 def get_employee(employee_id: str, user: dict = Depends(get_current_user)):
     if user["id"] != employee_id:
@@ -742,6 +757,7 @@ def create_employee(body: EmployeeCreate, notify_joiner: bool = True, user: dict
 @router.put("/{employee_id}")
 def update_employee(employee_id: str, body: EmployeeUpdate, notify_joiner: bool = True, user: dict = Depends(require_permission("employees.manage", "policy.manage"))):
     _require_role_grant_allowed(user, body.role)
+    _protect_console_target(user, employee_id, set(body.model_dump(exclude_unset=True)))
     updates = body.model_dump(exclude_unset=True, exclude={"password"})
     if "date_of_joining" in updates and updates["date_of_joining"] is not None:
         updates["date_of_joining"] = updates["date_of_joining"].isoformat()
@@ -793,6 +809,7 @@ def reset_password(employee_id: str, body: PasswordReset, user: dict = Depends(r
     unlocking editing of their name/department/designation/active-status."""
     if len(body.password) < 4:
         raise HTTPException(status_code=400, detail="Password must be at least 4 characters")
+    _protect_console_target(user, employee_id, {"password"})
     resp = (
         supabase.table("hr_employees")
         .update(

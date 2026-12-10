@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, Query
 
 import email_service
-from auth import require_console
+from auth import require_accounts, require_console
 from config import IST
 from database import supabase
 
@@ -136,7 +136,7 @@ def _already_sent_today(kind: str, email: str, today: date) -> bool:
 
 
 @router.post("/send")
-def send_celebration_emails(dry_run: bool = Query(default=False), user: dict = Depends(require_console)):
+def send_celebration_emails(dry_run: bool = Query(default=False), user: dict = Depends(require_accounts)):
     today = datetime.now(IST).date()
     found = find_celebrants(today)
     result = {"date": today.isoformat(), "dry_run": dry_run, "birthdays": len(found["birthdays"]),

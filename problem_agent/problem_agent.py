@@ -49,7 +49,28 @@ BLOCKED = (
     re.compile(r"(^|/)package(-lock)?\.json$"), re.compile(r"(^|/)(yarn\.lock|pnpm-lock\.yaml|uv\.lock)$"),
     re.compile(r"(^|/)requirements[^/]*\.txt$"), re.compile(r"^pipeline/"), re.compile(r"^problem_agent/"),
     re.compile(r"^\.github/"), re.compile(r"^api/"), re.compile(r"(^|/)pyproject\.toml$"),
+    # Security-critical code and anything pytest/eslint/vite execute on load: a change here is a person's decision.
+    re.compile(r"(^|/)conftest\.py$"), re.compile(r"(^|/)(pytest\.ini|setup\.cfg|tox\.ini)$"),
+    re.compile(r"^backend/(auth|config|database|ha|main|initial_passwords|resilience|idempotency)\.py$"),
+    re.compile(r"^backend/routers/(auth|permissions|biometric|onboarding|exit_procedure|careers[a-z_]*)\.py$"),
+    re.compile(r"^frontend/(vite|eslint|postcss|tailwind)\.config\.[cm]?[jt]s$"), re.compile(r"^frontend/\.eslintrc"),
+    re.compile(r"(^|/)\.(npmrc|gitignore|gitattributes)$"), re.compile(r"^\.claude/"), re.compile(r"(^|/)Dockerfile$"),
 )
+
+# Added lines that run code, touch the network or read secrets. Fine in the app's own modules (those are reviewed by the
+# diff-size limit and the blocked list above) but never expected in a bug fix written from a staff report, so a hit sends
+# the change to a person instead of the deploy.
+SUSPICIOUS_ADDED = re.compile(
+    r"(\b(os\.system|os\.popen|subprocess|eval\(|exec\(|__import__|pickle\.loads|socket\.|child_process|"
+    r"JADE_HR_PASS|SERVICE_KEY|JWT_SECRET|curl |wget )|/etc/|\.ssh/)", re.I)
+
+
+def suspicious_added_lines(wt: str) -> list[str]:
+    """Added lines in the working tree diff that match SUSPICIOUS_ADDED (pure apart from running git; unit-tested)."""
+    sh(["git", "add", "-A", "-N"], wt)
+    out = sh(["git", "diff", "-U0"], wt).stdout
+    return [l[1:].strip()[:160] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++") and SUSPICIOUS_ADDED.search(l)]
+
 TEST_ENV = {"PYTHONPATH": "", "HR_HA_ENABLED": "false", "SUPABASE_URL": "http://localhost/test",
             "SUPABASE_SERVICE_KEY": "test-service-key", "JWT_SECRET": "test-jwt-secret"}
 ALLOWED_TOOLS = [
@@ -57,6 +78,12 @@ ALLOWED_TOOLS = [
     "Bash(python3 -m pytest:*)", f"Bash(python3 {HERE}/hr_read.py:*)",
     "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)", "Bash(git show:*)",
     "Bash(npx eslint:*)", "Bash(ls:*)",
+]
+# The model must never read the service login, its cached token, or other secrets, even though Read is otherwise open.
+DENIED_TOOLS = [
+    "Read(//etc/**)", "Read(//var/lib/jade-hr-problem-agent/read_token)", "Read(//var/lib/jade-hr-pipeline/**)", "Read(//root/.ssh/**)",
+    "Read(//root/.claude/**)", "Read(//root/.config/**)", "Read(//root/*.env*)", "Read(//proc/**)",
+    "Edit(//etc/**)", "Write(//etc/**)",
 ]
 
 
@@ -245,7 +272,7 @@ def run_model(wt: str, work: str, prompt: str) -> tuple[dict, dict]:
     env.update(TEST_ENV)
     cmd = ["claude", "-p", "--model", MODEL, "--append-system-prompt", charter,
            "--permission-mode", "dontAsk", "--allowedTools", *ALLOWED_TOOLS,
-           "--strict-mcp-config", "--add-dir", work, "--output-format", "json",
+           "--disallowedTools", *DENIED_TOOLS, "--strict-mcp-config", "--add-dir", work, "--output-format", "json",
            "--max-budget-usd", BUDGET_USD, "--no-session-persistence"]
     p = subprocess.run(cmd, input=prompt, cwd=wt, capture_output=True, text=True, timeout=MODEL_TIMEOUT_S, env=env)
     try:
@@ -389,8 +416,11 @@ def handle(api: Api, p: dict, dry: bool) -> None:
             ans["detail"] += f"\n\nProposed change kept as a patch (not shipped): {run_dir}/change.patch"
         elif files:
             bad, size = blocked_files(files), diff_lines(wt)
-            if bad or size > MAX_DIFF_LINES:
-                why = f"touches blocked files {bad}" if bad else f"is {size} lines (limit {MAX_DIFF_LINES})"
+            sus = [] if bad else suspicious_added_lines(wt)
+            if bad or sus or size > MAX_DIFF_LINES:
+                why = (f"touches blocked files {bad}" if bad else
+                       f"adds code that runs commands, uses the network or reads secrets: {sus[:5]}" if sus else
+                       f"is {size} lines (limit {MAX_DIFF_LINES})")
                 ans["detail"] += f"\n\nNot shipped: the change {why}. Patch: {run_dir}/change.patch"
                 state = "needs_person"
             elif dry:

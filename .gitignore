@@ -9,3 +9,12 @@ dist/
 .DS_Store
 *.log
 .vercel_python_packages/
+
+# local-only material
+.venv/
+.claude/settings.local.json
+.claude/worktrees/
+ops/pdr_nov/
+*.xlsx
+*.csv
+frontend/harness.html

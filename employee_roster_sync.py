@@ -130,6 +130,43 @@ def _api(token: str, method: str, path: str, body=None):
 # bad/truncated export can't wipe out real active employees.
 REMOVED_FROM_BIOMETRICS_THRESHOLD = 2
 
+# Guards on the destructive half of the sync (a person is deleted permanently, with payroll, leave and punches):
+#  - the export must still contain at least this share of the people we already know from it (an empty, truncated or
+#    wrong-page export would otherwise mark everybody missing);
+#  - a missed day counts once per calendar day, however many times the job is retried that night;
+#  - never delete more than MAX_DELETES_PER_RUN people in one run.
+MIN_EXPORT_MATCH_SHARE = 0.9
+MAX_DELETES_PER_RUN = 3
+STREAK_DAY_FILE = os.environ.get("ROSTER_STREAK_DAY_FILE", "/var/lib/jade-hr-pipeline/roster_streak_day.txt")
+
+
+def _streak_day_taken(today: str) -> bool:
+    try:
+        with open(STREAK_DAY_FILE) as f:
+            return f.read().strip() == today
+    except OSError:
+        return False
+
+
+def _streak_day_mark(today: str) -> None:
+    try:
+        os.makedirs(os.path.dirname(STREAK_DAY_FILE), exist_ok=True)
+        with open(STREAK_DAY_FILE, "w") as f:
+            f.write(today)
+    except OSError:
+        pass
+
+
+def export_is_complete(existing_by_code: dict, tracked: dict) -> tuple[bool, str]:
+    """Pure: does the export still look like the whole roster? Compared with the console employees we have matched before."""
+    known = [c for c, e in existing_by_code.items() if e.get("role") == "employee" and e.get("roster_last_seen_at")]
+    if len(known) < 10:
+        return True, ""
+    present = sum(1 for c in known if c in tracked)
+    if present < MIN_EXPORT_MATCH_SHARE * len(known):
+        return False, f"export contains only {present} of {len(known)} known employees (< {int(MIN_EXPORT_MATCH_SHARE * 100)}%)"
+    return True, ""
+
 # Placeholder name biometric.py:_auto_provision_employees stamps on a bare
 # record created from an employee's very first punch, before this script
 # has ever seen their real name in the SmartOffice export.
@@ -162,6 +199,11 @@ def _match_onboarding_submission(pending_subs: list, matched_ids: set, full_name
     tier1 = [s for s in unclaimed if _normalize_name(s.get("full_name")) == norm_name and s.get("place_of_work") == location]
     if len(tier1) == 1:
         return tier1[0]["id"]
+
+    # Name-only matches (tiers 2 and 3) are left for HR unless ROSTER_AUTOLINK_LOOSE=1: the joining form is public, so a
+    # form under someone else's name must not attach itself to a real employee record without a person confirming.
+    if os.environ.get("ROSTER_AUTOLINK_LOOSE") != "1":
+        return None
 
     tier2 = [s for s in unclaimed if _normalize_name(s.get("full_name")) == norm_name]
     if len(tier2) == 1:
@@ -203,6 +245,15 @@ def reconcile(csv_text: str, token: str, new_only: bool = False):
     matched_submission_ids = set()
 
     updated = deactivated = created = unmatched = permanently_deleted = onboarding_linked = 0
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    complete, why = export_is_complete(existing_by_code, tracked)
+    count_misses = complete and not new_only and not _streak_day_taken(today)
+    if not complete:
+        print(f"  GUARD: {why}; no employee will be counted as missing or deleted in this run")
+    elif not new_only and not count_misses:
+        print("  GUARD: today's missed-roster count was already taken; not counting again")
+    elif count_misses:
+        _streak_day_mark(today)
     leaver_ids = []  # newly gone from the roster this run; HR gets one access-revocation email
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -221,9 +272,11 @@ def reconcile(csv_text: str, token: str, new_only: bool = False):
             # past export are eligible — never console (hr/accounts) logins,
             # and never someone this sync has never actually matched (they
             # may simply not be a SmartOffice-tracked role at all).
-            if emp.get("role") == "employee" and emp.get("roster_last_seen_at"):
+            if count_misses and emp.get("role") == "employee" and emp.get("roster_last_seen_at"):
                 streak = (emp.get("roster_unmatched_streak") or 0) + 1
-                if streak >= REMOVED_FROM_BIOMETRICS_THRESHOLD:
+                if streak >= REMOVED_FROM_BIOMETRICS_THRESHOLD and permanently_deleted >= MAX_DELETES_PER_RUN:
+                    print(f"  GUARD: delete cap ({MAX_DELETES_PER_RUN}) reached; {emp.get('employee_code')} left for a person to review")
+                elif streak >= REMOVED_FROM_BIOMETRICS_THRESHOLD:
                     # Alert first: once deleted there is no name left to put in the email.
                     if emp.get("is_active", True):
                         leaver_ids.append(emp["id"])

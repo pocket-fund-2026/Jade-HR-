@@ -1080,22 +1080,32 @@ def resolve_leave_request(request_id: str, body: LeaveResolve, user: dict = Depe
     if len((body.admin_note or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="A remark is required: write why you are approving or rejecting this leave")
 
-    if body.action == "approve" and leave_request["leave_type"] == "comp_off":
-        employee = maybe_single_data(supabase.table("hr_employees").select("*").eq("id", leave_request["employee_id"]).maybe_single().execute())
-        if not employee:
-            raise HTTPException(status_code=404, detail="Employee not found")
-        end = date.fromisoformat(leave_request["end_date"])
-        _validate_comp_off_dates(employee, date.fromisoformat(leave_request["start_date"]), end, request_id)
-        days_needed = _days_in_range(leave_request["start_date"], leave_request["end_date"])
-        if not _consume_comp_off(leave_request["employee_id"], days_needed, request_id, end):
-            raise HTTPException(status_code=409, detail="Comp-Off balance no longer covers this request")
-
-    supabase.table("hr_leave_requests").update({
+    # Claim the request first, only if it is still pending: two approvers (or a double click) can no longer both succeed,
+    # consume the comp-off twice and send two emails. A failed comp-off check below puts it back to pending.
+    claimed = supabase.table("hr_leave_requests").update({
         "status": "approved" if body.action == "approve" else "rejected",
         "admin_note": body.admin_note,
         "resolved_by": user["id"],
         "resolved_at": datetime.now(timezone.utc).isoformat(),
-    }).eq("id", request_id).execute()
+    }).eq("id", request_id).eq("status", "pending").execute()
+    if not claimed.data:
+        raise HTTPException(status_code=409, detail="Leave request already resolved")
+
+    if body.action == "approve" and leave_request["leave_type"] == "comp_off":
+        try:
+            employee = maybe_single_data(supabase.table("hr_employees").select("*").eq("id", leave_request["employee_id"]).maybe_single().execute())
+            if not employee:
+                raise HTTPException(status_code=404, detail="Employee not found")
+            end = date.fromisoformat(leave_request["end_date"])
+            _validate_comp_off_dates(employee, date.fromisoformat(leave_request["start_date"]), end, request_id)
+            days_needed = _days_in_range(leave_request["start_date"], leave_request["end_date"])
+            if not _consume_comp_off(leave_request["employee_id"], days_needed, request_id, end):
+                raise HTTPException(status_code=409, detail="Comp-Off balance no longer covers this request")
+        except Exception:
+            supabase.table("hr_leave_requests").update(
+                {"status": "pending", "admin_note": None, "resolved_by": None, "resolved_at": None}
+            ).eq("id", request_id).execute()
+            raise
     record_step(
         "leave", request_id, body.action, user, employee_id=leave_request["employee_id"],
         basis={"leave_type": leave_request["leave_type"], "start": leave_request["start_date"], "end": leave_request["end_date"]},
