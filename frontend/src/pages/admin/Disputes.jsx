@@ -134,6 +134,14 @@ function ResolveRow({ dispute, onResolved }) {
           </a>
         )}
         <AttachmentLinks attachments={dispute.attachments} />
+        {dispute.hint && (
+          <div className="mt-1.5 text-[11px]" title="Advice only, based on punches, leave and proof. You decide.">
+            <span className={`inline-block rounded-sm px-2 py-0.5 font-semibold ${dispute.hint.verdict === "supports" ? "bg-jade-500/15 text-jade-700" : dispute.hint.verdict === "against" ? "bg-rust-500/10 text-rust-500" : "bg-ochre-500/15 text-ochre-700"}`}>
+              Suggested: {dispute.hint.verdict === "supports" ? "records support this" : dispute.hint.verdict === "against" ? "records contradict this" : "check before deciding"}
+            </span>
+            <ul className="mt-1 text-ink/65 list-disc pl-4">{dispute.hint.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+          </div>
+        )}
         <AddEvidence disputeId={dispute.id} canCctv onDone={onResolved} />
         {dispute.claims_store_visit && (
           <div className={`text-[11px] mt-1.5 font-semibold ${dispute.store_visit_verified ? "text-jade-700" : (dispute.movement || []).length ? "text-ochre-700" : "text-rust-500"}`}>
