@@ -841,6 +841,11 @@ class LeaverAlert(BaseModel):
     employee_ids: list[str]
 
 
+class ExitDatesUpdate(BaseModel):
+    resignation_date: Optional[date] = None
+    last_working_day: Optional[date] = None
+
+
 class ExitAssetUpdate(BaseModel):
     system_no: Optional[str] = None
     monitor_returned: Optional[bool] = None

@@ -6,6 +6,7 @@ import { canSeeHrTasks } from "./lib/hrTasksAccess.js";
 import api from "./lib/api.js";
 import MatrixLoader from "./components/MatrixLoader.jsx";
 import CelebrationPopup from "./components/CelebrationPopup.jsx";
+import TrainingPopup from "./components/TrainingPopup.jsx";
 import Login from "./pages/Login.jsx";
 import { ForgotPassword, ResetPassword } from "./pages/PasswordRecovery.jsx";
 import Onboarding from "./pages/Onboarding.jsx";
@@ -126,6 +127,9 @@ const GratuityReport = lazyWithReload(() => import("./pages/admin/reports/Gratui
 const SelfieCheckinsReport = lazyWithReload(() => import("./pages/admin/reports/SelfieCheckinsReport.jsx"));
 const LeaveCalendar = lazyWithReload(() => import("./pages/admin/LeaveCalendar.jsx"));
 const NeedsYou = lazyWithReload(() => import("./pages/admin/NeedsYou.jsx"));
+const AdminTraining = lazyWithReload(() => import("./pages/admin/Training.jsx"));
+const Leavers = lazyWithReload(() => import("./pages/admin/Leavers.jsx"));
+const EmployeeTraining = lazyWithReload(() => import("./pages/employee/Training.jsx"));
 const Absconding = lazyWithReload(() => import("./pages/admin/Absconding.jsx"));
 const LeaveLedgerReport = lazyWithReload(() => import("./pages/admin/reports/LeaveLedgerReport.jsx"));
 const LumpsumReport = lazyWithReload(() => import("./pages/admin/reports/LumpsumReport.jsx"));
@@ -218,6 +222,7 @@ function Protected({ roles, children }) {
     <>
       {children}
       <CelebrationPopup />
+      <TrainingPopup />
       <QuizScorePopup policyAck={policyAck} reloadPolicyAck={reloadPolicyAck} />
     </>
   );
@@ -318,6 +323,8 @@ export default function App() {
             <Route path="confirmations" element={<RequirePermission anyOf={["employees.manage"]}><Confirmations /></RequirePermission>} />
             <Route path="leave-calendar" element={<RequirePermission anyOf={["leave.manage", "payroll.view"]}><LeaveCalendar /></RequirePermission>} />
             <Route path="needs-you" element={<RequirePermission anyOf={["leave.manage"]}><NeedsYou /></RequirePermission>} />
+            <Route path="training" element={<RequirePermission anyOf={["training.view"]}><AdminTraining /></RequirePermission>} />
+            <Route path="leavers" element={<RequirePermission anyOf={["leavers.view"]}><Leavers /></RequirePermission>} />
             <Route path="absconding" element={<RequirePermission anyOf={["employees.manage"]}><Absconding /></RequirePermission>} />
             <Route path="reports/selfie-checkins" element={<RequirePermission anyOf={["employees.view"]}><SelfieCheckinsReport /></RequirePermission>} />
             <Route path="exit" element={<RequirePermission anyOf={["exit.manage"]}><Exit /></RequirePermission>} />
@@ -380,6 +387,7 @@ export default function App() {
             <Route path="team-leave" element={<TeamLeave />} />
             <Route path="team-wfh" element={<TeamWFH />} />
             <Route path="team-absence" element={<TeamAbsence />} />
+            <Route path="training" element={<EmployeeTraining />} />
             <Route path="team-exits" element={<TeamExit />} />
             <Route path="team-disputes" element={<TeamDisputes />} />
             <Route path="team-market-visits" element={<TeamMarketVisits />} />

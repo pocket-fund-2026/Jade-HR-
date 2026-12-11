@@ -19,7 +19,7 @@ from routers import (
     celebrations, holidays, hr_actions, hr_tasks, invoice_reconciliation, invoices, late_policy, leave, leave_ledger, leave_reminders, letters, offers, loans, dept_head, market_visits, new_joiner_email, nimit_requests, problems, onboarding,
     payroll,
     payslip_approvals, permissions, personal_info, policy_ack, policy_notices, assistant, reports, salary_paid, salary_structure,
-    selfie, store_timings, tax_declaration, wfh,
+    selfie, store_timings, tax_declaration, training, wfh,
 )
 
 app = FastAPI(title="JADE HR")
@@ -145,6 +145,7 @@ app.include_router(exit_procedure.public_router)
 app.include_router(exit_procedure.assets_router)
 app.include_router(loans.router)
 app.include_router(new_joiner_email.router)
+app.include_router(training.router)
 app.include_router(email_log.router)
 app.include_router(data_readiness.router)
 app.include_router(help_media.router)

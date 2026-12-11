@@ -53,23 +53,41 @@ def main() -> None:
         print("ERROR: JADE_HR_USER / JADE_HR_PASS not set (see /etc/jade-hr-sync.env)", file=sys.stderr)
         sys.exit(1)
 
-    params = {}
+    base = {}
     if "--dry-run" in sys.argv:
-        params["dry_run"] = "true"
-    for flag in ("--year", "--month"):
-        value = _arg(flag)
-        if value:
-            params[flag.lstrip("-")] = value
+        base["dry_run"] = "true"
+    flagged = {f.lstrip("-"): _arg(f) for f in ("--year", "--month") if _arg(f)}
+
+    # Pay periods run 23rd -> 22nd. Scanning only the current one left days
+    # earned (or punches synced/corrected) just before the rollover un-credited
+    # for good, so in the first 10 days of a period also re-walk the previous one.
+    # Idempotent: the ledger's UNIQUE (employee_id, earned_date) skips credited days.
+    scans = [flagged]
+    if not flagged:
+        from datetime import datetime, timedelta, timezone
+        today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
+        if today.day >= 23 or today.day <= 10:
+            # label of the period containing `today` is its month (day<=22) or next month (day>=23)
+            label = (today.year + (today.month == 12), today.month % 12 + 1) if today.day >= 23 else (today.year, today.month)
+            prev = (label[0] - (label[1] == 1), 12 if label[1] == 1 else label[1] - 1)
+            scans = [{}, {"year": str(prev[0]), "month": str(prev[1])}]
 
     token = _get_token()
-    url = f"{JADE_HR_URL}/api/comp-off/accrual-scan"
-    if params:
-        url += "?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(
-        url, data=b"", headers={"Authorization": f"Bearer {token}"}, method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        result = json.loads(resp.read())
+    result = {"credited_count": 0, "already_credited_skipped": 0, "credited": [], "dry_run": bool(base)}
+    for extra in scans:
+        params = {**base, **extra}
+        url = f"{JADE_HR_URL}/api/comp-off/accrual-scan"
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(
+            url, data=b"", headers={"Authorization": f"Bearer {token}"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            part = json.loads(resp.read())
+        result["credited_count"] += part["credited_count"]
+        result["already_credited_skipped"] += part["already_credited_skipped"]
+        result["credited"] += part["credited"]
+        result["dry_run"] = part.get("dry_run", result["dry_run"])
 
     print(json.dumps(result, indent=2))
     print(

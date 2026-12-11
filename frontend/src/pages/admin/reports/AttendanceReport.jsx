@@ -87,20 +87,21 @@ function EditCellModal({ employee, day, onClose, onSaved, onReload, canCorrect }
     setError("");
     setBusy(true);
     try {
-      if (statusOverride === "comp_off") {
+      if (statusOverride === "comp_off" || statusOverride === "pl") {
+        const isPl = statusOverride === "pl";
         // Clear any manual correction first (it would outrank the leave), then
         // file the Comp-Off for this person and approve it in one step, so it
         // draws down their comp-off balance and shows as CO on the sheet.
         await api.delete(`/api/attendance-overrides/${employee.employee_id}/${day.date}`);
         const { data: created } = await api.post("/api/me/leave-requests", {
-          employee_id: employee.employee_id, leave_type: "comp_off",
+          employee_id: employee.employee_id, leave_type: isPl ? "paid" : "comp_off",
           start_date: day.date, end_date: day.date,
-          reason: note || "Comp-Off applied from the Attendance Sheet",
+          reason: note || (isPl ? "Adjusted with PL from the Attendance Sheet" : "Comp-Off applied from the Attendance Sheet"),
         });
         try {
           await api.put(`/api/leave-requests/${created.id}`, { action: "approve", admin_note: note });
         } catch (err) {
-          setError(`Comp-Off filed but not approved yet — approve it on the Leave page. ${err.response?.data?.detail || ""}`);
+          setError(`${isPl ? "PL" : "Comp-Off"} filed but not approved yet — approve it on the Leave page. ${err.response?.data?.detail || ""}`);
           setBusy(false);
           onSaved();
           return;
@@ -161,6 +162,7 @@ function EditCellModal({ employee, day, onClose, onSaved, onReload, canCorrect }
               <option value="half_day">Half day</option>
               <option value="absent">Absent</option>
               {can("leave.manage") && <option value="comp_off">Comp-Off (uses their comp-off balance)</option>}
+              {can("leave.manage") && <option value="pl">Adjust with PL (uses their paid-leave balance)</option>}
             </select>
           </div>
           {statusOverride === "present" && (

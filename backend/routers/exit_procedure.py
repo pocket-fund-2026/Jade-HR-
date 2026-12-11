@@ -32,7 +32,7 @@ from auth import get_current_user, my_report_ids, require_permission
 from database import maybe_single_data, supabase
 from workflow_log import record_step
 from models import (
-    LeaverAlert, ExitAssetUpdate, ExitAssetSubmit, ExitChecklistItemUpdate, ExitInitiate, ExitInterviewSubmit,
+    LeaverAlert, ExitAssetUpdate, ExitDatesUpdate, ExitAssetSubmit, ExitChecklistItemUpdate, ExitInitiate, ExitInterviewSubmit,
     ExitSignerCreate, ExitSignersUpdate, ExitSignoff,
 )
 
@@ -684,6 +684,49 @@ def get_exit_record(exit_id: str, user: dict = Depends(require_permission("exit.
     if not record:
         raise HTTPException(status_code=404, detail="Exit record not found")
     return _hydrate(record)
+
+
+@router.put("/{exit_id}/dates")
+def update_exit_dates(exit_id: str, body: ExitDatesUpdate, user: dict = Depends(require_permission("exit.manage"))):
+    """Revise the resignation date and/or last working day after the exit was
+    initiated (notice waived, extended, resignation date mis-keyed). Keeps the
+    Notice-period clock (profile.scheduled_exit_date) in step and re-sends the
+    access-revocation reminder for the new date."""
+    if body.resignation_date is None and body.last_working_day is None:
+        raise HTTPException(status_code=400, detail="Give a resignation date or a last working day")
+    record = maybe_single_data(supabase.table("hr_exit_records").select("*").eq("id", exit_id))
+    if not record:
+        raise HTTPException(status_code=404, detail="Exit record not found")
+    if record["status"] == "completed":
+        raise HTTPException(status_code=409, detail="This exit is already finalized; dates are locked")
+
+    resignation = body.resignation_date.isoformat() if body.resignation_date else record["resignation_date"]
+    last_day = body.last_working_day.isoformat() if body.last_working_day else record["last_working_day"]
+    if last_day < resignation:
+        raise HTTPException(status_code=400, detail="Last working day must be on or after the resignation date")
+
+    now = datetime.now(timezone.utc).isoformat()
+    resp = supabase.table("hr_exit_records").update(
+        {"resignation_date": resignation, "last_working_day": last_day, "updated_at": now}
+    ).eq("id", exit_id).execute()
+    if not resp.data:
+        raise HTTPException(status_code=404, detail="Exit record not found")
+
+    supabase.table("hr_employee_profile").upsert(
+        {"employee_id": record["employee_id"], "scheduled_exit_date": last_day, "updated_at": now},
+        on_conflict="employee_id",
+    ).execute()
+
+    if last_day != record["last_working_day"]:
+        try:
+            employee = _employee_brief(record["employee_id"]) or {}
+            name = f"{employee.get('first_name', '')} {employee.get('last_name', '')}".strip()
+            email_service.notify_access_revocation(
+                name, employee.get("employee_code", ""), last_day, "notice", email_service.HR_NOTIFY_EMAIL,
+            )
+        except Exception:
+            pass  # the date change itself is saved; never fail it over a reminder email
+    return _hydrate(resp.data[0])
 
 
 @router.put("/{exit_id}")

@@ -264,6 +264,46 @@ function SignoffOwnersSection({ exitId }) {
   );
 }
 
+function ExitDatesEditor({ record, onSaved }) {
+  const [open, setOpen] = useState(false);
+  const [resignation, setResignation] = useState(record.resignation_date || "");
+  const [lastDay, setLastDay] = useState(record.last_working_day || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const inputCls = "rounded-sm border border-ink/15 bg-manila/40 px-3 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await api.put(`/api/exit-records/${record.id}/dates`, { resignation_date: resignation, last_working_day: lastDay });
+      onSaved(data);
+      setOpen(false);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not change the dates");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open) {
+    return <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-xs font-semibold text-jade-600 hover:text-jade-700 underline">Revise dates</button>;
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-end gap-3">
+      <div>
+        <label htmlFor="exit_edit_resignation" className="block text-xs font-semibold text-ink/70 mb-1">Resignation date</label>
+        <input id="exit_edit_resignation" type="date" className={`${inputCls} font-nums`} value={resignation} onChange={(e) => setResignation(e.target.value)} />
+      </div>
+      <div>
+        <label htmlFor="exit_edit_last_day" className="block text-xs font-semibold text-ink/70 mb-1">Last working day</label>
+        <input id="exit_edit_last_day" type="date" className={`${inputCls} font-nums`} value={lastDay} onChange={(e) => setLastDay(e.target.value)} />
+      </div>
+      <button type="button" onClick={save} disabled={busy || !resignation || !lastDay} className="bg-jade-600 text-white px-4 py-2 rounded-sm text-xs font-semibold hover:bg-jade-700 disabled:opacity-50">{busy ? "Saving…" : "Save dates"}</button>
+      <button type="button" onClick={() => { setOpen(false); setError(""); }} className="text-xs text-ink/70 hover:text-ink">Cancel</button>
+      {error && <p role="alert" className="w-full text-xs text-rust-500">{error}</p>}
+    </div>
+  );
+}
+
 function ExitDetail({ id }) {
   const confirm = useConfirm();
   const [record, setRecord] = useState(null);
@@ -308,6 +348,7 @@ function ExitDetail({ id }) {
           <p className="text-xs text-ink/70 font-nums mt-0.5">
             {emp.employee_code} · {emp.department || "—"} · Resigned {formatDate(record.resignation_date)} · Last day {formatDate(record.last_working_day)}
           </p>
+          {record.status !== "completed" && <ExitDatesEditor record={record} onSaved={(r) => setRecord((cur) => ({ ...cur, ...r }))} />}
         </div>
         <StampBadge status={record.status === "completed" ? "approved" : "pending"}>
           {record.status === "completed" ? "Completed" : "In Progress"}

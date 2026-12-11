@@ -269,13 +269,13 @@ def arrear_details(
 
 @router.get("/full-and-final/employees")
 def full_and_final_employees(user: dict = Depends(require_permission("payroll.view"))):
-    """Every employee — active or exited — so a settlement can be previewed
-    for anyone, not just those already marked as leaving. Exit-related
+    """Every ACTIVE employee (deactivated people stay off every screen) so a settlement
+    can be previewed for anyone, not just those already marked as leaving. Exit-related
     fields are included so the picker can show status at a glance."""
     with ContextThreadPoolExecutor(max_workers=2) as pool:
         employees_future = pool.submit(
             lambda: supabase.table("hr_employees")
-            .select("id,employee_code,first_name,last_name,location,is_active").execute().data
+            .select("id,employee_code,first_name,last_name,location,is_active").eq("is_active", True).execute().data
         )
         profiles_future = pool.submit(
             lambda: supabase.table("hr_employee_profile")
@@ -698,15 +698,14 @@ def attendance_report_range(
 
 @router.get("/gratuity")
 def gratuity_report(as_of: date | None = Query(None), user: dict = Depends(require_permission("payroll.view"))):
-    """Payment of Gratuity Act, 1972. Includes every employee (active AND
-    soft-deleted/exited, since gratuity may still be owed after separation) —
+    """Payment of Gratuity Act, 1972. Active employees only (deactivated people stay off every screen) —
     for an active employee this is an 'if they left today' provisioning
     estimate off their CURRENT Basic; for someone with an exit_date recorded,
     it's evaluated as of that date instead. Death/Disablement in
     reason_of_leaving waives the 5-year rule per Sec 4(1)'s proviso."""
     as_of = as_of or date.today()
     with ContextThreadPoolExecutor(max_workers=2) as pool:
-        employees_future = pool.submit(lambda: supabase.table("hr_employees").select("*").execute().data)
+        employees_future = pool.submit(lambda: supabase.table("hr_employees").select("*").eq("is_active", True).execute().data)
         profile_future = pool.submit(
             lambda: supabase.table("hr_employee_profile")
             .select("employee_id,gratuity_date,exit_date,reason_of_leaving,employee_status").execute()

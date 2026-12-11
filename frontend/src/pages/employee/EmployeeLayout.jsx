@@ -1,4 +1,4 @@
-import { BookOpen, CalendarClock, FileText, Gavel, HelpCircle, KeyRound, LayoutDashboard, LogOut, Receipt, UserPlus, Users } from "lucide-react";
+import { BookOpen, CalendarClock, GraduationCap, FileText, Gavel, HelpCircle, KeyRound, LayoutDashboard, LogOut, Receipt, UserPlus, Users } from "lucide-react";
 import AskHRLauncher from "../../components/AskHRLauncher.jsx";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
@@ -40,7 +40,12 @@ export default function EmployeeLayout() {
   const [pendingTeam, setPendingTeam] = useState({ leave: 0, disputes: 0, visits: 0, absence: 0, exits: 0 });
   const [showPw, setShowPw] = useState(false);
   const [interviewer, setInterviewer] = useState(false);
+  const [trainer, setTrainer] = useState(false);
   const [overdueLeave, setOverdueLeave] = useState(0);
+
+  useEffect(() => {
+    api.get("/api/training/me").then(({ data }) => setTrainer(!!data.is_trainer)).catch(() => {});
+  }, []);
 
   // Reporting managers and store managers can interview candidates, so they get "Interviews" to manage their own slots.
   useEffect(() => {
@@ -118,6 +123,7 @@ export default function EmployeeLayout() {
               <NavItem to="/employee/my-team" icon={Users} badge={teamTotal} forceActive={inTeam}>My team</NavItem>
             )}
             {user?.is_dept_head && <NavItem to="/employee/department" icon={Gavel}>Change decisions</NavItem>}
+            {trainer && <NavItem to="/employee/training" icon={GraduationCap}>Training</NavItem>}
             {interviewer && <NavItem to="/employee/interview-availability" icon={CalendarClock}>Interviews</NavItem>}
             <NavItem to="/employee/my-payslip" icon={FileText}>My payslip</NavItem>
             <NavItem to="/employee/tax-declaration" icon={Receipt}>Tax declaration</NavItem>

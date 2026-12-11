@@ -31,6 +31,8 @@ const navItems = [
   { to: "/admin/work-absence", label: "Work Absence", icon: Briefcase, badgeKey: "workAbsence", permission: "absence.manage", group: "People" },
   { to: "/admin/confirmations", label: "Confirmations", icon: CalendarCheck, permission: "employees.manage", group: "People" },
   { to: "/admin/needs-you", label: "Needs you", icon: ShieldAlert, permission: "leave.manage", group: "People" },
+  { to: "/admin/training", label: "New joiner training", icon: GraduationCap, permission: "training.view", group: "People" },
+  { to: "/admin/leavers", label: "Leavers", icon: DoorOpen, permission: "leavers.view", group: "People" },
   { to: "/admin/absconding", label: "Absconding", icon: ShieldAlert, permission: "employees.manage", group: "People" },
   { to: "/admin/exit", label: "Exit procedure", icon: DoorOpen, badgeKey: "accessRevoke", permission: "exit.manage", group: "People" },
 
