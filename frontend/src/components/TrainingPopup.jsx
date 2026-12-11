@@ -52,7 +52,7 @@ export default function TrainingPopup() {
           </ul>
         )}
         {info.reminders.length === 0 && info.mine.map((s) => (
-          <p key={s.id} className="text-sm text-ink mb-2"><strong>{s.topic}</strong> · <span className="font-nums">{formatDate(s.start_date)}{s.end_date && s.end_date !== s.start_date ? ` to ${formatDate(s.end_date)}` : ""}</span>{s.venue ? ` · ${s.venue}` : ""}</p>
+          <p key={s.id} className="text-sm text-ink mb-2"><strong>{s.topic}</strong> · <span className="font-nums">{formatDate(s.start_date)}{s.end_date && s.end_date !== s.start_date ? ` to ${formatDate(s.end_date)}` : ""}{s.start_time ? ` · ${s.start_time}${s.end_time ? ` to ${s.end_time}` : ""}` : ""}</span>{s.venue ? ` · ${s.venue}` : ""}</p>
         ))}
         <div className="flex items-center gap-3">
           {info.reminders.length > 0 && <Link to={info.link} onClick={() => setOpen(false)} className="bg-jade-600 text-white px-4 py-2 rounded-sm text-xs font-semibold hover:bg-jade-700">{info.trainer ? "Set schedules" : "View schedules"}</Link>}

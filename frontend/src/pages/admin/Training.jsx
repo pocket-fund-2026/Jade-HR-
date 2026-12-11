@@ -22,7 +22,7 @@ export default function AdminTraining() {
           <h3 className="px-5 pt-4 pb-2 text-sm font-semibold text-ink">Upcoming sessions</h3>
           <ul className="divide-y divide-ink/[0.06] border-t border-ink/[0.06]">
             {data.upcoming.map((s) => (
-              <li key={s.id} className="px-5 py-3 text-sm text-ink"><strong>{s.name}</strong> · {s.topic} · <span className="font-nums">{formatDate(s.start_date)}{s.end_date && s.end_date !== s.start_date ? ` to ${formatDate(s.end_date)}` : ""}</span>{s.venue ? ` · ${s.venue}` : ""}</li>
+              <li key={s.id} className="px-5 py-3 text-sm text-ink"><strong>{s.name}</strong> · {s.topic} · <span className="font-nums">{formatDate(s.start_date)}{s.end_date && s.end_date !== s.start_date ? ` to ${formatDate(s.end_date)}` : ""}{s.start_time ? ` · ${s.start_time}${s.end_time ? ` to ${s.end_time}` : ""}` : ""}</span>{s.venue ? ` · ${s.venue}` : ""}</li>
             ))}
           </ul>
         </section>

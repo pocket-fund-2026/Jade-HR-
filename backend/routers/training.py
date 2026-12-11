@@ -22,12 +22,24 @@ EMP_COLS = "id,employee_code,first_name,last_name,department,designation,locatio
 
 
 class ScheduleIn(BaseModel):
-    employee_id: str
+    employee_id: str | None = None
+    employee_ids: list[str] = []      # book one slot for several joiners at once
     start_date: date
     end_date: date | None = None
+    start_time: str | None = None     # "HH:MM", the slot the trainer picked
+    end_time: str | None = None
     topic: str
     venue: str = ""
     notes: str = ""
+
+
+def _check_times(body: ScheduleIn):
+    import re
+    for t in (body.start_time, body.end_time):
+        if t and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
+            raise HTTPException(status_code=400, detail="Times must look like 10:00")
+    if body.start_time and body.end_time and body.end_time <= body.start_time:
+        raise HTTPException(status_code=400, detail="The slot must end after it starts")
 
 
 def _not_ready(exc: Exception):
@@ -129,19 +141,25 @@ def add_schedule(body: ScheduleIn, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="Add what the training covers")
     if body.end_date and body.end_date < body.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after the start date")
-    emp = supabase.table("hr_employees").select("id,is_active").eq("id", body.employee_id).execute().data
-    if not emp or not emp[0]["is_active"]:
+    _check_times(body)
+    ids = list(dict.fromkeys(body.employee_ids + ([body.employee_id] if body.employee_id else [])))
+    if not ids:
+        raise HTTPException(status_code=400, detail="Pick at least one person")
+    emps = supabase.table("hr_employees").select("id,is_active").in_("id", ids).execute().data or []
+    if len(emps) != len(ids) or not all(e["is_active"] for e in emps):
         raise HTTPException(status_code=404, detail="Employee not found")
+    rows = [{
+        "employee_id": i, "trainer_id": user["id"],
+        "start_date": body.start_date.isoformat(),
+        "end_date": body.end_date.isoformat() if body.end_date else None,
+        "start_time": body.start_time or None, "end_time": body.end_time or None,
+        "topic": body.topic.strip(), "venue": body.venue.strip(), "notes": body.notes.strip(),
+    } for i in ids]
     try:
-        resp = supabase.table("hr_training_schedules").insert({
-            "employee_id": body.employee_id, "trainer_id": user["id"],
-            "start_date": body.start_date.isoformat(),
-            "end_date": body.end_date.isoformat() if body.end_date else None,
-            "topic": body.topic.strip(), "venue": body.venue.strip(), "notes": body.notes.strip(),
-        }).execute()
+        resp = supabase.table("hr_training_schedules").insert(rows).execute()
     except Exception as e:
         _not_ready(e)
-    return resp.data[0]
+    return {"created": len(resp.data), "schedules": resp.data}
 
 
 @router.put("/api/training/schedules/{schedule_id}")
@@ -149,9 +167,11 @@ def update_schedule(schedule_id: str, body: ScheduleIn, user: dict = Depends(get
     _require_trainer_or_accounts(user)
     if body.end_date and body.end_date < body.start_date:
         raise HTTPException(status_code=400, detail="End date must be on or after the start date")
+    _check_times(body)
     resp = supabase.table("hr_training_schedules").update({
         "start_date": body.start_date.isoformat(),
         "end_date": body.end_date.isoformat() if body.end_date else None,
+        "start_time": body.start_time or None, "end_time": body.end_time or None,
         "topic": body.topic.strip(), "venue": body.venue.strip(), "notes": body.notes.strip(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }).eq("id", schedule_id).execute()

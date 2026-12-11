@@ -30,10 +30,7 @@ const navItems = [
   { to: "/admin/careers", label: "Careers", icon: Users2, badgeKey: "careers", permission: "careers.manage", group: "People" },
   { to: "/admin/work-absence", label: "Work Absence", icon: Briefcase, badgeKey: "workAbsence", permission: "absence.manage", group: "People" },
   { to: "/admin/confirmations", label: "Confirmations", icon: CalendarCheck, permission: "employees.manage", group: "People" },
-  { to: "/admin/needs-you", label: "Needs you", icon: ShieldAlert, permission: "leave.manage", group: "People" },
   { to: "/admin/training", label: "New joiner training", icon: GraduationCap, permission: "training.view", group: "People" },
-  { to: "/admin/leavers", label: "Leavers", icon: DoorOpen, permission: "leavers.view", group: "People" },
-  { to: "/admin/absconding", label: "Absconding", icon: ShieldAlert, permission: "employees.manage", group: "People" },
   { to: "/admin/exit", label: "Exit procedure", icon: DoorOpen, badgeKey: "accessRevoke", permission: "exit.manage", group: "People" },
 
   // Time & Leave — requests, tracking, policy
@@ -91,6 +88,8 @@ const navItems = [
   // Employee records — reference lists, kept at the bottom of the sidebar
   { to: "/admin/master-data", label: "Master data", icon: Database, permission: "employees.view", sectionBreak: true, group: "Employee records" },
   { to: "/admin/deactivated-employees", label: "Deactivated employees", icon: UserX, permission: "employees.view", group: "Employee records" },
+  { to: "/admin/absconding", label: "Absconded employees", icon: ShieldAlert, permission: "employees.manage", group: "Employee records" },
+  { to: "/admin/leavers", label: "Leavers", icon: DoorOpen, permission: "leavers.view", group: "Employee records" },
 ];
 
 // Every navigable section — top-level nav items plus each Reports sub-page
@@ -415,6 +414,7 @@ export default function AdminLayout() {
   const [pendingLoans, setPendingLoans] = useState([]);
   const [pendingNewEmployees, setPendingNewEmployees] = useState([]);
   const [pendingAccessRevoke, setPendingAccessRevoke] = useState([]);
+  const [pendingNeedsYou, setPendingNeedsYou] = useState([]);
   // True once the first poll below has resolved — lets pages seed their own
   // "pending" tab from this data instead of re-fetching it themselves on
   // mount (an empty pending* array is ambiguous with "not fetched yet"
@@ -433,8 +433,8 @@ export default function AdminLayout() {
   const pendingByType = useMemo(() => ({
     leave: pendingLeave, disputes: pendingDisputes, payslipApprovals: pendingPayslipApprovals,
     onboarding: pendingOnboarding, workAbsence: pendingWorkAbsence, wfh: pendingWfh,
-    marketVisits: pendingMarketVisits, loans: pendingLoans, careers: pendingCareers, newEmployees: pendingNewEmployees, accessRevoke: pendingAccessRevoke,
-  }), [pendingAccessRevoke, pendingLeave, pendingDisputes, pendingPayslipApprovals, pendingOnboarding, pendingWorkAbsence, pendingWfh, pendingMarketVisits, pendingLoans, pendingCareers, pendingNewEmployees]);
+    marketVisits: pendingMarketVisits, loans: pendingLoans, careers: pendingCareers, newEmployees: pendingNewEmployees, accessRevoke: pendingAccessRevoke, needsYou: pendingNeedsYou,
+  }), [pendingNeedsYou, pendingAccessRevoke, pendingLeave, pendingDisputes, pendingPayslipApprovals, pendingOnboarding, pendingWorkAbsence, pendingWfh, pendingMarketVisits, pendingLoans, pendingCareers, pendingNewEmployees]);
   const canDisputes = can("disputes.manage");
   const canLeave = can("leave.manage");
   const canPayslipApprovals = can("payslip_approvals.manage");
@@ -486,6 +486,18 @@ export default function AdminLayout() {
     const interval = setInterval(poll, POLL_MS);
     return () => { cancelled = true; clearInterval(interval); };
   }, [canDisputes, canLeave, canPayslipApprovals, canOnboarding, canWorkAbsence, canWfh, canMarketVisits, canLoans, canCareers, canNewEmployees]);
+
+  // "Needs you" is heavier than the other queues (several queries), so it refreshes every 5 minutes, not every 25 seconds.
+  useEffect(() => {
+    if (!canLeave) return undefined;
+    let cancelled = false;
+    const load = () => api.get("/api/hr-actions")
+      .then(({ data }) => { if (!cancelled) setPendingNeedsYou(Object.values(data?.items || {}).flat().map((a) => ({ id: a.id, name: a.who, created_at: "" }))); })
+      .catch(() => {});
+    load();
+    const id = setInterval(load, 5 * 60 * 1000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [canLeave]);
 
   return (
     <div className="h-screen flex bg-manila overflow-hidden">
