@@ -492,7 +492,17 @@ export default function AdminLayout() {
     if (!canLeave) return undefined;
     let cancelled = false;
     const load = () => api.get("/api/hr-actions")
-      .then(({ data }) => { if (!cancelled) setPendingNeedsYou(Object.values(data?.items || {}).flat().map((a) => ({ id: a.id, name: a.who, created_at: "" }))); })
+      .then(({ data }) => {
+        if (cancelled) return;
+        // These items are old by definition (they escalated), so "new" means new to this browser: an item not
+        // seen on an earlier load gets today's time and triggers the pop-up once; seen ones stay in the bell quietly.
+        let seen = [];
+        try { seen = JSON.parse(localStorage.getItem("jade_hr_needsyou_seen") || "[]"); } catch { seen = []; }
+        const now = new Date().toISOString();
+        const items = Object.values(data?.items || {}).flat().map((a) => ({ id: a.id, name: a.who, created_at: seen.includes(a.id) ? "" : now }));
+        try { localStorage.setItem("jade_hr_needsyou_seen", JSON.stringify(items.map((i) => i.id))); } catch { /* private mode */ }
+        setPendingNeedsYou(items);
+      })
       .catch(() => {});
     load();
     const id = setInterval(load, 5 * 60 * 1000);

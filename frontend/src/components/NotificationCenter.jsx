@@ -95,7 +95,7 @@ export function NotificationToasts({ pending, loaded }) {
       }
     } else {
       for (const t of NOTIFICATION_TYPES) {
-        const added = (pending[t.key] || []).filter((i) => !knownIds.current[t.key]?.has(i.id));
+        const added = (pending[t.key] || []).filter((i) => !knownIds.current[t.key]?.has(i.id) && (t.key !== "needsYou" || i.created_at));
         if (added.length === 1) {
           const who = itemWho(added[0]);
           next.push(t.key === "newEmployees"
