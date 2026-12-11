@@ -60,13 +60,13 @@ def main() -> None:
 
     # Pay periods run 23rd -> 22nd. Scanning only the current one left days
     # earned (or punches synced/corrected) just before the rollover un-credited
-    # for good, so in the first 10 days of a period also re-walk the previous one.
+    # for good, so always re-walk the previous one as well.
     # Idempotent: the ledger's UNIQUE (employee_id, earned_date) skips credited days.
     scans = [flagged]
     if not flagged:
         from datetime import datetime, timedelta, timezone
         today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
-        if today.day >= 23 or today.day <= 10:
+        if True:  # always: a dispute for a past day can be approved weeks after its pay period rolled over
             # label of the period containing `today` is its month (day<=22) or next month (day>=23)
             label = (today.year + (today.month == 12), today.month % 12 + 1) if today.day >= 23 else (today.year, today.month)
             prev = (label[0] - (label[1] == 1), 12 if label[1] == 1 else label[1] - 1)
