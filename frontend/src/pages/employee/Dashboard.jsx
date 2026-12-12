@@ -8,6 +8,7 @@ import AppealModal from "../../components/AppealModal.jsx";
 import DisputeModal from "../../components/DisputeModal.jsx";
 import ExitAssetsModal from "../../components/ExitAssetsModal.jsx";
 import ExitFnfStatus from "../../components/ExitFnfStatus.jsx";
+import SafeBoundary from "../../components/SafeBoundary.jsx";
 import ExitInterviewModal from "../../components/ExitInterviewModal.jsx";
 import { hasUnseenSignoff } from "../../lib/exitPopup.js";
 import ExitSignoffModal from "../../components/ExitSignoffModal.jsx";
@@ -356,7 +357,7 @@ export default function Dashboard() {
               </button>
             </div>
           )}
-          <ExitFnfStatus />
+          <SafeBoundary name="fnf-status"><ExitFnfStatus /></SafeBoundary>
           {myExit?.has_exit && (
             <div className="bg-manila border border-ink/20 rounded-sm px-4 py-3 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
               <div className="text-sm text-ink/80">

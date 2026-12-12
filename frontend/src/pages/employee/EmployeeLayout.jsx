@@ -6,6 +6,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import Avatar from "../../components/Avatar.jsx";
 import ChangePasswordModal from "../../components/ChangePasswordModal.jsx";
 import DecisionUpdates from "../../components/DecisionUpdates.jsx";
+import SafeBoundary from "../../components/SafeBoundary.jsx";
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
 
@@ -135,7 +136,7 @@ export default function EmployeeLayout() {
       </header>
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <div key={location.pathname} className="page-transition">
-          <DecisionUpdates />
+          <SafeBoundary name="decision-updates"><DecisionUpdates /></SafeBoundary>
           {user?.is_leave_approver && overdueLeave > 0 && !location.pathname.startsWith("/employee/team-leave") && (
             <div role="status" className="mb-5 rounded-sm border border-ochre-400/40 bg-ochre-50 px-4 py-3 text-sm text-ink flex flex-wrap items-center gap-3">
               <span><strong>{overdueLeave}</strong> leave request{overdueLeave === 1 ? " has" : "s have"} been waiting more than 2 days for your decision.</span>
@@ -145,7 +146,7 @@ export default function EmployeeLayout() {
           <Outlet context={{ pendingTeam, pendingTeamLeave: pendingTeam.leave, refetchPendingCount, refreshTeamLeaveBadge: refetchPendingCount }} />
         </div>
       </main>
-      <AskHRLauncher />
+      <SafeBoundary name="ask-hr"><AskHRLauncher /></SafeBoundary>
       {showPw && <ChangePasswordModal onClose={() => setShowPw(false)} />}
     </div>
   );
