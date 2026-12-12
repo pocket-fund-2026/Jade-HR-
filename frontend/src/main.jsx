@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
 import App from "./App.jsx";
+import { ConfirmProvider } from "./components/ConfirmDialog.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import UpdateBanner from "./components/UpdateBanner.jsx";
 import "./index.css";
@@ -16,7 +17,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <BrowserRouter>
       <ErrorBoundary>
-        <App />
+        <ConfirmProvider>
+          <App />
+        </ConfirmProvider>
       </ErrorBoundary>
       <UpdateBanner />
     </BrowserRouter>
