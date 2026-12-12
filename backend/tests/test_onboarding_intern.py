@@ -92,3 +92,43 @@ def test_intern_codes_come_from_their_own_series(monkeypatch):
 def test_intern_code_skips_taken_numbers(monkeypatch):
     monkeypatch.setattr(onboarding, "supabase", _Codes(["21193", "21194"]))
     assert onboarding._next_employee_code(intern=True) == "21195"
+
+
+def test_auto_code_race_retries_and_default_password(monkeypatch):
+    """Auto-picked code taken by a concurrent approval -> next free code, never attach to the other person's row;
+    default password is Jade@<last3>."""
+    codes = iter(["21193", "21194"])
+    monkeypatch.setattr(onboarding, "_next_employee_code", lambda intern=False: next(codes))
+    created = {}
+
+    class DB:
+        def __init__(self): self.t = None; self.code = None
+        def table(self, name): self.t = name; return self
+        def select(self, *_): return self
+        def update(self, *_): return self
+        def eq(self, col, val):
+            if col == "employee_code": self.code = val
+            return self
+        def maybe_single(self): return self
+        def execute(self):
+            class R: pass
+            r = R()
+            if self.t == "hr_onboarding_submissions":
+                r.data = {"id": "s1", "status": "pending", "full_name": "A B"}
+            elif self.t == "hr_employees" and self.code is not None:
+                r.data = [{"id": "other"}] if self.code == "21193" else []
+                self.code = None
+            else:
+                r.data = []
+            return r
+
+    monkeypatch.setattr(onboarding, "supabase", DB())
+    monkeypatch.setattr(onboarding, "record_step", lambda *a, **k: None)
+
+    def fake_create(sub, body):
+        created["code"], created["pw"] = body.employee_code, body.password
+        return "new-id"
+    monkeypatch.setattr(onboarding, "_create_employee_from_submission", fake_create)
+    out = onboarding.resolve_submission("s1", OnboardingResolve(action="approve", employee_category="intern"), {"id": "u"})
+    assert created == {"code": "21194", "pw": "Jade@194"}
+    assert out["created_employee_id"] == "new-id" and out["issued"]["employee_code"] == "21194"

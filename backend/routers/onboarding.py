@@ -1,5 +1,6 @@
 import base64
 import secrets
+from initial_passwords import initial_employee_password
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -709,28 +710,36 @@ def resolve_submission(
     created_employee_id = None
     issued = None
     if body.action == "approve":
-        code = (body.employee_code or "").strip() or _next_employee_code(intern=_category_fields(body.employee_category)[1])
-        existing = (
-            supabase.table("hr_employees").select("id").eq("employee_code", code).execute()
-        )
-        if existing.data:
-            # Code already exists — the biometric device (first-punch
-            # auto-provision) or the nightly roster sync assigned it before
-            # this submission got resolved. Attach the onboarding details
-            # to that row rather than trying to create a duplicate.
-            created_employee_id = existing.data[0]["id"]
-            _attach_submission_to_employee(submission, created_employee_id, body.employee_category, body.time_slot)
-        else:
+        typed_code = (body.employee_code or "").strip()
+        intern = _category_fields(body.employee_category)[1]
+        created_employee_id = None
+        for attempt in range(5):
+            code = typed_code or _next_employee_code(intern=intern)
+            existing = supabase.table("hr_employees").select("id").eq("employee_code", code).execute()
+            if existing.data:
+                if typed_code:
+                    # HR typed a code that already exists: the biometric first-punch stub or the
+                    # nightly roster sync created it first. Attach the details to that row.
+                    created_employee_id = existing.data[0]["id"]
+                    _attach_submission_to_employee(submission, created_employee_id, body.employee_category, body.time_slot)
+                    break
+                continue  # auto-picked code was taken by a concurrent approval: pick the next one
             body.employee_code = code
             generated = not body.password
-            body.password = body.password or secrets.token_urlsafe(9)
-            created_employee_id = _create_employee_from_submission(submission, body)
+            # Same default HR hands out everywhere else (Jade@<last 3 digits>), changed at first login.
+            body.password = body.password or initial_employee_password(code)
+            try:
+                created_employee_id = _create_employee_from_submission(submission, body)
+            except Exception:
+                if typed_code or attempt == 4:
+                    raise
+                continue  # unique-code collision lost the race: retry with the next free code
             issued = {"employee_code": code, "password": body.password if generated else None}
-            # Deliberately NOT emailed here: login details go to the candidate
-            # only together with the offer letter, after they have signed and
-            # returned it (HR sends them from the returned `issued` details).
-            # Mailing on approval sent credentials too early, with a code that
-            # was only a guess until the biometric ID is confirmed.
+            # Deliberately NOT emailed here: login details go to the candidate only together
+            # with the offer letter, after they have signed and returned it.
+            break
+        if not created_employee_id:
+            raise HTTPException(status_code=409, detail="Could not allocate an employee code, please try again")
 
     if pay_update and created_employee_id:
         supabase.table("hr_employees").update(pay_update).eq("id", created_employee_id).execute()
