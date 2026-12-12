@@ -9,6 +9,7 @@ import DecisionUpdates from "../../components/DecisionUpdates.jsx";
 import SafeBoundary from "../../components/SafeBoundary.jsx";
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
+import useTeamPending from "../../lib/useTeamPending.js";
 
 const POLL_MS = 25000;
 const TEAM_PATHS = ["/employee/my-team", "/employee/team-leave", "/employee/team-wfh", "/employee/team-disputes", "/employee/team-market-visits", "/employee/team-absence", "/employee/team-exits"];
@@ -38,11 +39,9 @@ function NavItem({ to, end, icon: Icon, children, badge, forceActive }) {
 export default function EmployeeLayout() {
   const location = useLocation();
   const { user, logout } = useAuth();
-  const [pendingTeam, setPendingTeam] = useState({ leave: 0, disputes: 0, visits: 0, absence: 0, exits: 0 });
   const [showPw, setShowPw] = useState(false);
   const [interviewer, setInterviewer] = useState(false);
   const [trainer, setTrainer] = useState(false);
-  const [overdueLeave, setOverdueLeave] = useState(0);
 
   useEffect(() => {
     api.get("/api/training/me").then(({ data }) => setTrainer(!!data.is_trainer)).catch(() => {});
@@ -53,32 +52,7 @@ export default function EmployeeLayout() {
     api.get("/api/careers/interviewers/me").then(({ data }) => setInterviewer(!!data.eligible)).catch(() => {});
   }, []);
 
-  // One poll for everything a manager has waiting, so the "My team" tab and
-  // the team sub-menu both show live counts.
-  const refetchPendingCount = () => {
-    if (!user?.is_leave_approver) return;
-    Promise.all([
-      api.get("/api/me/team-leave-requests", { params: { status: "pending" } }).then(({ data }) => {
-        const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-        const waited = (r) => (r.created_at ? (Date.parse(today) - Date.parse(r.created_at.slice(0, 10))) / 86400000 : 0);
-        setOverdueLeave(data.filter((r) => waited(r) > 2).length);
-        return data.length;
-      }).catch(() => null),
-      api.get("/api/me/team-disputes", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
-      api.get("/api/market-visits/my-team", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
-      api.get("/api/absence-requests/my-team", { params: { status: "pending" } }).then(({ data }) => data.length).catch(() => null),
-      api.get("/api/exit-records/me/team").then(({ data }) => data.filter((e) => e.handover && e.handover.status !== "completed").length).catch(() => null),
-    ]).then(([leave, disputes, visits, absence, exits]) => setPendingTeam((p) => ({
-      leave: leave ?? p.leave, disputes: disputes ?? p.disputes, visits: visits ?? p.visits, absence: absence ?? p.absence, exits: exits ?? p.exits,
-    })));
-  };
-
-  useEffect(() => {
-    if (!user?.is_leave_approver) return;
-    refetchPendingCount();
-    const interval = setInterval(refetchPendingCount, POLL_MS);
-    return () => clearInterval(interval);
-  }, [user?.is_leave_approver]);
+  const { pendingTeam, overdueLeave, refetchPendingCount } = useTeamPending(!!user?.is_leave_approver);
 
   const teamTotal = pendingTeam.leave + pendingTeam.disputes + pendingTeam.visits + (pendingTeam.absence || 0) + (pendingTeam.exits || 0);
   const inTeam = TEAM_PATHS.some((p) => location.pathname.startsWith(p));

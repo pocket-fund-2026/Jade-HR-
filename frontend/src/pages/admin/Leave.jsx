@@ -379,7 +379,7 @@ export default function Leave() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h2 className="font-display text-2xl text-ink">Leave requests</h2>
-          <p className="text-xs text-ink/70 font-nums mt-0.5">Casual, sick, earned & unpaid leave</p>
+          <p className="text-xs text-ink/70 font-nums mt-0.5">Paid leave, comp-off, maternity, paternity & compassionate leave</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
           <select

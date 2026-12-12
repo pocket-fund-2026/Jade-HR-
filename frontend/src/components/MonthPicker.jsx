@@ -14,9 +14,22 @@ const MONTHS = [
 // storage failure (private mode, blocked site data) just falls back to it.
 const STORAGE_KEY = "jadehr.payMonth";
 
-export function readStoredPayMonth() {
+// Pay cycles run 23rd-22nd and are labelled by the month they end in. From the
+// 23rd the cycle labelled with this month has just closed; before that, the
+// latest closed cycle is last month's. That is the one HR is working on.
+export function latestClosedPayMonth() {
   const today = new Date();
-  const fallback = { year: today.getFullYear(), month: today.getMonth() + 1 };
+  let year = today.getFullYear();
+  let month = today.getMonth() + 1;
+  if (today.getDate() < 23) {
+    month -= 1;
+    if (month < 1) { month = 12; year -= 1; }
+  }
+  return { year, month };
+}
+
+export function readStoredPayMonth() {
+  const fallback = latestClosedPayMonth();
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
@@ -51,8 +64,8 @@ export default function MonthPicker({ year, month, onChange }) {
     if (m > 12) { m = 1; y += 1; }
     onChange(y, m);
   };
-  const today = new Date();
-  const isCurrent = year === today.getFullYear() && month === today.getMonth() + 1;
+  const latest = latestClosedPayMonth();
+  const isCurrent = year === latest.year && month === latest.month;
 
   return (
     <div className="flex items-center gap-1 bg-paper rounded-sm shadow-card px-1 py-1" role="group" aria-label="Pay month">
@@ -83,11 +96,11 @@ export default function MonthPicker({ year, month, onChange }) {
       {!isCurrent && (
         <button
           type="button"
-          onClick={() => onChange(today.getFullYear(), today.getMonth() + 1)}
+          onClick={() => onChange(latest.year, latest.month)}
           className="h-8 px-2 flex-shrink-0 rounded-sm text-[11px] font-semibold text-jade-600 hover:bg-ink/5 hover:text-jade-700 transition-colors"
-          title={`Jump back to ${MONTHS[today.getMonth()]} ${today.getFullYear()}`}
+          title={`Jump back to ${MONTHS[latest.month - 1]} ${latest.year}`}
         >
-          This month
+          Latest cycle
         </button>
       )}
     </div>

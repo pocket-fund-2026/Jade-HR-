@@ -1309,6 +1309,7 @@ export default function EmployeeDetails() {
   const [activeTab, setActiveTab] = useState("personal");
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
+  const [createdInfo, setCreatedInfo] = useState(null);
   const [error, setError] = useState("");
   const [flash, setFlash] = useState("");
   const askConfirm = useConfirm();
@@ -1413,10 +1414,9 @@ export default function EmployeeDetails() {
         const { data } = await api.post("/api/employees", corePayload);
         employeeId = data.id;
         await api.put(`/api/employees/${employeeId}/profile`, buildProfilePayload());
-        window.alert(
-          `Employee created.\n\nEmployee ID: ${data.employee_code}` +
-          (data.generated_password ? `\nTemporary password: ${data.generated_password}\n\nNote it down now; it is not shown again.` : "")
-        );
+        // Show the one-time password in a dialog (not window.alert) so it can be copied; leave after it is dismissed.
+        setCreatedInfo({ code: data.employee_code, password: data.generated_password || "", employeeId, andThen });
+        return;
       } else {
         // Both PUTs target an already-known id and don't depend on each
         // other's result — run them concurrently instead of one after another.
@@ -1427,22 +1427,26 @@ export default function EmployeeDetails() {
         ]);
       }
 
-      if (andThen === "list") {
-        navigate("/admin/employees");
-      } else if (andThen === "new") {
-        navigate("/admin/employees/new");
-      } else {
-        navigate(`/admin/employees/${employeeId}`, { replace: true });
-        if (employeeId === id) {
-          setMode("view");
-          setFlash(`Saved changes to ${`${form.first_name} ${form.last_name || ""}`.trim()}’s record.`);
-          load();
-        }
-      }
+      afterSave(employeeId, andThen);
     } catch (err) {
       setError(err.response?.data?.detail || "Save failed");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const afterSave = (employeeId, andThen) => {
+    if (andThen === "list") {
+      navigate("/admin/employees");
+    } else if (andThen === "new") {
+      navigate("/admin/employees/new");
+    } else {
+      navigate(`/admin/employees/${employeeId}`, { replace: true });
+      if (employeeId === id) {
+        setMode("view");
+        setFlash(`Saved changes to ${`${form.first_name} ${form.last_name || ""}`.trim()}’s record.`);
+        load();
+      }
     }
   };
 
@@ -1495,6 +1499,29 @@ export default function EmployeeDetails() {
 
   return (
     <div className="max-w-5xl">
+      {createdInfo && (
+        <div role="dialog" aria-modal="true" aria-label="Employee created" className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4">
+          <div className="w-full max-w-md rounded-sm bg-paper p-6 shadow-card">
+            <h3 className="font-display text-xl text-ink">Employee created</h3>
+            <p className="mt-3 text-sm text-ink/80">Employee ID: <strong className="font-nums">{createdInfo.code}</strong></p>
+            {createdInfo.password && (
+              <>
+                <p className="mt-2 text-sm text-ink/80">Temporary password:</p>
+                <div className="mt-1 flex items-center gap-2">
+                  <code className="flex-1 select-all rounded-sm bg-ink/5 px-3 py-2 font-nums text-sm">{createdInfo.password}</code>
+                  <button type="button" onClick={() => navigator.clipboard?.writeText(createdInfo.password)} className="rounded-sm border border-ink/15 px-3 py-2 text-xs font-semibold hover:border-jade-500">Copy</button>
+                </div>
+                <p className="mt-2 text-xs text-ink/70">Note it down now; it is not shown again.</p>
+              </>
+            )}
+            <button
+              type="button" autoFocus
+              onClick={() => { const c = createdInfo; setCreatedInfo(null); afterSave(c.employeeId, c.andThen); }}
+              className="mt-5 w-full rounded-sm bg-ledger-800 px-4 py-2 text-sm font-semibold text-manila"
+            >Done</button>
+          </div>
+        </div>
+      )}
       <Link to="/admin/employees" className="inline-flex items-center gap-1.5 text-xs text-ink/70 hover:text-ink mb-3 transition-colors">
         <ArrowLeft size={13} /> Back to employees
       </Link>

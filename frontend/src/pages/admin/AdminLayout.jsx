@@ -13,6 +13,7 @@ import NotificationBell, { NotificationToasts } from "../../components/Notificat
 import { ConfirmProvider } from "../../components/ConfirmDialog.jsx";
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
+import useTeamPending from "../../lib/useTeamPending.js";
 import { canSeeHrTasks } from "../../lib/hrTasksAccess.js";
 import { REPORT_CATEGORIES } from "../../lib/reportsCatalog.js";
 
@@ -402,6 +403,7 @@ function ExitSignoffPrompt({ user }) {
 
 export default function AdminLayout() {
   const { user, can, logout } = useAuth();
+  const { pendingTeam, refetchPendingCount } = useTeamPending(!!user?.is_leave_approver);
   const location = useLocation();
   const [pendingDisputes, setPendingDisputes] = useState([]);
   const [pendingLeave, setPendingLeave] = useState([]);
@@ -566,6 +568,7 @@ export default function AdminLayout() {
             context={{
               pendingDisputes, pendingLeave, pendingPayslipApprovals, pendingOnboarding, pendingWorkAbsence,
               pendingWfh, pendingMarketVisits, pendingCareers, pendingAccessRevoke, pendingLoans, pendingLoaded,
+              pendingTeam, pendingTeamLeave: pendingTeam.leave, refetchPendingCount, refreshTeamLeaveBadge: refetchPendingCount,
             }}
           />
           </div>
