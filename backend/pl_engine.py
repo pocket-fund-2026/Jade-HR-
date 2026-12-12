@@ -161,12 +161,14 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
     return out
 
 
-def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, str]], horizon: date) -> dict:
+def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, str]], horizon: date,
+             half_days: list[str] | None = None) -> dict:
     """Walk the whole ledger in date order up to `horizon`.
 
     info: confirmation_date, date_of_joining, exit_date, location.
     ledger_rows: hr_leave_ledger rows (paid) — signed `amount`, `remarks`, `entry_date`.
     leave_ranges: approved Paid Leave (start_date, end_date) of any merged type.
+    half_days: dates of approved Half Day leave; each draws 0.5 PL when the balance covers it (12 Dec 2026, HR).
     Returns events (each with running `balance`), covered/uncovered leave days
     and the closing balance at the end of `horizon`.
     """
@@ -195,6 +197,11 @@ def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, 
         if d in DIWALI_ALL_STAFF_HOLIDAYS:
             continue
         pending.append({"date": d, "order": 2, "kind": "leave", "amount": -1.0, "desc": "Paid Leave"})
+    for hd in half_days or []:
+        d = _d(hd)
+        if d is None or d > horizon or d <= ADJUSTED_THROUGH or d in leave_days or d in DIWALI_ALL_STAFF_HOLIDAYS:
+            continue
+        pending.append({"date": d, "order": 2, "kind": "leave_half", "amount": -0.5, "desc": "Half Day (0.5 Paid Leave)"})
     pending.sort(key=lambda e: (e["date"], e["order"]))
 
     conf = _d(info.get("confirmation_date"))
@@ -203,6 +210,7 @@ def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, 
     events: list[dict] = []
     covered: set[date] = set()
     uncovered: set[date] = set()
+    half_covered: set[date] = set()
     for ev in pending:
         kind = ev["kind"]
         if kind == "expiry_check":
@@ -222,9 +230,16 @@ def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, 
                 events.append({**ev, "kind": "leave_uncovered", "amount": 0.0, "balance": round(balance, 2),
                                "desc": "Paid Leave not covered (no balance / on probation) - counted absent"})
             continue
+        if kind == "leave_half":
+            if conf is not None and conf <= ev["date"] and balance >= 0.5 - _EPS:
+                balance -= 0.5
+                half_covered.add(ev["date"])
+                events.append({**ev, "balance": round(balance, 2)})
+            # not covered: stays a plain half-pay day, nothing drawn from the ledger
+            continue
         balance += ev["amount"]
         events.append({**ev, "balance": round(balance, 2)})
-    return {"events": events, "covered": covered, "uncovered": uncovered, "balance": round(balance, 2), "has_ledger": has_ledger}
+    return {"events": events, "covered": covered, "uncovered": uncovered, "half_covered": half_covered, "balance": round(balance, 2), "has_ledger": has_ledger}
 
 
 def period_ledger(result: dict, period_start: date, period_end: date) -> dict:
@@ -261,7 +276,7 @@ def _info_from(emp: dict | None, prof: dict | None) -> dict:
 def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
     """Everything simulate() needs. employee_ids=None loads the whole roster in
     bulk (a handful of paged queries); a short list is fetched per employee."""
-    ctx = {"ledger": defaultdict(list), "info": {}, "leaves": defaultdict(list)}
+    ctx = {"ledger": defaultdict(list), "info": {}, "leaves": defaultdict(list), "halves": defaultdict(list)}
     bulk = employee_ids is None or len(employee_ids) > 5
     wanted = set(employee_ids) if employee_ids is not None else None
     if bulk:
@@ -279,6 +294,13 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
         ):
             if wanted is None or r["employee_id"] in wanted:
                 ctx["leaves"][r["employee_id"]].append((r["start_date"], r["end_date"]))
+        for r in fetch_all_paged(
+            "hr_leave_requests", "employee_id,start_date", ("id",),
+            lambda q: q.eq("leave_type", "half_day").eq("status", "approved")
+            .gt("start_date", ADJUSTED_THROUGH.isoformat()).lte("start_date", horizon.isoformat()),
+        ):
+            if wanted is None or r["employee_id"] in wanted:
+                ctx["halves"][r["employee_id"]].append(r["start_date"])
         for eid in (wanted if wanted is not None else emps.keys()):
             ctx["info"][eid] = _info_from(emps.get(eid), profs.get(eid))
     else:
@@ -294,13 +316,18 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
                     .in_("leave_type", list(MERGED_TYPES)).eq("status", "approved") \
                     .gt("end_date", ADJUSTED_THROUGH.isoformat()).lte("start_date", horizon.isoformat()).execute().data or []:
                 ctx["leaves"][eid].append((r["start_date"], r["end_date"]))
+            for r in supabase.table("hr_leave_requests").select("start_date").eq("employee_id", eid) \
+                    .eq("leave_type", "half_day").eq("status", "approved") \
+                    .gt("start_date", ADJUSTED_THROUGH.isoformat()).lte("start_date", horizon.isoformat()).execute().data or []:
+                ctx["halves"][eid].append(r["start_date"])
     return ctx
 
 
 def simulate_for(employee_ids: list[str] | None, horizon: date, ctx: dict | None = None) -> dict[str, dict]:
     ctx = ctx or load_context(employee_ids, horizon)
     ids = employee_ids if employee_ids is not None else list(ctx["info"].keys())
-    return {eid: simulate(ctx["info"].get(eid, {}), ctx["ledger"].get(eid, []), ctx["leaves"].get(eid, []), horizon) for eid in ids}
+    return {eid: simulate(ctx["info"].get(eid, {}), ctx["ledger"].get(eid, []), ctx["leaves"].get(eid, []), horizon,
+                         ctx["halves"].get(eid, [])) for eid in ids}
 
 
 # ───────────────────────── public helpers used by leave.py ─────────────────────────
@@ -336,9 +363,13 @@ def strip_uncovered_leave(by_employee: dict[str, dict[date, str]], horizon: date
     sims = simulate_for(None if len(ids) > 5 else ids, horizon)
     for eid in ids:
         sim = sims.get(eid)
-        if not sim or not sim["uncovered"]:
+        if not sim:
             continue
         days = by_employee[eid]
+        # Half Day leave the PL balance covers is paid as a full day (0.5 worked + 0.5 Paid Leave).
+        for d in sim.get("half_covered", ()):
+            if days.get(d) == "half_day":
+                days[d] = "paid"
         for d in sim["uncovered"]:
             if days.get(d) in MERGED_TYPES:
                 del days[d]

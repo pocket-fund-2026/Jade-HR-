@@ -17,7 +17,7 @@ const REASON_SUGGESTIONS = ["Family function", "Medical", "Personal work", "Trav
 
 const TYPE_META = {
   paid: { icon: Plane, title: "Paid Leave", hint: "Full-day leave from your balance" },
-  half_day: { icon: Sun, title: "Half Day", hint: "Half a day paid, half without pay" },
+  half_day: { icon: Sun, title: "Half Day", hint: "Uses half a day of your Paid Leave; if you have none, the other half is unpaid" },
   comp_off: { icon: Repeat, title: "Comp-Off", hint: "For a weekly off or holiday you worked" },
   maternity: { icon: Heart, title: "Maternity", hint: "Up to 26 weeks · after 1 year of service" },
   paternity: { icon: Baby, title: "Paternity", hint: "3 days · within 15 days of the birth" },

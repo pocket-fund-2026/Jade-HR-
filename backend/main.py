@@ -1,7 +1,8 @@
 import logging
 import os
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exception_handlers import http_exception_handler
@@ -143,6 +144,7 @@ app.include_router(exit_procedure.me_router)
 app.include_router(exit_procedure.signoff_router)
 app.include_router(exit_procedure.public_router)
 app.include_router(exit_procedure.assets_router)
+app.include_router(exit_procedure.status_router)
 app.include_router(loans.router)
 app.include_router(new_joiner_email.router)
 app.include_router(training.router)
@@ -161,3 +163,20 @@ store_timings.load_time_slots_into_payroll()
 def health():
     # commit lets the Problems Agent confirm its fix is the one live before it checks salaries
     return {"ok": True, "service": "jade-hr", "commit": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:12]}
+
+
+class _ClientCrash(BaseModel):
+    message: str = ""
+    page: str = ""
+    stack: str = ""
+
+
+@app.post("/api/client-crash")
+def client_crash(body: _ClientCrash, request: Request):
+    """The browser's crash screen reports what broke and where, so a render crash on one team's phones shows up in the
+    server logs with the exact error. No auth (the crash can happen before login); only short text is logged."""
+    logging.getLogger("jade.client").error(
+        "CLIENT CRASH page=%s ua=%s msg=%s stack=%s",
+        body.page[:200], (request.headers.get("user-agent") or "")[:200], body.message[:400], body.stack[:1200],
+    )
+    return {"ok": True}

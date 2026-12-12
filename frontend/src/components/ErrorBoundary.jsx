@@ -14,6 +14,15 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error("UI crash:", error, info?.componentStack);
+    try {
+      // Tell the server what broke and where, so a crash on one team's devices is visible without a screenshot.
+      const body = JSON.stringify({
+        message: String(error?.message || error),
+        page: window.location.pathname,
+        stack: String(info?.componentStack || error?.stack || ""),
+      });
+      fetch("/api/client-crash", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+    } catch { /* reporting must never throw */ }
   }
 
   render() {

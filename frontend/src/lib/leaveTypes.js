@@ -14,7 +14,7 @@ export const LEAVE_LABELS = {
   maternity: "Maternity Leave",
   compassionate: "Compassionate Leave",
   comp_off: "Comp-Off",
-  half_day: "Half Day (half-day pay)",
+  half_day: "Half Day (0.5 Paid Leave)",
 };
 
 // Offered on new leave-request forms — excludes the discontinued types and
@@ -23,9 +23,9 @@ export const LEAVE_LABELS = {
 // unpaid days are derived automatically from attendance/LOP, and "other" was a
 // catch-all HR wanted removed. Both stay in LEAVE_LABELS so old requests render.
 // Leave the policy grants (Retail and Corporate alike, Dec 2026): Paid Leave, Comp-Off, and the statutory & special
-// leave (maternity 26 weeks, paternity 3 days, compassionate 2 days). Half day stays retired from new requests
-// (HR request, 1 Dec 2026) but is kept in LEAVE_LABELS so existing requests still render.
-export const SELECTABLE_LEAVE_TYPES = ["paid", "comp_off", "maternity", "paternity", "compassionate"];
+// leave (maternity 26 weeks, paternity 3 days, compassionate 2 days). Half Day was retired on 1 Dec 2026 and
+// brought back on 12 Dec 2026 (HR): an approved half day draws 0.5 from the Paid Leave balance.
+export const SELECTABLE_LEAVE_TYPES = ["paid", "half_day", "comp_off", "maternity", "paternity", "compassionate"];
 
 // Shown only when the employee's leave-balance rows include them: the server leaves maternity out for men and
 // paternity out for women (by the gender on their profile). HR filing on someone's behalf sees all of them.

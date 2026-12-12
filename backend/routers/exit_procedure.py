@@ -983,6 +983,42 @@ def sign_my_signoff(item_id: str, body: ExitSignoff, user: dict = Depends(get_cu
 
 # --- Leaver's own asset / system handover -------------------------------------
 assets_router = APIRouter(prefix="/api/me/exit-assets", tags=["exit-procedure"])
+status_router = APIRouter(prefix="/api/me/exit-status", tags=["exit-procedure"])
+
+
+@status_router.get("")
+def my_exit_status(user: dict = Depends(get_current_user)):
+    """The leaver's own Full & Final status: every clearance row, whether it is signed, and by whom it is still
+    awaited (the names of the heads who have not signed yet). Read-only; has_exit=False for everyone else."""
+    record = _open_exit_for(user["id"])
+    if not record:
+        return {"has_exit": False}
+    items = (
+        supabase.table("hr_exit_checklist_items").select("*").eq("exit_id", record["id"]).order("sort_order").execute().data or []
+    )
+    items = [i for i in items if i["department"] not in RETIRED_DEPARTMENTS]
+    try:
+        owners = {o["row_department"]: o["owners"] for o in _effective_owners(record["id"], user.get("department"), user["id"])}
+    except Exception:
+        owners = {}
+    rows = []
+    for i in items:
+        done = i["status"] == "completed"
+        names = [o["name"] for o in owners.get(i["department"], []) if o.get("name")]
+        rows.append({
+            "department": i["department"], "label": i.get("item_label") or i["department"], "done": done,
+            "signed_by": (i.get("signed_by") or "") if done else "", "signed_at": i.get("signed_at") if done else None,
+            "waiting_on": [] if done else (names or ["HR"]),
+        })
+    pending = [r for r in rows if not r["done"]]
+    return {
+        "has_exit": True, "exit_id": record["id"], "last_working_day": record["last_working_day"],
+        "resignation_date": record["resignation_date"],
+        "signed": len(rows) - len(pending), "total": len(rows),
+        "waiting_on": sorted({n for r in pending for n in r["waiting_on"]}),
+        "rows": rows,
+        "cleared": bool(rows) and not pending,
+    }
 
 
 @assets_router.get("")
