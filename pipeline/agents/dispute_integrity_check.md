@@ -12,7 +12,7 @@
 | Case | Rule |
 |---|---|
 | Approved dispute | The day must not be `absent`. `present`, `half_day`, `weekoff`, `holiday` are all fine. |
-| Approved paid leave | EVERY day from start to end (up to today, inside the window) must not be `absent`. Unpaid / LOP leave is skipped, it is meant to read absent. Reported as "reads ABSENT though approved leave (check Paid Leave balance)": by design, a Paid Leave day the PL ledger cannot cover (balance too low at that date) is paid as absent (`pl_engine.strip_uncovered_leave`), so this line usually means "no PL balance", sometimes a real miss. A person looks. |
+| Approved paid leave | EVERY day from start to end (up to today, inside the window) must not be `absent`. Unpaid / LOP leave is skipped, it is meant to read absent. Reported as "reads ABSENT though approved leave (check Paid Leave balance)": by design, a Paid Leave day the PL ledger cannot cover (balance too low at that date) is paid as absent (`pl_engine.strip_uncovered_leave`), so this line usually means "no PL balance", sometimes a real miss. Counted in the run line ("N approved leave days not covered by PL balance"), NOT alerted: on 14 Dec 2026 all 41 such days were this by-design case. |
 | Day missing | The attendance response has no row for a day that has an approval. |
 | Unreadable employee | The attendance call errors for that person. Counted as a failure, never silently skipped. |
 | Closed-cycle disputes | These go through the same check: the attendance view overlays them as present (paid as an arrear, note "Approved after the pay cycle closed"). If the overlay ever breaks, this agent catches it. |

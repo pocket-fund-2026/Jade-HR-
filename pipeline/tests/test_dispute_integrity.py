@@ -86,6 +86,10 @@ class T(unittest.TestCase):
     def test_leave_absent_is_worded_as_balance_check(self):
         r = w.find_problems([], [leave("2026-12-02", "2026-12-02")], att({"2026-12-02": "absent"}), TODAY)
         self.assertIn("Paid Leave balance", r["failures"][0])
+        fetch = lambda p: [] if p == "/api/disputes" else [leave("2026-12-02", "2026-12-02")]
+        out = w.run(send=lambda s, t: self.sent.append(s), today=TODAY, fetch=fetch, attendance_for=att({"2026-12-02": "absent"}), full=True)
+        self.assertIn("0 failures, 1 approved leave days not covered", out)
+        self.assertEqual(self.sent, [])  # by design, never an alert
 
 
 if __name__ == "__main__":

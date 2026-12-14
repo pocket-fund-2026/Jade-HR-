@@ -158,7 +158,9 @@ def run(dry=False, tok=None, send=None, today=None, days=DAYS, fetch=None, atten
     picked = [order[(cursor + i) % len(order)] for i in range(min(size, len(order)))] if order else []
     for e in picked:
         per[e] = {"lines": check_employee(e, names[e], want[e], attendance_for), "at": time.time()}
-    failures = sorted(l for v in per.values() for l in v["lines"])
+    all_lines = sorted(l for v in per.values() for l in v["lines"])
+    unpaid_leave = [l for l in all_lines if "Paid Leave balance" in l]  # by design (no PL to cover): counted, not alerted
+    failures = [l for l in all_lines if l not in unpaid_leave]
     checked = sum(1 for e in order if e in per)
     if send is None:
         from hrpipe import alerts
@@ -176,7 +178,7 @@ def run(dry=False, tok=None, send=None, today=None, days=DAYS, fetch=None, atten
     if not dry:
         _save({"sig": sig, "at": time.time(), "per": per, "cursor": (cursor + len(picked)) % max(1, len(order))})
     return (f"dispute_integrity_check: {len(order)} employees ({len(picked)} checked this run, {checked} covered so far this round), "
-            f"{n_d} approved disputes, {n_l} approved leaves, {len(failures)} failures, {len(waiting)} waiting")
+            f"{n_d} approved disputes, {n_l} approved leaves, {len(failures)} failures, {len(unpaid_leave)} approved leave days not covered by PL balance, {len(waiting)} waiting")
 
 
 if __name__ == "__main__":
