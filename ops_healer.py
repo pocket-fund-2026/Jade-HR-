@@ -152,6 +152,18 @@ def probe_mail(env):
         return {"failed": 0, "error": ""}
 
 
+INTEGRITY_STATE = os.environ.get("INTEGRITY_STATE", "/var/lib/jade-hr-pipeline/dispute_integrity.json")
+INTEGRITY_STALE_S = 2 * 3600  # the agent runs every 30 min; 2 h of silence means it is not running
+
+
+def probe_integrity():
+    """Age in seconds of the approved-request integrity agent's last finished run (its state file is rewritten every run)."""
+    try:
+        return {"age_s": int(time.time() - os.path.getmtime(INTEGRITY_STATE))}
+    except OSError:
+        return {"age_s": None}  # never ran / file gone
+
+
 # ---- actions ----------------------------------------------------------------------------------------------
 def backfill_attendance(dry):
     if dry:
@@ -237,6 +249,18 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance, heal=heal_ngi
         msgs.append("Bills are working again (API, PR link and send queue all healthy).")
         s["bills_alerted"] = None
 
+    # 9. The integrity agent itself must keep running (it is the safety net for approved disputes/leave not showing in attendance)
+    ig = p.get("integrity") or {"age_s": 0}
+    stale = ig["age_s"] is None or ig["age_s"] > INTEGRITY_STALE_S
+    if stale and not s.get("integrity_alerted"):
+        when = "has never run" if ig["age_s"] is None else f"last ran {ig['age_s'] // 60} minutes ago"
+        msgs.append(f"The approved-request integrity agent {when} (it should run every 30 min). Until it runs, nobody is checking that approved disputes and leave reach attendance. "
+                    "Look at `hr-pipeline status` and /var/log/jade-hr-dispute-integrity.log.")
+        s["integrity_alerted"] = True
+    elif not stale and s.get("integrity_alerted"):
+        msgs.append("The approved-request integrity agent is running again.")
+        s["integrity_alerted"] = False
+
     # 8. HR email sending: alert once when 3+ emails failed in the last hour, once when it clears
     mail = p.get("mail") or {"failed": 0, "error": ""}
     if mail["failed"] >= 3 and not s.get("mail_alerted"):
@@ -266,7 +290,7 @@ def main():
     auth = probe_authority(env)
     seqs = align_sequences(env, dry) if auth.get("active") == "supabase" else 0
     p = {"seqs": seqs, "so": probe_smartoffice(), "office": probe_office_db(env), "auth": auth,
-         "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills(), "mail": probe_mail(env)}
+         "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills(), "mail": probe_mail(env), "integrity": probe_integrity()}
     try:
         state = json.load(open(STATE))
     except (OSError, ValueError):

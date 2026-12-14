@@ -6,3 +6,5 @@
 **Schedule (UTC):** every 5 minutes (window 4 min)
 **Cost:** none (code only, no model).
 **Run by hand:** `python3 ops_healer.py --dry-run`
+
+- 2026-12-14: also alerts (once, plus a recovery note) if the approved-request integrity agent has not finished a run for 2 hours (state file age).

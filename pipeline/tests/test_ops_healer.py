@@ -89,6 +89,20 @@ class Mail(unittest.TestCase):
         s, m, _ = o.decide({"seen": True, "alert_ts": 0}, {**probes(), "mail": {"failed": 2, "error": "x"}}, 100_000, True, BF, HL)
         self.assertEqual(m, [])
 
+    def test_integrity_agent_silence_alerts_once_then_recovers(self):
+        s, m, a = o.decide({"seen": True}, probes(integrity={"age_s": 600}), 1000, True, BF, HL)
+        self.assertEqual(m, [])
+        s, m, a = o.decide(s, probes(integrity={"age_s": 3 * 3600}), 2000, True, BF, HL)
+        self.assertEqual(len(m), 1)
+        self.assertIn("last ran 180 minutes ago", m[0])
+        s, m, a = o.decide(s, probes(integrity={"age_s": 4 * 3600}), 3000, True, BF, HL)
+        self.assertEqual(m, [])  # not repeated
+        s, m, a = o.decide(s, probes(integrity={"age_s": 100}), 4000, True, BF, HL)
+        self.assertEqual(len(m), 1)
+        self.assertIn("running again", m[0])
+        s, m, a = o.decide({"seen": True}, probes(integrity={"age_s": None}), 5000, True, BF, HL)
+        self.assertIn("never run", m[0])
+
 
 if __name__ == "__main__":
     unittest.main()
