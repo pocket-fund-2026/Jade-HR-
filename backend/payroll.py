@@ -152,9 +152,16 @@ WEEKDAY_OT_CUTOFF_BY_TIME_SLOT = {
 OT_ELIGIBLE_GROSS_CEILING = 25000.0
 
 
+# Named exceptions to the gross ceiling (HR, 14 Dec 2026): paid OT although gross is above the ceiling.
+# Employee codes, one person each: do not widen this to a rule.
+OT_CEILING_EXEMPT_EMPLOYEE_CODES = frozenset({"14025"})  # Sarita Talekar, Supervisor, Pedder Road
+
+
 def _is_ot_eligible(employee: dict) -> bool:
     if not employee.get("ot_applicable", True):
         return False
+    if str(employee.get("employee_code") or "").strip() in OT_CEILING_EXEMPT_EMPLOYEE_CODES:
+        return True
     gross = (
         float(employee.get("basic") or 0)
         + float(employee.get("hra") or 0)
