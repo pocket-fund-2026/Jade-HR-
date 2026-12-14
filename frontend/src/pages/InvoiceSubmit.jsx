@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import api from "../lib/api.js";
+import { friendlyError, withRetry } from "../lib/retry.js";
 import { prepareUpload } from "../lib/upload.js";
 
 const labelCls = "block text-xs font-semibold text-ink/70 mb-1.5";
@@ -70,14 +71,15 @@ export default function InvoiceSubmit() {
     if (!file) { setError("Please attach the invoice (PDF or image)"); return; }
     setBusy(true);
     try {
-      const { data: up } = await api.post("/api/invoices/upload", await prepareUpload(file));
-      const { data } = await api.post("/api/invoices/submit", {
+      const prepared = await prepareUpload(file);
+      const { data: up } = await withRetry(() => api.post("/api/invoices/upload", prepared));
+      const { data } = await withRetry(() => api.post("/api/invoices/submit", {
         ...form, amount: Number(form.amount), invoice_date: form.invoice_date || null, attachment_path: up.path,
-      });
+      }));
       setDone(data);
       window.scrollTo(0, 0);
     } catch (err) {
-      setError(err.response?.data?.detail || err.message || "Submission failed, please try again");
+      setError(friendlyError(err, "Submission failed, please try again"));
     } finally { setBusy(false); }
   };
 

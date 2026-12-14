@@ -4,7 +4,8 @@ set -euo pipefail
 APPDIR=${APPDIR:-/opt/jade-hr}; [ -f "$APPDIR/.env" ] || { echo "no $APPDIR/.env"; exit 1; }
 cat > /usr/local/bin/office_healer.sh <<'HEALER_EOF'
 #!/usr/bin/env bash
-# Office-side self-healing agent for omsserver. Install once with scripts/install_office_healer.sh; runs every 2 min as root.
+# Office-side self-healing agent (failback COPIES uploaded files from Supabase, so nothing uploaded during a failover is lost)
+# for omsserver. Install once with scripts/install_office_healer.sh; runs every 2 min as root.
 #  1. Tunnel: if the VPS cannot be reached through hr-tunnel, restart it (and make sure it auto-restarts).
 #  2. Containers: if the HR docker stack is not running, bring it up.
 #  3. Failback: when HR is running from Supabase and this server has been healthy for 60 min, fail back automatically inside
@@ -39,9 +40,9 @@ up_min=$(( ( $(date +%s) - $(cat "$ST/ok_since") ) / 60 )); [ "$up_min" -ge "$ST
 H=$(TZ=Asia/Kolkata date +%-H); D=$(TZ=Asia/Kolkata date +%u)
 if ! { [ "$H" -ge "$QUIET_FROM" ] && [ "$H" -lt "$QUIET_TO" ]; } && [ "$D" != 7 ]; then exit 0; fi
 [ "$(cat "$ST/failback_try" 2>/dev/null || echo 0)" -ge 3 ] && { exit 0; }   # give up after 3 failed tries: a person looks
-if ! HA_SKIP_FILES=1 ./scripts/ha_activate.sh >> "$LOG" 2>&1; then log "failback dry run failed; not proceeding"; echo $(( $(cat "$ST/failback_try" 2>/dev/null || echo 0) + 1 )) > "$ST/failback_try"; exit 0; fi
+if ! ./scripts/ha_activate.sh >> "$LOG" 2>&1; then log "failback dry run failed; not proceeding"; echo $(( $(cat "$ST/failback_try" 2>/dev/null || echo 0) + 1 )) > "$ST/failback_try"; exit 0; fi
 log "FAILBACK starting"
-if HA_SKIP_FILES=1 HA_CONFIRM=CUTOVER ./scripts/ha_activate.sh --go >> "$LOG" 2>&1; then log "FAILBACK done"; rm -f "$ST/failback_try"
+if HA_CONFIRM=CUTOVER ./scripts/ha_activate.sh --go >> "$LOG" 2>&1; then log "FAILBACK done"; rm -f "$ST/failback_try"
 else log "FAILBACK failed (Supabase lease resumes on its own within 15 min)"; echo $(( $(cat "$ST/failback_try" 2>/dev/null || echo 0) + 1 )) > "$ST/failback_try"; fi
 HEALER_EOF
 chmod 755 /usr/local/bin/office_healer.sh; sed -i "s#^APP=/opt/jade-hr#APP=$APPDIR#" /usr/local/bin/office_healer.sh

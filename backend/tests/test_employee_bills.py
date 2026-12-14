@@ -107,3 +107,51 @@ def test_photoshoot_bridge_requires_key_creates_once_and_reports_status(env, mon
     monkeypatch.delenv("INVOICE_BRIDGE_KEY")
     with pytest.raises(HTTPException):
         invoices.bridge_status("1", "k" * 32)   # bridge off when no key is configured
+
+
+def test_nobody_reviews_or_pays_their_own_bill(env):
+    from fastapi import HTTPException
+    db, _ = env
+    bill(up(), user={**EMP, "id": "e1"})
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    me = {"id": "e1", "first_name": "Meera", "email": "meera@jade.com"}
+    for call in (lambda: invoices.approve_invoice(inv_id, InvoiceDecision(note="ok"), me),
+                 lambda: invoices.reject_invoice(inv_id, InvoiceDecision(note="no"), me),
+                 lambda: invoices.manual_verify(inv_id, InvoiceDecision(note="ok"), True, me)):
+        with pytest.raises(HTTPException) as e:
+            call()
+        assert e.value.status_code == 403
+    invoices.approve_invoice(inv_id, InvoiceDecision(note="ok"), APPROVER)          # someone else can
+    with pytest.raises(HTTPException):
+        invoices.mark_paid(inv_id, InvoicePay(payment_ref="X"), me)                 # and the submitter cannot pay it either
+
+
+def test_blank_number_with_readable_document_is_not_flagged_for_the_generated_number(env):
+    db, _ = env
+    out = bill(up("Cab Co\nGrand Total Rs. 450.00"), number="")
+    assert out["status"] == "verified" and out["flagged"] == ""
+
+
+def test_future_bill_date_refused(env):
+    from datetime import date, timedelta
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException):
+        bill(up(), date=date.today() + timedelta(days=30))
+
+
+def test_my_bills_survive_an_email_change(env):
+    bill(up())
+    changed = {**EMP, "email": "meera.new@jade.com"}
+    assert len(invoices.my_bills(changed)) == 1
+
+
+def test_rejected_photoshoot_bill_can_be_resent_as_a_new_hr_bill(env, monkeypatch):
+    from models import PhotoshootBill
+    db, _ = env
+    monkeypatch.setenv("INVOICE_BRIDGE_KEY", "k" * 32)
+    body = PhotoshootBill(pr_invoice_id="pr-aaaaaaaa", shoot_name="S", vendor="Cab Co", invoice_number="CB-77", amount=450, submitted_by="r@jade.com", attachment_path=up())
+    first = invoices.bridge_photoshoot(body, "k" * 32)
+    invoices.reject_invoice(db.tables["hr_invoices"][0]["id"], InvoiceDecision(note="wrong amount"), APPROVER)
+    body2 = body.model_copy(update={"attachment_path": up()})
+    second = invoices.bridge_photoshoot(body2, "k" * 32)
+    assert not second["existing"] and second["reference_no"] != first["reference_no"] and len(db.tables["hr_invoices"]) == 2

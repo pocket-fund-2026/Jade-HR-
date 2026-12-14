@@ -55,7 +55,7 @@ def extract_fields(text: str) -> dict:
     }
 
 
-def verify(invoice_number: str, amount: float, text: str, has_attachment: bool = True, duplicate: bool = False) -> dict:
+def verify(invoice_number: str, amount: float, text: str, has_attachment: bool = True, duplicate: bool = False, check_number: bool = True) -> dict:
     """-> {"result": "passed"|"rejected"|"manual", "checks": [{check, ok, detail}]}.
 
     rejected = something we can positively see is wrong (duplicate, bad
@@ -75,8 +75,9 @@ def verify(invoice_number: str, amount: float, text: str, has_attachment: bool =
 
     readable = bool(text.strip())
     if readable:
-        no_ok = bool(_alnum(invoice_number)) and _alnum(invoice_number) in _alnum(text)
-        add("Invoice number matches document", no_ok, "Found on the invoice" if no_ok else f"'{invoice_number}' not found in the document text")
+        if check_number:
+            no_ok = bool(_alnum(invoice_number)) and _alnum(invoice_number) in _alnum(text)
+            add("Invoice number matches document", no_ok, "Found on the invoice" if no_ok else f"'{invoice_number}' not found in the document text")
         # A labelled total, when the document has one, is the number that counts —
         # otherwise any figure on the page (a date, a phone number) could "match".
         totals = [float(t.replace(",", "")) for t in TOTAL_RE.findall(text) if t.replace(",", "").replace(".", "").isdigit()]

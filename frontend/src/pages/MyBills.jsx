@@ -5,6 +5,7 @@ import EmptyState from "../components/EmptyState.jsx";
 import StampBadge from "../components/StampBadge.jsx";
 import api from "../lib/api.js";
 import { formatDate } from "../lib/format.js";
+import { friendlyError, withRetry } from "../lib/retry.js";
 import { prepareUpload } from "../lib/upload.js";
 
 // Self-service bills for every employee (used under /employee and /admin). Submitted bills go to HR for
@@ -39,12 +40,13 @@ export default function MyBills() {
     if (!file) { setError("Attach the bill (PDF or a clear photo)"); return; }
     setBusy(true);
     try {
-      const { data: up } = await api.post("/api/invoices/upload", await prepareUpload(file));
-      const { data } = await api.post("/api/invoices/mine", { ...form, amount: Number(form.amount), bill_date: form.bill_date || null, attachment_path: up.path });
+      const prepared = await prepareUpload(file);
+      const { data: up } = await withRetry(() => api.post("/api/invoices/upload", prepared));
+      const { data } = await withRetry(() => api.post("/api/invoices/mine", { ...form, amount: Number(form.amount), bill_date: form.bill_date || null, attachment_path: up.path }));
       setNotice(`Bill sent to HR. Reference #${data.reference_no}.${data.flagged ? " HR will check it by hand." : ""}`);
       setForm(EMPTY); setFile(null); setOpen(false); load();
     } catch (err) {
-      setError(err.response?.data?.detail || err.message || "Could not submit, please try again");
+      setError(friendlyError(err, "Could not submit, please try again"));
     } finally { setBusy(false); }
   };
 

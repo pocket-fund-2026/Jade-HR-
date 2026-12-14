@@ -23,7 +23,7 @@ def endpoints(today: date) -> list[str]:
     week_ago = (today - timedelta(days=7)).isoformat()
     return [
         "/api/data-readiness", "/api/employees?lite=true", "/api/disputes?status=pending", "/api/leave-requests?status=pending",
-        "/api/leave-ledger/balances", "/api/reports/ctc-as-per-salary", "/api/absconding",
+        "/api/leave-ledger/balances", "/api/reports/ctc-as-per-salary", "/api/absconding", "/api/invoices?limit=1", "/api/invoices/mine", "/api/invoices/categories",
         f"/api/selfie-checkins?from_date={week_ago}&to_date={today.isoformat()}", "/api/permissions/overrides",
     ]
 

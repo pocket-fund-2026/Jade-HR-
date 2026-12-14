@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipeline"))
@@ -30,8 +31,8 @@ SO_HOST, SO_PORT = "122.179.138.219", 92
 BRIDGE_LOG = "/root/.hermes/whatsapp/bridge.log"
 STABLE_MIN = 60          # office DB must be continuously healthy this long before we call it ready for failback
 ALERT_GAP_S = 15 * 60    # never more than one alert per 15 min
-FAILBACK_CMD = ("cd /opt/jade-hr && sudo env HA_SKIP_FILES=1 ./scripts/ha_activate.sh        # dry run\n"
-                "cd /opt/jade-hr && sudo env HA_SKIP_FILES=1 ./scripts/ha_activate.sh --go   # then type CUTOVER (HR is offline a few minutes)")
+FAILBACK_CMD = ("cd /opt/jade-hr && sudo ./scripts/ha_activate.sh        # dry run\n"
+                "cd /opt/jade-hr && sudo ./scripts/ha_activate.sh --go   # then type CUTOVER (HR is offline a few minutes; uploaded files are copied too)")
 
 
 def read_env(path):
@@ -90,6 +91,34 @@ def probe_bridge():
         return {"logged_out": False}
     last = next((x for x in reversed(lines) if "Logged out" in x or "connected" in x.lower() or "listening" in x.lower()), "")
     return {"logged_out": "Logged out" in last}
+
+
+def probe_bills():
+    """HR bills API alive (401 without a login is healthy), bridge key accepted, photoshoot bills stuck unsent > 1 h."""
+    out = {"api": True, "bridge": True, "stuck": 0}
+    pr = read_env("/etc/jade-pr-dashboard.env")
+    try:
+        urllib.request.urlopen(urllib.request.Request("https://jade-hr.vercel.app/api/invoices/categories"), timeout=20).read()
+    except urllib.error.HTTPError as e:
+        out["api"] = e.code < 500
+    except Exception:
+        out["api"] = False
+    if pr.get("INVOICE_BRIDGE_KEY"):
+        try:
+            urllib.request.urlopen(urllib.request.Request("https://jade-hr.vercel.app/api/invoices/bridge/status?refs=0", headers={"X-Bridge-Key": pr["INVOICE_BRIDGE_KEY"]}), timeout=20).read()
+        except urllib.error.HTTPError as e:
+            out["bridge"] = e.code < 500 and e.code != 404      # 404 = key not set / wrong on the HR side
+        except Exception:
+            out["bridge"] = False
+    if pr.get("DATABASE_URL"):
+        try:
+            r = subprocess.run(["psql", pr["DATABASE_URL"], "-Atc", "select count(*) from pr_photoshoot_invoices where hr_ref is null and hr_pending "
+                                "and created_at < now() - interval '1 hour' and created_at > now() - interval '14 days'"],
+                               capture_output=True, text=True, timeout=30, env={**os.environ, "PGCONNECT_TIMEOUT": "10"})
+            out["stuck"] = int(r.stdout.strip() or 0)
+        except Exception:
+            pass
+    return out
 
 
 # ---- actions ----------------------------------------------------------------------------------------------
@@ -164,6 +193,19 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance, heal=heal_ngi
     elif not lo:
         s["bridge_alerted"] = False
 
+    # 6. Bills (employee bills + photoshoot bridge): alert once per problem, clear when fixed
+    b = p.get("bills") or {"api": True, "bridge": True, "stuck": 0}
+    bills_problem = (None if b["api"] and b["bridge"] and not b["stuck"] else
+                     ("The HR bills API is returning errors, so employees cannot submit bills right now." if not b["api"] else
+                      "The PR dashboard to HR bills link is rejected (key missing or wrong on the HR side): photoshoot bills are not reaching HR." if not b["bridge"] else
+                      f"{b['stuck']} photoshoot bill(s) have been waiting over an hour to reach HR. They retry every 10 min; if this persists, open the invoice in the PR dashboard and press Send to HR."))
+    if bills_problem and s.get("bills_alerted") != bills_problem:
+        msgs.append(bills_problem)
+        s["bills_alerted"] = bills_problem
+    elif not bills_problem and s.get("bills_alerted"):
+        msgs.append("Bills are working again (API, PR link and send queue all healthy).")
+        s["bills_alerted"] = None
+
     # rate limit: batch everything into one message, at most one per ALERT_GAP_S; hold (don't drop) otherwise
     pending = s.get("held", []) + msgs
     if pending and now - s.get("alert_ts", 0) >= ALERT_GAP_S:
@@ -177,7 +219,7 @@ def main():
     dry = "--dry-run" in sys.argv
     env = read_env(HA_ENV)
     p = {"so": probe_smartoffice(), "office": probe_office_db(env), "auth": probe_authority(env),
-         "nginx": probe_nginx(), "bridge": probe_bridge()}
+         "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills()}
     try:
         state = json.load(open(STATE))
     except (OSError, ValueError):
@@ -190,7 +232,7 @@ def main():
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
         json.dump(state, open(STATE, "w"))
     print("ops_healer: " + json.dumps({"so": p["so"]["up"], "office": p["office"]["up"], "authority": p["auth"].get("active"),
-                                       "nginx": p["nginx"]["active"], "wa_logged_out": p["bridge"]["logged_out"],
+                                       "nginx": p["nginx"]["active"], "wa_logged_out": p["bridge"]["logged_out"], "bills": p["bills"],
                                        "alerts": len(alerts_out), "actions": acts}))
     return 0
 

@@ -7,7 +7,7 @@ import html
 import logging
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
@@ -207,6 +207,8 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
         raise HTTPException(status_code=400, detail="Enter a valid amount")
     if not re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]+\.(pdf|png|jpg|webp)", body.attachment_path):
         raise HTTPException(status_code=400, detail="Attach the bill (PDF or photo) before submitting")
+    if body.bill_date and body.bill_date > (datetime.now(timezone.utc) + timedelta(days=1)).date():
+        raise HTTPException(status_code=400, detail="The bill date is in the future. Check the date on the bill.")
     category = body.category if body.category in BILL_CATEGORIES else "Other"
     ext = body.attachment_path.rsplit(".", 1)[-1]
     content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
@@ -217,6 +219,7 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
 
     emp_name = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
     emp_email = (user.get("email") or "").strip().lower()
+    typed_number = bool(body.bill_number.strip())
     number = body.bill_number.strip() or f"EMP-{datetime.now(timezone.utc).strftime('%y%m%d')}-{body.attachment_path.split('_')[1]}"
     text = extract_text(data, content_type)
 
@@ -226,7 +229,7 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
     dup = [r for r in mine if (body.bill_number.strip() and r["invoice_number"].strip().lower() == number.lower())
            or (abs(float(r["amount"]) - body.amount) < 0.01 and str(r.get("invoice_date") or "") == str(body.bill_date or "")
                and r["vendor_name"].strip().lower() == merchant.lower())]
-    outcome = verify(number, body.amount, text, has_attachment=True, duplicate=bool(dup))
+    outcome = verify(number, body.amount, text, has_attachment=True, duplicate=bool(dup), check_number=typed_number)
     # Employees are never bounced by the automatic check: only a clean pass skips straight to "awaiting approval".
     status = "verified" if outcome["result"] == "passed" else "pending_verification"
     flagged = "; ".join(c["detail"] for c in outcome["checks"] if not c["ok"])
@@ -261,13 +264,12 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
 
 @router.get("/mine")
 def my_bills(user: dict = Depends(get_current_user)):
-    email = (user.get("email") or "").strip().lower() or f"{user['id']}@no-email.invalid"
     rows = (supabase.table("hr_invoices")
             .select("id,reference_no,vendor_name,invoice_number,amount,invoice_date,bill_details,status,verification_note,decision_note,submitted_at,approved_at,paid_at,payment_ref,extracted")
-            .eq("vendor_email", email).order("submitted_at", desc=True).limit(200).execute().data or [])
+            .eq("extracted->submitter->>employee_id", user["id"]).order("submitted_at", desc=True).limit(200).execute().data or [])
     out = []
     for r in rows:
-        if not _is_employee_bill(r) or (r["extracted"]["submitter"].get("employee_id") != user["id"]):
+        if not _is_employee_bill(r):
             continue
         r["category"] = r["extracted"]["submitter"].get("category", "Other")
         r["status_label"] = STATUS_LABEL[r["status"]]
@@ -335,7 +337,7 @@ def bridge_photoshoot(body: PhotoshootBill, x_bridge_key: str | None = Header(de
         email = "photoshoot@jadecouture.com"
     existing = supabase.table("hr_invoices").select("reference_no,status,extracted").eq("vendor_email", email).execute().data or []
     for r in existing:  # idempotent: one HR bill per PR invoice
-        if ((r.get("extracted") or {}).get("submitter") or {}).get("pr_invoice_id") == body.pr_invoice_id:
+        if r["status"] not in ("rejected", "verification_rejected") and ((r.get("extracted") or {}).get("submitter") or {}).get("pr_invoice_id") == body.pr_invoice_id:
             return {"reference_no": r["reference_no"], "status": r["status"], "existing": True}
     ext = body.attachment_path.rsplit(".", 1)[-1]
     content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
@@ -419,12 +421,22 @@ def get_invoice(invoice_id: str, user: dict = Depends(require_permission("invoic
     return {**inv, "attachment_url": _signed_url(inv["attachment_path"]), "events": events, "status_label": STATUS_LABEL[inv["status"]]}
 
 
-def _load(invoice_id: str, allowed: set[str], action: str) -> dict:
+def _not_own(inv: dict, user: dict) -> None:
+    """Maker-checker: nobody verifies, approves, rejects or pays a bill they submitted themselves."""
+    sub = (inv.get("extracted") or {}).get("submitter") or {}
+    mine = sub.get("employee_id") == user["id"] or (sub.get("kind") == "photoshoot_bill" and sub.get("email") and sub["email"] == (user.get("email") or "").strip().lower())
+    if mine:
+        raise HTTPException(status_code=403, detail="This is your own bill. Another approver has to review it.")
+
+
+def _load(invoice_id: str, allowed: set[str], action: str, user: dict | None = None) -> dict:
     inv = maybe_single_data(supabase.table("hr_invoices").select("*").eq("id", invoice_id).maybe_single().execute())
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if inv["status"] not in allowed:
         raise HTTPException(status_code=409, detail=f"Cannot {action} an invoice that is '{STATUS_LABEL[inv['status']]}'")
+    if user is not None:
+        _not_own(inv, user)
     return inv
 
 
@@ -445,7 +457,7 @@ def _now() -> str:
 def manual_verify(invoice_id: str, body: InvoiceDecision, passed: bool = Query(...), user: dict = Depends(require_permission("invoices.verify"))):
     """A person's call on an invoice the automatic check couldn't settle (or
     overriding it). Rejecting needs a reason — the vendor is emailed it."""
-    inv = _load(invoice_id, {"pending_verification", "verification_rejected", "verified"}, "verify")
+    inv = _load(invoice_id, {"pending_verification", "verification_rejected", "verified"}, "verify", user)
     if not passed and not body.note.strip():
         raise HTTPException(status_code=400, detail="Give a reason so the vendor knows what to fix")
     status = "verified" if passed else "verification_rejected"
@@ -463,7 +475,7 @@ def manual_verify(invoice_id: str, body: InvoiceDecision, passed: bool = Query(.
 
 @router.post("/{invoice_id}/approve")
 def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(require_permission("invoices.approve"))):
-    inv = _load(invoice_id, {"verified"}, "approve")  # verification always comes first
+    inv = _load(invoice_id, {"verified"}, "approve", user)  # verification always comes first
     out = _update(invoice_id, {"status": "approved", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip()}, "verified")
     _log(invoice_id, "approved", user, body.note)
     approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
@@ -478,7 +490,7 @@ def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends
 
 @router.post("/{invoice_id}/reject")
 def reject_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(require_permission("invoices.approve"))):
-    inv = _load(invoice_id, {"verified"}, "reject")
+    inv = _load(invoice_id, {"verified"}, "reject", user)
     if not body.note.strip():
         raise HTTPException(status_code=400, detail="Give a reason for rejecting")
     out = _update(invoice_id, {"status": "rejected", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip()}, "verified")
@@ -493,7 +505,7 @@ def reject_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(
 
 @router.post("/{invoice_id}/pay")
 def mark_paid(invoice_id: str, body: InvoicePay, user: dict = Depends(require_permission("invoices.pay"))):
-    inv = _load(invoice_id, {"approved"}, "mark as paid")
+    inv = _load(invoice_id, {"approved"}, "mark as paid", user)
     out = _update(invoice_id, {"status": "paid", "paid_by": user["id"], "paid_at": _now(), "payment_ref": body.payment_ref.strip()}, "approved")
     _log(invoice_id, "paid", user, f"Payment ref: {body.payment_ref.strip() or '—'}" + (f". {body.note}" if body.note else ""))
     _mail(inv["vendor_email"], f"Payment made for invoice {inv['invoice_number']} (ref #{inv['reference_no']})",

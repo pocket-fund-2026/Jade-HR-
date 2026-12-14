@@ -1,0 +1,64 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+import ops_healer as o  # noqa: E402
+
+
+def probes(**kw):
+    p = {"so": {"up": True}, "office": {"up": True}, "auth": {"active": "local", "epoch": "1"}, "nginx": {"active": True},
+         "bridge": {"logged_out": False}, "bills": {"api": True, "bridge": True, "stuck": 0}}
+    for k, v in kw.items():
+        p[k] = v
+    return p
+
+
+BF = lambda d: "ok"  # noqa: E731
+HL = lambda d: "restarted"  # noqa: E731
+
+
+class Healer(unittest.TestCase):
+    def test_smartoffice_back_triggers_backfill_once(self):
+        s, m, a = o.decide({"seen": True, "so_up": False}, probes(), 10_000, True, BF, HL)
+        self.assertEqual(a, ["attendance backfill ok"])
+        s, m, a = o.decide(s, probes(), 20_000, True, BF, HL)
+        self.assertEqual(a, [])
+
+    def test_failback_alert_after_stable_hour_and_only_once(self):
+        p = probes(auth={"active": "supabase", "epoch": "227"})
+        s, m, a = o.decide({}, p, 1000, True, BF, HL)
+        self.assertFalse(any("Ready to fail back" in x for x in m))
+        s, m, a = o.decide(s, p, 1000 + 3700, True, BF, HL)
+        self.assertTrue(any("Ready to fail back" in x for x in m))
+        self.assertNotIn("HA_SKIP_FILES", "".join(m))                 # failback must copy uploaded files
+        s, m, a = o.decide(s, p, 1000 + 3700 + 2000, True, BF, HL)
+        self.assertEqual(m, [])
+
+    def test_office_blip_resets_the_stable_clock(self):
+        p = probes(auth={"active": "supabase", "epoch": "2"})
+        s, _, _ = o.decide({}, p, 0, True, BF, HL)
+        s, _, _ = o.decide(s, probes(office={"up": False}, auth=p["auth"]), 1800, True, BF, HL)
+        s, m, _ = o.decide(s, p, 1800 + 3000, True, BF, HL)           # only 0 min healthy since the blip
+        self.assertFalse(any("Ready to fail back" in x for x in m))
+
+    def test_bills_problem_alerts_once_then_reports_recovery(self):
+        bad = probes(bills={"api": True, "bridge": False, "stuck": 0})
+        s, m, _ = o.decide({"seen": True, "alert_ts": 0}, bad, 100_000, True, BF, HL)
+        self.assertTrue(any("PR dashboard to HR bills link" in x for x in m))
+        s, m, _ = o.decide(s, bad, 200_000, True, BF, HL)
+        self.assertEqual(m, [])
+        s, m, _ = o.decide(s, probes(), 300_000, True, BF, HL)
+        self.assertTrue(any("Bills are working again" in x for x in m))
+
+    def test_alerts_are_batched_and_rate_limited(self):
+        s, m, _ = o.decide({"seen": True, "alert_ts": 0}, probes(so={"up": False}, bridge={"logged_out": True}), 100_000, True, BF, HL)
+        self.assertEqual(len(m), 2)                                    # one message carries both
+        s, m, _ = o.decide(s, probes(so={"up": False}, bridge={"logged_out": True}, bills={"api": False, "bridge": True, "stuck": 0}), 100_100, True, BF, HL)
+        self.assertEqual(m, [])                                        # held, not sent, inside 15 min
+        s, m, _ = o.decide(s, probes(so={"up": False}, bridge={"logged_out": True}, bills={"api": False, "bridge": True, "stuck": 0}), 100_000 + 1000, True, BF, HL)
+        self.assertEqual(len(m), 1)                                    # released after the gap
+
+
+if __name__ == "__main__":
+    unittest.main()

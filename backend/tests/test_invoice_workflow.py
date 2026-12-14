@@ -20,7 +20,16 @@ class Q:
     def select(self, *_a): return self
     def insert(self, row): self.op, self.payload = "insert", row; return self
     def update(self, row): self.op, self.payload = "update", row; return self
-    def eq(self, k, v): self.f.append(lambda r: r.get(k) == v); return self
+    def eq(self, k, v):
+        def get(r):
+            if "->" not in k:
+                return r.get(k)
+            cur = r
+            for part in k.replace("->>", "->").split("->"):
+                cur = cur.get(part) if isinstance(cur, dict) else None
+            return cur
+        self.f.append(lambda r: get(r) == v)
+        return self
     def order(self, *_a, **_k): return self
     def limit(self, *_a): return self
     def maybe_single(self): self.single = True; return self
