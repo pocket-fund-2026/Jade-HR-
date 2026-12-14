@@ -50,3 +50,22 @@ Every step is written to the bill's audit trail with who did it.
 4. HR approves one and rejects one (with reason): check both emails.
 5. Accounts marks one paid: check the employee's My bills shows the payment reference.
 6. Log in as a second employee: confirm they cannot see the first employee's bills.
+
+## Vendor bills: the HOD chain (from 2026-12-14)
+
+Vendors use the public link (`/invoices/submit`) and **must pick the department head** who will approve the bill. Only that HOD, HR and Accounts can see it.
+
+1. **Verification** (automatic, or HR by hand if the file is unreadable).
+2. **HOD approves** under *Bills to approve*. A rejection needs a reason and the vendor is emailed it.
+3. **Accounts approves** under *Invoices*. Not possible before the HOD.
+4. **Final sign-off** by the final approver (Nehal sir) from the emailed one-time link. Not possible before Accounts.
+5. **Accounts pays** and must enter the **UTR**. Not possible before the sign-off. The vendor sees the UTR on the tracking page.
+
+Submission date, each approval date and the days from submission to final approval show on the invoice and on the vendor's tracking page.
+
+**Reminders (daily, bills_chaser):** each holder is emailed about bills waiting 2+ days (the HOD, Accounts, the final approver); Accounts is also told about fully approved bills unpaid for 5+ days. HR is not nagged about bills only a HOD can move.
+
+**Setup the admin must keep right**
+- A person only appears in the vendor dropdown if **Head of Department** is ticked on their employee record.
+- The final approver's email: set `INVOICE_FINAL_APPROVER_EMAIL`, otherwise the active employee whose first name is Nehal is used, otherwise the Accounts address.
+- Employee reimbursement bills do not use the HOD chain (HR approves, Accounts pays).

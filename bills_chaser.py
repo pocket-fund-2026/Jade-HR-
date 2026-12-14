@@ -21,7 +21,7 @@ def main() -> None:
     q = "?dry_run=true" if "--dry-run" in sys.argv else ""
     req = urllib.request.Request(URL + "/api/invoices/chase" + q, b"", {"Authorization": "Bearer " + token}, method="POST")
     r = json.loads(urllib.request.urlopen(req, timeout=90).read())
-    print(f"bills-chaser run finished: {r['awaiting_review']} awaiting review, {r['approved_unpaid']} approved unpaid, emailed={r['emailed']}", flush=True)
+    print(f"bills-chaser run finished: {r['awaiting_review']} awaiting HR, {r['awaiting_hod']} with HODs, {r['awaiting_accounts']} awaiting Accounts, {r['awaiting_signoff']} awaiting sign-off, {r['approved_unpaid']} approved unpaid, emailed={r['emailed']}", flush=True)
 
 
 if __name__ == "__main__":

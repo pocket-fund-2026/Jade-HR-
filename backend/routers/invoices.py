@@ -479,11 +479,16 @@ def bridge_status(refs: str = Query(...), x_bridge_key: str | None = Header(defa
 
 @router.post("/chase")
 def chase_bills(dry_run: bool = Query(default=False), user: dict = Depends(require_permission("invoices.view"))):
-    """Daily nudge (pipeline job bills_chaser): HR gets bills waiting >2 days for review/approval; Accounts gets approved bills unpaid >5 days.
+    """Daily nudge (pipeline job bills_chaser), sent to whoever is holding the bill:
+      - HR: employee/legacy bills waiting >2 days for review or approval
+      - the routed HOD: vendor bills waiting >2 days for their approval (one email per HOD)
+      - Accounts: HOD-approved bills waiting >2 days for Accounts, and fully approved bills unpaid >5 days
+      - the final approver: bills waiting >2 days for sign-off (with the sign-off link)
     Sends nothing when nothing is stuck."""
     now = datetime.now(timezone.utc)
-    rows = (supabase.table("hr_invoices").select("id,reference_no,vendor_name,invoice_number,amount,status,submitted_at,approved_at,extracted")
-            .in_("status", ["pending_verification", "verified", "approved"]).order("submitted_at").limit(500).execute().data or [])
+    rows = (supabase.table("hr_invoices")
+            .select("id,reference_no,vendor_name,invoice_number,amount,status,submitted_at,approved_at,hod_id,hod_approved_at,final_signoff_at,final_token,extracted")
+            .in_("status", ["pending_verification", "verified", "hod_approved", "approved"]).order("submitted_at").limit(500).execute().data or [])
 
     def age(ts):
         return (now - datetime.fromisoformat(str(ts).replace("Z", "+00:00"))).days if ts else 0
@@ -493,16 +498,41 @@ def chase_bills(dry_run: bool = Query(default=False), user: dict = Depends(requi
         who = f"{sub.get('name')} (employee)" if sub.get("kind") == "employee_bill" else r["vendor_name"]
         return f"#{r['reference_no']} {who}: {r['vendor_name'] if sub.get('kind') == 'employee_bill' else r['invoice_number']}, {float(r['amount']):,.2f}, {since} days"
 
-    review = [line(r, age(r["submitted_at"])) for r in rows if r["status"] in ("pending_verification", "verified") and age(r["submitted_at"]) >= 2]
-    unpaid = [line(r, age(r["approved_at"])) for r in rows if r["status"] == "approved" and age(r["approved_at"]) >= 5]
+    review = [line(r, age(r["submitted_at"])) for r in rows
+              if (r["status"] == "pending_verification" or (r["status"] == "verified" and not r.get("hod_id"))) and age(r["submitted_at"]) >= 2]
+    by_hod: dict[str, list[str]] = {}
+    for r in rows:
+        if r["status"] == "verified" and r.get("hod_id") and age(r["submitted_at"]) >= 2:
+            by_hod.setdefault(r["hod_id"], []).append(line(r, age(r["submitted_at"])))
+    to_accounts = [line(r, age(r["hod_approved_at"])) for r in rows if r["status"] == "hod_approved" and age(r["hod_approved_at"]) >= 2]
+    signoff = [(r, line(r, age(r["approved_at"]))) for r in rows
+               if r["status"] == "approved" and r.get("hod_id") and not r.get("final_signoff_at") and age(r["approved_at"]) >= 2]
+    unpaid = [line(r, age(r["final_signoff_at"] if r.get("hod_id") else r["approved_at"])) for r in rows
+              if r["status"] == "approved" and (r.get("final_signoff_at") if r.get("hod_id") else True)
+              and age(r["final_signoff_at"] if r.get("hod_id") else r["approved_at"]) >= 5]
     if not dry_run:
         if review:
             _mail(email_service.HR_NOTIFY_EMAIL, f"{len(review)} bill(s) waiting for HR review or approval",
                   ["These have been waiting 2+ days (oldest first):", *review, "", "Open Invoices in the HR console to verify, approve or reject."])
+        if by_hod:
+            heads = {e["id"]: e for e in (supabase.table("hr_employees").select("id,first_name,email").in_("id", list(by_hod)).execute().data or [])}
+            for hod_id, lines in by_hod.items():
+                h = heads.get(hod_id) or {}
+                _mail(h.get("email", ""), f"{len(lines)} vendor bill(s) waiting for your approval",
+                      [f"Hello {h.get('first_name', '')},", "", "These bills have been waiting 2+ days for you (oldest first):", *lines, "",
+                       f"Approve or reject them under Bills to approve: {APP_URL}/employee/bill-approvals"])
+        if to_accounts:
+            _mail(ACCOUNTING_EMAIL, f"{len(to_accounts)} HOD-approved bill(s) waiting for Accounts",
+                  ["HOD-approved 2+ days ago, waiting for Accounts approval (oldest first):", *to_accounts, "", "Approve them under Invoices in the HR console."])
+        if signoff:
+            _mail(_final_approver_email(), f"{len(signoff)} bill(s) waiting for your final sign-off",
+                  ["Approved by the HOD and Accounts 2+ days ago (oldest first):", *[f"{ln}\n{APP_URL}/invoices/signoff/{r['final_token']}" for r, ln in signoff if r.get("final_token")]])
         if unpaid:
             _mail(ACCOUNTING_EMAIL, f"{len(unpaid)} approved bill(s) not yet paid",
-                  ["Approved 5+ days ago and still unpaid (oldest first):", *unpaid, "", "Pay and mark them paid in the HR console."])
-    return {"awaiting_review": len(review), "approved_unpaid": len(unpaid), "emailed": (not dry_run) and bool(review or unpaid), "dry_run": dry_run}
+                  ["Fully approved 5+ days ago and still unpaid (oldest first):", *unpaid, "", "Pay and mark them paid with the UTR in the HR console."])
+    stuck = bool(review or by_hod or to_accounts or signoff or unpaid)
+    return {"awaiting_review": len(review), "awaiting_hod": sum(len(v) for v in by_hod.values()), "awaiting_accounts": len(to_accounts),
+            "awaiting_signoff": len(signoff), "approved_unpaid": len(unpaid), "emailed": (not dry_run) and stuck, "dry_run": dry_run}
 
 
 # ── HOD: the routed department head reviews vendor bills sent to them (first approval) ──────────────

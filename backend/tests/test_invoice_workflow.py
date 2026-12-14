@@ -256,3 +256,20 @@ def test_bad_uploads_and_submissions_refused(env):
         submit(upload(), email="not-an-email")
     with pytest.raises(HTTPException):
         submit(upload(), amount=0)
+
+
+def test_chaser_nudges_whoever_holds_each_bill(env):
+    db, sent = env
+    old = "2026-01-01T00:00:00+00:00"
+    base = {"vendor_email": "v@x.com", "invoice_number": "N", "amount": 100, "extracted": {}, "submitted_at": old, "approved_at": old, "hod_approved_at": old}
+    db.tables["hr_invoices"] = [
+        {**base, "id": "1", "reference_no": 1, "vendor_name": "A", "status": "verified", "hod_id": "h1"},
+        {**base, "id": "2", "reference_no": 2, "vendor_name": "B", "status": "hod_approved", "hod_id": "h1"},
+        {**base, "id": "3", "reference_no": 3, "vendor_name": "C", "status": "approved", "hod_id": "h1", "final_token": "t" * 30},
+        {**base, "id": "4", "reference_no": 4, "vendor_name": "D", "status": "approved", "hod_id": "h1", "final_token": "u" * 30, "final_signoff_at": old},
+    ]
+    out = invoices.chase_bills(dry_run=False, user=APPROVER)
+    assert (out["awaiting_review"], out["awaiting_hod"], out["awaiting_accounts"], out["awaiting_signoff"], out["approved_unpaid"]) == (0, 1, 1, 1, 1)
+    to = {t for t, _s, _b in sent}
+    assert to == {"hema@example.com", "accounts@example.com", "nehal@example.com"}   # HR is not nagged about HOD-held bills
+    assert any("/invoices/signoff/" + "t" * 30 in b for t, _s, b in sent if t == "nehal@example.com")
