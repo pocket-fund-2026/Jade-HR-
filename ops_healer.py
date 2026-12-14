@@ -139,6 +139,19 @@ def align_sequences(env, dry=False):
         return 0
 
 
+def probe_mail(env):
+    """HR emails that failed in the last hour (employee bill/leave notices depend on it). Never raises."""
+    try:
+        r = subprocess.run(["psql", env["SUPA_DB_URL"], "-At", "-F", "|", "-c",
+                            "select count(*), coalesce(max(left(error, 80)), '') from hr_email_log where created_at > now() - interval '1 hour' "
+                            "and status not in ('sent', 'delivered', 'queued')"],
+                           capture_output=True, text=True, timeout=30, env={**os.environ, "PGCONNECT_TIMEOUT": "10"})
+        n, err = r.stdout.strip().split("|", 1)
+        return {"failed": int(n), "error": err}
+    except Exception:
+        return {"failed": 0, "error": ""}
+
+
 # ---- actions ----------------------------------------------------------------------------------------------
 def backfill_attendance(dry):
     if dry:
@@ -224,6 +237,16 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance, heal=heal_ngi
         msgs.append("Bills are working again (API, PR link and send queue all healthy).")
         s["bills_alerted"] = None
 
+    # 8. HR email sending: alert once when 3+ emails failed in the last hour, once when it clears
+    mail = p.get("mail") or {"failed": 0, "error": ""}
+    if mail["failed"] >= 3 and not s.get("mail_alerted"):
+        msgs.append(f"HR email sending is failing: {mail['failed']} emails failed in the last hour ({mail['error'] or 'no error text'}). "
+                    "Bill, leave and payslip notices may not be reaching people; statuses in the console are still correct.")
+        s["mail_alerted"] = True
+    elif mail["failed"] == 0 and s.get("mail_alerted"):
+        msgs.append("HR email sending is working again.")
+        s["mail_alerted"] = False
+
     # 7. Supabase is the writer and a counter had lagged: say so once (the fix itself already ran)
     if p.get("seqs"):
         msgs.append(f"Fixed {p['seqs']} stale reference counter(s) on Supabase (invoices / onboarding forms would have failed with a duplicate reference).")
@@ -243,7 +266,7 @@ def main():
     auth = probe_authority(env)
     seqs = align_sequences(env, dry) if auth.get("active") == "supabase" else 0
     p = {"seqs": seqs, "so": probe_smartoffice(), "office": probe_office_db(env), "auth": auth,
-         "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills()}
+         "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills(), "mail": probe_mail(env)}
     try:
         state = json.load(open(STATE))
     except (OSError, ValueError):
@@ -256,7 +279,7 @@ def main():
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
         json.dump(state, open(STATE, "w"))
     print("ops_healer: " + json.dumps({"so": p["so"]["up"], "office": p["office"]["up"], "authority": p["auth"].get("active"),
-                                       "nginx": p["nginx"]["active"], "wa_logged_out": p["bridge"]["logged_out"], "bills": p["bills"],
+                                       "nginx": p["nginx"]["active"], "wa_logged_out": p["bridge"]["logged_out"], "bills": p["bills"], "mail_failed": p["mail"]["failed"],
                                        "alerts": len(alerts_out), "actions": acts}))
     return 0
 

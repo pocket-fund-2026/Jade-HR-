@@ -16,7 +16,7 @@ serial their punches land on (see backend/config.py's SERIAL_TO_LOCATION,
 which must be kept in sync with this list).
 
 Manual usage:
-  python biometric_sync.py                          # last 3 days (default)
+  python biometric_sync.py                          # last 7 days (default; a long SmartOffice outage is still backfilled)
   python biometric_sync.py 2026-07-01                # from date to today
   python biometric_sync.py 2026-07-01 2026-07-08      # specific range
 """
@@ -58,7 +58,7 @@ JADE_HR_URL = os.environ.get("JADE_HR_URL", "https://jade-hr.vercel.app")
 JADE_HR_USER = os.environ.get("JADE_HR_USER", "")  # set via /etc/jade-hr-sync.env, not hardcoded
 JADE_HR_PASS = os.environ.get("JADE_HR_PASS", "")
 
-LOOKBACK_DAYS = 3
+LOOKBACK_DAYS = 7
 
 
 # ── AUTH ──────────────────────────────────────────────────────────────────

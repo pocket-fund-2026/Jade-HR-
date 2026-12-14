@@ -74,5 +74,21 @@ class Sequences(unittest.TestCase):
         self.assertNotIn("setval(r.seq, 1", sql)
 
 
+
+class Mail(unittest.TestCase):
+    def test_mail_failures_alert_once_and_report_recovery(self):
+        bad = {**probes(), "mail": {"failed": 5, "error": "401 invalid token"}}
+        s, m, _ = o.decide({"seen": True, "alert_ts": 0}, bad, 100_000, True, BF, HL)
+        self.assertTrue(any("HR email sending is failing" in x for x in m))
+        s, m, _ = o.decide(s, bad, 200_000, True, BF, HL)
+        self.assertEqual(m, [])
+        s, m, _ = o.decide(s, {**probes(), "mail": {"failed": 0, "error": ""}}, 300_000, True, BF, HL)
+        self.assertTrue(any("working again" in x for x in m))
+
+    def test_one_or_two_failures_are_noise(self):
+        s, m, _ = o.decide({"seen": True, "alert_ts": 0}, {**probes(), "mail": {"failed": 2, "error": "x"}}, 100_000, True, BF, HL)
+        self.assertEqual(m, [])
+
+
 if __name__ == "__main__":
     unittest.main()
