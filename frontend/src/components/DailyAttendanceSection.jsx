@@ -8,7 +8,7 @@ import StampBadge from "./StampBadge.jsx";
 import api from "../lib/api.js";
 import { AddEvidence, AttachmentLinks } from "./EvidenceFiles.jsx";
 import { PendingControls, Timeline } from "./RequestActions.jsx";
-import { exportDailyAttendanceExcel } from "../lib/attendanceExport.js";
+import { dayPaidFraction, dayDeductionReason, exportDailyAttendanceExcel } from "../lib/attendanceExport.js";
 import { formatDate, formatHoursMins, formatTime, lateAllowanceInfo } from "../lib/format.js";
 
 // Daily attendance table on My Payslip / an admin's payroll detail view.
@@ -27,6 +27,7 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
   // Self-service (My Payslip): dispute a day, track disputes, appeal a rejection.
   const [disputes, setDisputes] = useState([]);
   const [notes, setNotes] = useState({});
+  const [hrRemarks, setHrRemarks] = useState({});
   const [editNote, setEditNote] = useState(null); // { date, text }
   const [noteErr, setNoteErr] = useState("");
   const [disputeDate, setDisputeDate] = useState(null);
@@ -46,6 +47,7 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
     if (!selfService || !(monthDaily || []).length) return;
     const ds = monthDaily.map((x) => x.date).sort();
     api.get("/api/me/attendance-notes", { params: { from: ds[0], to: ds[ds.length - 1] } }).then(({ data }) => setNotes(data)).catch(() => {});
+    api.get("/api/me/attendance-remarks", { params: { from: ds[0], to: ds[ds.length - 1] } }).then(({ data }) => setHrRemarks(data)).catch(() => {});
   }, [selfService, monthDaily]);
   const saveNote = async () => {
     setNoteErr("");
@@ -60,7 +62,9 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
   const pendingDates = new Set(disputes.filter((x) => x.status === "pending").map((x) => x.date));
 
   const inRangeMode = rangeDaily !== null;
-  const daily = inRangeMode ? rangeDaily : monthDaily;
+  const rawDaily = inRangeMode ? rangeDaily : monthDaily;
+  // Attach HR's typed day-earned remark so the Day earned column matches the payroll sheet.
+  const daily = rawDaily && Object.keys(hrRemarks).length ? rawDaily.map((d) => (hrRemarks[d.date] && !d.remark_manual ? { ...d, remark_manual: hrRemarks[d.date] } : d)) : rawDaily;
   const activeLabel = inRangeMode ? `${from} to ${to}` : rangeLabel;
   // One-line tally of the rows on screen, so the month reads at a glance.
   const tally = (daily || []).reduce((t, d) => {
@@ -95,6 +99,18 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
 
   const handleExport = () => {
     exportDailyAttendanceExcel(daily || [], { employeeCode, name, rangeLabel: activeLabel });
+  };
+
+  const earnedCell = (d) => {
+    const v = dayPaidFraction(d);
+    if (v === null) return <span className="text-ink/40">—</span>;
+    const reason = dayDeductionReason(d);
+    return (
+      <span className="font-nums">
+        <span className={v < 1 ? "font-semibold text-rust-600" : "text-ink/70"}>{String(Number(v.toFixed(2)))}</span>
+        {v < 1 && <span className="block text-[11px] font-sans text-rust-600">−{Number((1 - v).toFixed(2))} day{reason ? ` · ${reason}` : ""}</span>}
+      </span>
+    );
   };
 
   const dayActions = (d) => (
@@ -183,6 +199,7 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
                 {d.late && <span className="ml-1.5 font-sans font-semibold text-rust-500">Late</span>}
               </p>
             )}
+            <p className="text-xs mt-0.5 text-ink/65">Day earned (0–1): {earnedCell(d)}</p>
             {selfService && <div className="mt-1 flex flex-wrap items-start gap-x-4">{dayActions(d)}</div>}
           </li>
         ))}
@@ -197,6 +214,7 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
             <th className="px-5 py-2.5 font-semibold text-[11px] text-ink/70">Hours</th>
             <th className="px-5 py-2.5 font-semibold text-[11px] text-ink/70"><abbr className="acr">OT</abbr> Hours</th>
             <th className="px-5 py-2.5 font-semibold text-[11px] text-ink/70">Status</th>
+            <th className="px-5 py-2.5 font-semibold text-[11px] text-ink/70" title="Share of the day's pay earned, 0 to 1. Anything below 1 is a deduction.">Day earned (0–1)</th>
             {selfService && <th className="px-5 py-2.5 no-print"></th>}
           </tr>
         </thead>
@@ -219,6 +237,7 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
               <td className="px-5 py-2">
                 <StampBadge status={d.status}>{d.weekoff_forfeited ? "absent · Sunday" : d.status}</StampBadge>
               </td>
+              <td className="px-5 py-2">{earnedCell(d)}</td>
               {selfService && <td className="px-5 py-2 no-print">{dayActions(d)}</td>}
             </tr>
           ))}

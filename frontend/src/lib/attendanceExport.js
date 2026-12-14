@@ -272,6 +272,22 @@ export function dayPaidFraction(d) {
 
 // Total attendance for the row: the paid fractions of every day, summed
 // (weekoffs and holidays count as 1, like their per-day remark).
+// Plain-words reason a day paid less than 1 (employee-facing). "" when nothing was deducted.
+export function dayDeductionReason(d) {
+  if (!d) return "";
+  const typed = parseRemarkNumber(d.remark_manual);
+  if (typed !== null) return typed < 1 ? "Set by HR" : "";
+  const lop = Number(d.lop_days) || 0;
+  const parts = [];
+  if (d.weekoff_forfeited) parts.push("Sunday weekly off not earned");
+  else if (d.status === "absent") parts.push("Absent");
+  else if (d.status === "leave" && d.leave_type === "unpaid") parts.push("Unpaid leave");
+  else if (d.status === "half_day") parts.push("Half day");
+  else if (d.status === "wfh") parts.push("Work from home (half day)");
+  if (lop > 0) parts.push(d.late ? "Late arrival" : "Late-mark deduction");
+  return parts.join(" + ");
+}
+
 export function totalPaidDays(daily) {
   const total = (daily || []).reduce((sum, d) => sum + (dayPaidFraction(d) ?? 0), 0);
   return Number(total.toFixed(2));

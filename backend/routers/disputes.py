@@ -824,6 +824,17 @@ def my_attendance_notes(from_date: date_type = Query(..., alias="from"), to_date
     return {r["date"]: r["note"] for r in rows}
 
 
+@router.get("/me/attendance-remarks")
+def my_attendance_remarks(from_date: date_type = Query(..., alias="from"), to_date: date_type = Query(..., alias="to"), user: dict = Depends(get_current_user)):
+    """The day-earned Remarks (0 to 1) HR typed for the caller's own days, so every employee can see where a deduction sits."""
+    try:
+        rows = (supabase.table("hr_attendance_remarks").select("date,remark").eq("employee_id", user["id"])
+                .gte("date", from_date.isoformat()).lte("date", to_date.isoformat()).execute().data)
+    except Exception:
+        return {}
+    return {str(r["date"])[:10]: r["remark"] for r in rows if r.get("remark")}
+
+
 @router.get("/me/team-disputes")
 def team_disputes(status: str | None = Query(None), user: dict = Depends(get_current_user)):
     """Disputes raised by MY reportees only (same team definition as every
