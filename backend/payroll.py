@@ -355,6 +355,10 @@ ATTENDANCE_FIXES_EFFECTIVE = date(2026, 10, 23)
 # A single punch is not a day worked (HR, 30 Nov 2026): from this cycle on, a past day with one punch and no approved
 # dispute is loss of pay, exactly as the Attendance Sheet already counts it. Earlier (paid) cycles are untouched.
 SINGLE_PUNCH_LOP_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
+# Policy "partial-shift rounding": under 6 hours on the clock is not a full day. Applies from
+# the same cycle as the other attendance fixes (23 Oct 2026).
+SHORT_DAY_HALF_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
+SHORT_DAY_HALF_DAY_BELOW_HOURS = 6.0
 DISPUTE_FULL_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 
 
@@ -1249,6 +1253,17 @@ def compute_daily_attendance(
         if excused and is_corporate:
             row["after_noon"] = False
             row["late_half_day_tier"] = False
+        # Short day: two punches but well under a working day (Komal Bajaj, 7 Nov 2026:
+        # 4h40m on the clock was paid as a full day). Below SHORT_DAY_HALF_DAY_BELOW_HOURS the
+        # day is a half day (½ paid), never a full Present. A worked weekly off / holiday is
+        # left alone (it earns Comp-Off on its own units), and so is today (still in progress).
+        if (d >= SHORT_DAY_HALF_DAY_EFFECTIVE and d < today and row["status"] == "present"
+                and 0 < hours_worked < SHORT_DAY_HALF_DAY_BELOW_HOURS
+                and d.weekday() != weekly_off_day and d not in holidays):
+            row.update({
+                "status": "half_day", "late": False, "late_half_day_tier": False,
+                "after_noon": False, "short_hours_half_day": True, "ot_hours": 0.0,
+            })
         rows.append(row)
         d += timedelta(days=1)
 
