@@ -15,6 +15,7 @@ fixable from this VPS, resumes work the moment an outage ends, and sends ONE con
 """
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -121,6 +122,23 @@ def probe_bills():
     return out
 
 
+ALIGN_SQL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ops_align_sequences.sql")
+
+
+def align_sequences(env, dry=False):
+    """While Supabase is the live writer its sequences can lag the rows replicated from the office (replication copies rows, not
+    counters), so a new invoice or onboarding form would collide on its reference number. Raises any lagging counter; returns how many."""
+    if dry:
+        return 0
+    try:
+        r = subprocess.run(["psql", env["SUPA_DB_URL"], "-At", "-f", ALIGN_SQL_FILE], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "PGCONNECT_TIMEOUT": "15"})
+        m = re.search(r"aligned=(\d+)", r.stderr + r.stdout)
+        return int(m.group(1)) if m else 0
+    except Exception:
+        return 0
+
+
 # ---- actions ----------------------------------------------------------------------------------------------
 def backfill_attendance(dry):
     if dry:
@@ -206,6 +224,10 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance, heal=heal_ngi
         msgs.append("Bills are working again (API, PR link and send queue all healthy).")
         s["bills_alerted"] = None
 
+    # 7. Supabase is the writer and a counter had lagged: say so once (the fix itself already ran)
+    if p.get("seqs"):
+        msgs.append(f"Fixed {p['seqs']} stale reference counter(s) on Supabase (invoices / onboarding forms would have failed with a duplicate reference).")
+
     # rate limit: batch everything into one message, at most one per ALERT_GAP_S; hold (don't drop) otherwise
     pending = s.get("held", []) + msgs
     if pending and now - s.get("alert_ts", 0) >= ALERT_GAP_S:
@@ -218,7 +240,9 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance, heal=heal_ngi
 def main():
     dry = "--dry-run" in sys.argv
     env = read_env(HA_ENV)
-    p = {"so": probe_smartoffice(), "office": probe_office_db(env), "auth": probe_authority(env),
+    auth = probe_authority(env)
+    seqs = align_sequences(env, dry) if auth.get("active") == "supabase" else 0
+    p = {"seqs": seqs, "so": probe_smartoffice(), "office": probe_office_db(env), "auth": auth,
          "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills()}
     try:
         state = json.load(open(STATE))

@@ -155,3 +155,10 @@ def test_rejected_photoshoot_bill_can_be_resent_as_a_new_hr_bill(env, monkeypatc
     body2 = body.model_copy(update={"attachment_path": up()})
     second = invoices.bridge_photoshoot(body2, "k" * 32)
     assert not second["existing"] and second["reference_no"] != first["reference_no"] and len(db.tables["hr_invoices"]) == 2
+
+
+def test_duplicate_is_caught_even_for_an_employee_with_no_email(env):
+    noemail = {**EMP, "email": ""}
+    bill(up(), user=noemail)
+    out = bill(up(), user=noemail)
+    assert out["status"] == "pending_verification" and "duplicate" in out["flagged"].lower()

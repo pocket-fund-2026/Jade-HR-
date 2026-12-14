@@ -60,5 +60,19 @@ class Healer(unittest.TestCase):
         self.assertEqual(len(m), 1)                                    # released after the gap
 
 
+class Sequences(unittest.TestCase):
+    def test_a_fixed_counter_is_reported_once(self):
+        s, m, _ = o.decide({"seen": True, "alert_ts": 0}, {**probes(), "seqs": 2}, 100_000, True, BF, HL)
+        self.assertTrue(any("stale reference counter" in x for x in m))
+        s, m, _ = o.decide(s, {**probes(), "seqs": 0}, 200_000, True, BF, HL)
+        self.assertEqual(m, [])
+
+    def test_sql_file_never_lowers_and_names_the_notice(self):
+        sql = open(o.ALIGN_SQL_FILE).read()
+        self.assertIn("setval(r.seq, m, true)", sql)
+        self.assertIn("m > lv OR (m = lv AND NOT called)", sql)   # only raises
+        self.assertNotIn("setval(r.seq, 1", sql)
+
+
 if __name__ == "__main__":
     unittest.main()

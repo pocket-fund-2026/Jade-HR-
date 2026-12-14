@@ -224,7 +224,7 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
     text = extract_text(data, content_type)
 
     mine = (supabase.table("hr_invoices").select("invoice_number,amount,invoice_date,vendor_name,extracted")
-            .eq("vendor_email", emp_email).not_.in_("status", ["verification_rejected", "rejected"]).execute().data or [])
+            .eq("extracted->submitter->>employee_id", user["id"]).not_.in_("status", ["verification_rejected", "rejected"]).execute().data or [])
     mine = [r for r in mine if _is_employee_bill(r)]
     dup = [r for r in mine if (body.bill_number.strip() and r["invoice_number"].strip().lower() == number.lower())
            or (abs(float(r["amount"]) - body.amount) < 0.01 and str(r.get("invoice_date") or "") == str(body.bill_date or "")
