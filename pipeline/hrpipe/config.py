@@ -102,7 +102,7 @@ JOBS = {
         cmd=[PY, f"{ROOT}/bills_chaser.py"], slots=["05:00"], dow={1, 2, 3, 4, 5, 6}, window_min=360, gate=None, idempotent=False,
         max_attempts=3, timeout_s=180, retry_min=15, success_re=r"bills-chaser run finished", log=f"{LOG}/jade-hr-bills-chaser.log",
         parse=[r"(?P<awaiting_review>\d+) awaiting review, (?P<approved_unpaid>\d+) approved unpaid"],
-        enabled=False),  # TURN ON (enabled=MAIL_ENABLED) once /api/invoices/chase is deployed
+        enabled=MAIL_ENABLED),
     # Calls the key read endpoints every 30 min; a 5xx (bad deploy, migration missing on the primary, outage) raises one alert a day per endpoint.
     "console_smoke_check": dict(
         cmd=[PY, f"{ROOT}/console_smoke_check.py"], slots=_every(0, 23, 30), window_min=25, gate=None, idempotent=True, alert_missed=False,
