@@ -162,13 +162,14 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
 
 
 def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, str]], horizon: date,
-             half_days: list[str] | None = None) -> dict:
+             half_days: list[str] | None = None, exempt_days: set[date] | frozenset = frozenset()) -> dict:
     """Walk the whole ledger in date order up to `horizon`.
 
     info: confirmation_date, date_of_joining, exit_date, location.
     ledger_rows: hr_leave_ledger rows (paid) — signed `amount`, `remarks`, `entry_date`.
     leave_ranges: approved Paid Leave (start_date, end_date) of any merged type.
     half_days: dates of approved Half Day leave; each draws 0.5 PL when the balance covers it (12 Dec 2026, HR).
+    exempt_days: closed holidays for this employee: leave booked on one is a paid holiday, not Paid Leave (14 Dec 2026, HR).
     Returns events (each with running `balance`), covered/uncovered leave days
     and the closing balance at the end of `horizon`.
     """
@@ -194,12 +195,13 @@ def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, 
             d += timedelta(days=1)
     from payroll import DIWALI_ALL_STAFF_HOLIDAYS  # a paid holiday for everyone: leave booked on it costs no PL
     for d in leave_days:
-        if d in DIWALI_ALL_STAFF_HOLIDAYS:
+ 
+        if d in DIWALI_ALL_STAFF_HOLIDAYS or d in exempt_days:
             continue
         pending.append({"date": d, "order": 2, "kind": "leave", "amount": -1.0, "desc": "Paid Leave"})
     for hd in half_days or []:
         d = _d(hd)
-        if d is None or d > horizon or d <= ADJUSTED_THROUGH or d in leave_days or d in DIWALI_ALL_STAFF_HOLIDAYS:
+        if d is None or d > horizon or d <= ADJUSTED_THROUGH or d in leave_days or d in DIWALI_ALL_STAFF_HOLIDAYS or d in exempt_days:
             continue
         pending.append({"date": d, "order": 2, "kind": "leave_half", "amount": -0.5, "desc": "Half Day (0.5 Paid Leave)"})
     pending.sort(key=lambda e: (e["date"], e["order"]))
@@ -273,18 +275,30 @@ def _info_from(emp: dict | None, prof: dict | None) -> dict:
     }
 
 
+def _closed_holidays_for(emp: dict | None, holidays: list[dict]) -> frozenset:
+    """Dates this employee's location is closed on (corporate roster: the same rule payroll uses to
+    show a no-punch day as Holiday). Leave booked on one costs no Paid Leave."""
+    from payroll import _holidays_for_employee
+    if not emp or emp.get("employee_category") != "corporate":
+        return frozenset()
+    rows = [h for h in holidays if h.get("day_type") != "anniversary"]
+    return frozenset(d for d, h in _holidays_for_employee(rows, emp.get("location")).items()
+                     if h.get("day_type") in ("closed", "day_off"))
+
+
 def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
     """Everything simulate() needs. employee_ids=None loads the whole roster in
     bulk (a handful of paged queries); a short list is fetched per employee."""
-    ctx = {"ledger": defaultdict(list), "info": {}, "leaves": defaultdict(list), "halves": defaultdict(list)}
+    ctx = {"ledger": defaultdict(list), "info": {}, "leaves": defaultdict(list), "halves": defaultdict(list), "exempt": {}}
     bulk = employee_ids is None or len(employee_ids) > 5
     wanted = set(employee_ids) if employee_ids is not None else None
+    holidays = fetch_all_paged("hr_holidays", "holiday_date,day_type,location", ("id",), lambda q: q)
     if bulk:
         for r in fetch_all_paged("hr_leave_ledger", "employee_id,amount,transaction_type,remarks,entry_date", ("id",),
                                  lambda q: q.eq("leave_type", "paid")):
             if wanted is None or r["employee_id"] in wanted:
                 ctx["ledger"][r["employee_id"]].append(r)
-        emps = {e["id"]: e for e in fetch_all_paged("hr_employees", "id,date_of_joining,location", ("id",), lambda q: q)}
+        emps = {e["id"]: e for e in fetch_all_paged("hr_employees", "id,date_of_joining,location,employee_category", ("id",), lambda q: q)}
         profs = {p["employee_id"]: p for p in fetch_all_paged(
             "hr_employee_profile", "employee_id,confirmation_date,exit_date,employee_status", ("employee_id",), lambda q: q)}
         for r in fetch_all_paged(
@@ -303,15 +317,17 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
                 ctx["halves"][r["employee_id"]].append(r["start_date"])
         for eid in (wanted if wanted is not None else emps.keys()):
             ctx["info"][eid] = _info_from(emps.get(eid), profs.get(eid))
+            ctx["exempt"][eid] = _closed_holidays_for(emps.get(eid), holidays)
     else:
         for eid in employee_ids:
             for r in supabase.table("hr_leave_ledger").select("employee_id,amount,transaction_type,remarks,entry_date") \
                     .eq("employee_id", eid).eq("leave_type", "paid").execute().data or []:
                 ctx["ledger"][eid].append(r)
-            emp = (supabase.table("hr_employees").select("id,date_of_joining,location").eq("id", eid).execute().data or [None])[0]
+            emp = (supabase.table("hr_employees").select("id,date_of_joining,location,employee_category").eq("id", eid).execute().data or [None])[0]
             prof = (supabase.table("hr_employee_profile").select("employee_id,confirmation_date,exit_date,employee_status")
                     .eq("employee_id", eid).execute().data or [None])[0]
             ctx["info"][eid] = _info_from(emp, prof)
+            ctx["exempt"][eid] = _closed_holidays_for(emp, holidays)
             for r in supabase.table("hr_leave_requests").select("start_date,end_date").eq("employee_id", eid) \
                     .in_("leave_type", list(MERGED_TYPES)).eq("status", "approved") \
                     .gt("end_date", ADJUSTED_THROUGH.isoformat()).lte("start_date", horizon.isoformat()).execute().data or []:
@@ -327,7 +343,7 @@ def simulate_for(employee_ids: list[str] | None, horizon: date, ctx: dict | None
     ctx = ctx or load_context(employee_ids, horizon)
     ids = employee_ids if employee_ids is not None else list(ctx["info"].keys())
     return {eid: simulate(ctx["info"].get(eid, {}), ctx["ledger"].get(eid, []), ctx["leaves"].get(eid, []), horizon,
-                         ctx["halves"].get(eid, [])) for eid in ids}
+                         ctx["halves"].get(eid, []), ctx.get("exempt", {}).get(eid, frozenset())) for eid in ids}
 
 
 # ───────────────────────── public helpers used by leave.py ─────────────────────────

@@ -362,6 +362,8 @@ ATTENDANCE_FIXES_EFFECTIVE = date(2026, 10, 23)
 # A single punch is not a day worked (HR, 30 Nov 2026): from this cycle on, a past day with one punch and no approved
 # dispute is loss of pay, exactly as the Attendance Sheet already counts it. Earlier (paid) cycles are untouched.
 SINGLE_PUNCH_LOP_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
+# Leave booked on a closed holiday is the holiday, not Paid Leave (HR, 14 Dec 2026, Dhananjay Singh 8 Nov Diwali).
+CLOSED_HOLIDAY_LEAVE_FREE_FROM = date(2026, 10, 23)
 # Policy "partial-shift rounding": under 6 hours on the clock is not a full day. Applies from
 # the same cycle as the other attendance fixes (23 Oct 2026).
 SHORT_DAY_HALF_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
@@ -1047,7 +1049,10 @@ def compute_daily_attendance(
         # reason; only an admin override (above) can supersede it.
         # Leave booked on the all-staff Diwali holidays is not leave: the day is already a paid
         # holiday (no punches, handled above) or a worked day (punches), so it never shows as leave.
-        on_diwali = d in DIWALI_ALL_STAFF_HOLIDAYS and not is_register_day
+        on_diwali = (d in DIWALI_ALL_STAFF_HOLIDAYS or (
+            is_corporate and holidays.get(d, {}).get("day_type") in ("closed", "day_off")
+            and d >= CLOSED_HOLIDAY_LEAVE_FREE_FROM
+        )) and not is_register_day
         if d in leaves and not on_diwali and leaves[d] == "half_day":
             # Approved Half Day leave: reuses the "half_day" status so the
             # monthly summary pays 0.5 and books 0.5 without-pay.
