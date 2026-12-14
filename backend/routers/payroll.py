@@ -1217,9 +1217,10 @@ def _overlay_late_dispute_days(employee_id: str, daily: list[dict]) -> list[dict
         for d in daily:
             r = by_day.get(str(d["date"])[:10])
             a = act_by.get(r["id"]) if r else None
-            if a and a.get("status_override") in ("present", "half_day") and d.get("status") == "absent":
-                d = {**d, "status": a["status_override"], "late_dispute_approved": True,
-                     "late_dispute_note": "Approved after the pay cycle closed; paid as an arrear"}
+            if a and a.get("status_override") in ("present", "half_day", "weekoff") and d.get("status") == "absent":
+                note = ("Approved as a weekly off after the pay cycle closed; no arrear is raised for this, Accounts to check by hand"
+                        if a["status_override"] == "weekoff" else "Approved after the pay cycle closed; paid as an arrear")
+                d = {**d, "status": a["status_override"], "late_dispute_approved": True, "late_dispute_note": note}
                 if a.get("first_in") and not d.get("first_in"):
                     d["first_in"] = a["first_in"]
                 if a.get("last_out") and not d.get("last_out"):
