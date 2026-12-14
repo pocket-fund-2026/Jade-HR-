@@ -1194,6 +1194,43 @@ def _attendance_for_range(employee: dict, from_date: date, to_date: date) -> lis
     return compute_attendance_for_range(employee, from_date, to_date, punches, overrides, leaves, holidays, wfh_days=wfh_days)
 
 
+def _overlay_late_dispute_days(employee_id: str, daily: list[dict]) -> list[dict]:
+    """DISPLAY ONLY. A dispute filed after its pay cycle closed is paid as an arrear and writes no attendance
+    override (the closed cycle stays untouched), so the day kept reading "absent" with no times. For the
+    employee's attendance view, show such an approved day as it was approved. Payroll and the
+    arrear maths never go through here."""
+    if not daily:
+        return daily
+    try:
+        from routers.disputes import dispute_goes_to_arrears
+        rows = (supabase.table("hr_attendance_disputes").select("id,date,claimed_in,claimed_out,created_at,reason")
+                .eq("employee_id", employee_id).eq("status", "approved")
+                .gte("date", daily[0]["date"]).lte("date", daily[-1]["date"]).execute().data or [])
+        rows = [r for r in rows if dispute_goes_to_arrears(r)]
+        if not rows:
+            return daily
+        acts = (supabase.table("hr_dispute_actions").select("dispute_id,status_override,first_in,last_out,created_at")
+                .in_("dispute_id", [r["id"] for r in rows]).eq("action", "approve").order("created_at").execute().data or [])
+        act_by = {a["dispute_id"]: a for a in acts}
+        by_day = {str(r["date"])[:10]: r for r in rows}
+        out = []
+        for d in daily:
+            r = by_day.get(str(d["date"])[:10])
+            a = act_by.get(r["id"]) if r else None
+            if a and a.get("status_override") in ("present", "half_day") and d.get("status") == "absent":
+                d = {**d, "status": a["status_override"], "late_dispute_approved": True,
+                     "late_dispute_note": "Approved after the pay cycle closed; paid as an arrear"}
+                if a.get("first_in") and not d.get("first_in"):
+                    d["first_in"] = a["first_in"]
+                if a.get("last_out") and not d.get("last_out"):
+                    d["last_out"] = a["last_out"]
+            out.append(d)
+        return out
+    except Exception:
+        logging.exception("late-dispute overlay failed; showing raw attendance")
+        return daily
+
+
 @router.get("/attendance/{employee_id}")
 def attendance_for_employee(
     employee_id: str,
@@ -1205,7 +1242,7 @@ def attendance_for_employee(
         if user["role"] not in CONSOLE_ROLES or not user_can(user, "payroll.view"):
             raise HTTPException(status_code=403, detail="Not authorized")
     employee = _get_active_employee(employee_id)
-    return {"daily": _attendance_for_range(employee, from_date, to_date)}
+    return {"daily": _overlay_late_dispute_days(employee_id, _attendance_for_range(employee, from_date, to_date))}
 
 
 @router.get("/me/attendance")
@@ -1215,7 +1252,7 @@ def my_attendance(
     user: dict = Depends(get_current_user),
 ):
     employee = {**user, **_fetch_compliance_profile(user["id"])}
-    return {"daily": _attendance_for_range(employee, from_date, to_date)}
+    return {"daily": _overlay_late_dispute_days(user["id"], _attendance_for_range(employee, from_date, to_date))}
 
 
 @router.get("/me/payroll")
