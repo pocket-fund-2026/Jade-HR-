@@ -754,6 +754,9 @@ def create_employee(body: EmployeeCreate, notify_joiner: bool = True, user: dict
     return {**_sanitize(new_employee, user_can(user, "salary.view")), "generated_password": generated_password}
 
 
+LEAVER_STATUSES = ("Exited", "Absconded", "Terminated", "Resigned")
+
+
 @router.put("/{employee_id}")
 def update_employee(employee_id: str, body: EmployeeUpdate, notify_joiner: bool = True, user: dict = Depends(require_permission("employees.manage", "policy.manage"))):
     _require_role_grant_allowed(user, body.role)
@@ -776,6 +779,13 @@ def update_employee(employee_id: str, body: EmployeeUpdate, notify_joiner: bool 
 
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
+
+    # A save must never bring a leaver back. Ex-employees (Exited / Absconded / Terminated) kept reappearing as
+    # "Working" when a stale form or an import flipped is_active on; re-activating is a deliberate act with its own endpoint.
+    if updates.get("is_active") is True:
+        prof = (supabase.table("hr_employee_profile").select("employee_status").eq("employee_id", employee_id).limit(1).execute().data or [])
+        if prof and prof[0].get("employee_status") in LEAVER_STATUSES:
+            raise HTTPException(status_code=409, detail=f"This employee is marked {prof[0]['employee_status']}. Use Reactivate if they have really rejoined.")
 
     # Fetch the prior date_of_joining before overwriting it, so the new-joiner
     # email only fires on an actual change (a joining date being SET or

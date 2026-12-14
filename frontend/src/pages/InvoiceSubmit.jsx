@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import api from "../lib/api.js";
 import { friendlyError, withRetry } from "../lib/retry.js";
@@ -6,7 +6,7 @@ import { prepareUpload } from "../lib/upload.js";
 
 const labelCls = "block text-xs font-semibold text-ink/70 mb-1.5";
 const inputCls = "w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500 focus:border-jade-500";
-const EMPTY = { vendor_name: "", vendor_email: "", vendor_phone: "", invoice_number: "", amount: "", invoice_date: "", bill_details: "" };
+const EMPTY = { vendor_name: "", vendor_email: "", vendor_phone: "", invoice_number: "", amount: "", invoice_date: "", bill_details: "", hod_id: "" };
 
 function Shell({ children }) {
   return (
@@ -50,6 +50,8 @@ function Track() {
         <div className="text-sm text-ink/80 bg-manila/40 rounded-sm p-3 space-y-1">
           <p><span className="font-semibold">#{result.reference_no}</span> · Invoice {result.invoice_number}</p>
           <p>Status: <span className="font-semibold text-jade-700">{result.status_label}</span></p>
+          <p>Submitted: {new Date(result.submitted_at).toLocaleDateString()}{result.approved_on ? ` · Approved: ${new Date(result.approved_on).toLocaleDateString()}${result.days_to_approval != null ? ` (${result.days_to_approval} days)` : ""}` : ""}</p>
+          {result.utr && <p>Payment UTR: <span className="font-nums font-semibold text-ink">{result.utr}</span>{result.paid_at ? ` · paid ${new Date(result.paid_at).toLocaleDateString()}` : ""}</p>}
           {(result.verification_note || result.decision_note) && <p>Note: {result.verification_note || result.decision_note}</p>}
         </div>
       )}
@@ -63,7 +65,9 @@ export default function InvoiceSubmit() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(null);
+  const [hods, setHods] = useState([]);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  useEffect(() => { api.get("/api/invoices/hods").then((r) => setHods(r.data)).catch(() => {}); }, []);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -109,6 +113,14 @@ export default function InvoiceSubmit() {
           <div><label htmlFor="inv_invoice_number" className={labelCls}>Invoice number *</label><input id="inv_invoice_number" value={form.invoice_number} onChange={set("invoice_number")} className={inputCls} required /></div>
           <div><label htmlFor="inv_amount" className={labelCls}>Amount (₹, incl. tax) *</label><input type="number" step="0.01" min="0.01" id="inv_amount" value={form.amount} onChange={set("amount")} className={inputCls} required /></div>
           <div><label htmlFor="inv_invoice_date" className={labelCls}>Invoice date</label><input type="date" id="inv_invoice_date" value={form.invoice_date} onChange={set("invoice_date")} className={inputCls} /></div>
+        </div>
+        <div>
+          <label htmlFor="inv_hod" className={labelCls}>Department head who will approve this bill *</label>
+          <select id="inv_hod" value={form.hod_id} onChange={set("hod_id")} className={inputCls} required>
+            <option value="">Select the department head…</option>
+            {hods.map((h) => <option key={h.id} value={h.id}>{h.name}{h.department ? ` · ${h.department}` : ""}</option>)}
+          </select>
+          <p className="text-xs text-ink/60 mt-1">Only this person, JADE HR and Accounts can see your bill.</p>
         </div>
         <div><label htmlFor="inv_bill_details" className={labelCls}>Bill details</label><textarea rows={3} id="inv_bill_details" value={form.bill_details} onChange={set("bill_details")} placeholder="What is this invoice for?" className={inputCls} /></div>
         <div>

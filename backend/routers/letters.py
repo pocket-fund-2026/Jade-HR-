@@ -164,17 +164,16 @@ def create_template(body: LetterTemplateCreate, user: dict = Depends(require_per
 def update_template(
     letter_type: str, body: LetterTemplateUpdate, user: dict = Depends(require_permission("letters.manage"))
 ):
-    resp = (
-        supabase.table("hr_letter_templates")
-        .update({
-            "title": body.title,
-            "body": body.body,
-            "updated_by": user["id"],
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        })
-        .eq("letter_type", letter_type)
-        .execute()
-    )
+    fields = {
+        "title": body.title,
+        "body": body.body,
+        "updated_by": user["id"],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if body.field_order is not None:
+        # Keep only real keys, once each, so a stale or hand-made list can't store junk.
+        fields["field_order"] = [k for i, k in enumerate(body.field_order) if k in _tokens_in(body.body) and k not in body.field_order[:i]]
+    resp = supabase.table("hr_letter_templates").update(fields).eq("letter_type", letter_type).execute()
     if not resp.data:
         raise HTTPException(status_code=404, detail="Unknown letter type")
     return {**resp.data[0], "tokens": _tokens_in(resp.data[0]["body"])}

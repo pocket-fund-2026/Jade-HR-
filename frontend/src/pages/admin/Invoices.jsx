@@ -7,12 +7,12 @@ import { useAuth } from "../../lib/auth.jsx";
 
 import EmptyState from "../../components/EmptyState.jsx";
 const STATUSES = [
-  ["", "All"], ["pending_verification", "To verify"], ["verified", "To approve"], ["approved", "To pay"],
+  ["", "All"], ["pending_verification", "To verify"], ["verified", "With HOD"], ["hod_approved", "To approve"], ["approved", "To pay"],
   ["paid", "Paid"], ["verification_rejected", "Verification rejected"], ["rejected", "Rejected"],
 ];
-const TONE = { verified: "pending", pending_verification: "pending", approved: "approved", paid: "approved", rejected: "rejected", verification_rejected: "rejected" };
+const TONE = { verified: "pending", hod_approved: "pending", pending_verification: "pending", approved: "approved", paid: "approved", rejected: "rejected", verification_rejected: "rejected" };
 const LABEL = {
-  pending_verification: "Awaiting verification", verification_rejected: "Verification rejected", verified: "Awaiting approval",
+  pending_verification: "Awaiting verification", verification_rejected: "Verification rejected", verified: "Awaiting approval", hod_approved: "HOD approved",
   approved: "Approved", rejected: "Rejected", paid: "Paid",
 };
 const money = (n) => `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -52,13 +52,18 @@ function InvoiceDetail({ id, onBack, onChanged }) {
                 <h3 className="font-display text-xl text-ink">{inv.vendor_name}</h3>
                 <p className="text-xs text-ink/70">{inv.vendor_email} · {inv.vendor_phone}</p>
               </div>
-              <StampBadge status={TONE[inv.status]}>{LABEL[inv.status]}</StampBadge>
+              <StampBadge status={TONE[inv.status]}>{inv.status_label || LABEL[inv.status]}</StampBadge>
             </div>
             <dl className="grid grid-cols-2 gap-4 text-sm">
               <div><dt className="text-xs text-ink/60">Invoice number</dt><dd className="text-ink font-nums">{inv.invoice_number}</dd></div>
               <div><dt className="text-xs text-ink/60">Amount</dt><dd className="text-ink font-nums">{money(inv.amount)}</dd></div>
               <div><dt className="text-xs text-ink/60">Invoice date</dt><dd className="text-ink">{inv.invoice_date || "—"}</dd></div>
               <div><dt className="text-xs text-ink/60">Submitted</dt><dd className="text-ink">{new Date(inv.submitted_at).toLocaleString()}</dd></div>
+              {inv.hod_id && <div><dt className="text-xs text-ink/60">Routed to HOD</dt><dd className="text-ink">{inv.hod_name || "—"}</dd></div>}
+              {inv.hod_id && <div><dt className="text-xs text-ink/60">HOD approved</dt><dd className="text-ink">{inv.hod_approved_at ? new Date(inv.hod_approved_at).toLocaleString() : "Pending"}</dd></div>}
+              {inv.hod_id && <div><dt className="text-xs text-ink/60">Accounts approved</dt><dd className="text-ink">{inv.approved_at ? new Date(inv.approved_at).toLocaleString() : "Pending"}</dd></div>}
+              <div><dt className="text-xs text-ink/60">{inv.hod_id ? "Final sign-off" : "Approved"}</dt><dd className="text-ink">{inv.approved_on ? `${new Date(inv.approved_on).toLocaleString()}${inv.days_to_approval != null ? ` (${inv.days_to_approval}d after submission)` : ""}` : "Pending"}</dd></div>
+              {inv.status === "paid" && <div><dt className="text-xs text-ink/60">UTR</dt><dd className="text-ink font-nums">{inv.payment_ref || "—"}</dd></div>}
             </dl>
             {inv.bill_details && <p className="text-sm text-ink/80 whitespace-pre-wrap border-t border-ink/10 pt-3">{inv.bill_details}</p>}
           </div>
@@ -90,16 +95,18 @@ function InvoiceDetail({ id, onBack, onChanged }) {
                 {inv.status !== "verification_rejected" && <button disabled={busy} onClick={() => act("verify", { note }, { passed: false })} className="flex items-center gap-1.5 border border-rust-500 text-rust-500 px-3 py-1.5 rounded-sm text-xs font-semibold"><X size={13} /> Reject verification</button>}
               </div>
             )}
-            {inv.status === "verified" && can("invoices.approve") && (
+            {inv.status === "verified" && inv.hod_id && <p className="text-xs text-ink/70">Waiting for the HOD ({inv.hod_name || "—"}) to approve first.</p>}
+            {((inv.status === "verified" && !inv.hod_id) || inv.status === "hod_approved") && can("invoices.approve") && (
               <div className="flex gap-2 justify-between">
                 <button disabled={busy} onClick={() => act("approve")} className="flex items-center gap-1.5 bg-ledger-800 text-manila px-3 py-1.5 rounded-sm text-xs font-semibold"><Check size={13} /> Approve invoice</button>
                 <button disabled={busy} onClick={() => act("reject")} className="flex items-center gap-1.5 border border-rust-500 text-rust-500 px-3 py-1.5 rounded-sm text-xs font-semibold"><X size={13} /> Reject invoice</button>
               </div>
             )}
-            {["pending_verification", "verification_rejected", "verified"].includes(inv.status) && <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Note or reason</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note / reason (required to reject; the vendor is emailed it)" className={inputCls} /></label>}
-            {inv.status === "approved" && can("invoices.pay") && (
+            {["pending_verification", "verification_rejected", "verified", "hod_approved"].includes(inv.status) && <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Note or reason</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note / reason (required to reject; the vendor is emailed it)" className={inputCls} /></label>}
+            {inv.status === "approved" && inv.hod_id && !inv.final_signoff_at && <p className="text-xs text-ink/70">Waiting for the final sign-off (emailed link). Payment can be marked after it.</p>}
+            {inv.status === "approved" && can("invoices.pay") && (!inv.hod_id || inv.final_signoff_at) && (
               <div className="flex gap-2">
-                <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Payment reference (UTR)</span><input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Payment reference / UTR" className={inputCls} /></label>
+                <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Payment reference (UTR)</span><input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UTR / transaction ID" className={inputCls} required={!!inv.hod_id} /></label>
                 <button disabled={busy} onClick={() => act("pay", { payment_ref: payRef })} className="bg-jade-600 text-white px-3 py-1.5 rounded-sm text-xs font-semibold whitespace-nowrap">Mark paid</button>
               </div>
             )}
@@ -303,14 +310,15 @@ export default function Invoices() {
             <button key={r.id} onClick={() => setOpenId(r.id)} className="text-left bg-paper rounded-sm shadow-card p-4 hover:shadow-md hover:ring-1 hover:ring-jade-500/50 transition">
               <div className="flex items-start justify-between gap-2">
                 <span className="w-8 h-8 rounded-sm bg-jade-50 text-jade-600 flex items-center justify-center flex-shrink-0"><FileText size={16} /></span>
-                <StampBadge status={TONE[r.status]}>{LABEL[r.status]}</StampBadge>
+                <StampBadge status={TONE[r.status]}>{r.status_label || LABEL[r.status]}</StampBadge>
               </div>
               <p className="font-display text-[15px] text-ink mt-2 leading-tight">{r.vendor_name}{["employee_bill", "photoshoot_bill"].includes(r.extracted?.submitter?.kind) && <span className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wide text-jade-700 border border-jade-500/40 rounded-sm px-1.5 py-0.5">{r.extracted.submitter.kind === "photoshoot_bill" ? `Photoshoot · ${r.extracted.submitter.shoot_name || ""}` : `Employee · ${r.extracted.submitter.name}`}</span>}</p>
               <p className="text-xs text-ink/60">{r.extracted?.company_name && r.extracted.company_name !== r.vendor_name ? `${r.extracted.company_name} · ` : ""}Invoice {r.invoice_number} · #{r.reference_no}</p>
               <div className="flex items-end justify-between mt-3">
                 <p className="font-nums text-lg text-ink">{money(r.amount)}</p>
-                <p className="text-[11px] text-ink/55">{new Date(r.submitted_at).toLocaleDateString()}</p>
+                <p className="text-[11px] text-ink/55">{new Date(r.submitted_at).toLocaleDateString()}{r.approved_on ? ` → ${new Date(r.approved_on).toLocaleDateString()}` : ""}</p>
               </div>
+              {r.hod_name && <p className="text-[11px] text-ink/60 mt-1">HOD: {r.hod_name}{r.status === "paid" && r.payment_ref ? ` · UTR ${r.payment_ref}` : ""}</p>}
             </button>
           ))}
         </div>

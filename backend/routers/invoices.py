@@ -7,6 +7,7 @@ import html
 import logging
 import os
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -16,7 +17,7 @@ from auth import require_permission
 from database import maybe_single_data, supabase
 from invoice_check import extract_fields, extract_text, verify
 from auth import get_current_user
-from models import EmployeeBillSubmit, InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload, PhotoshootBill
+from models import EmployeeBillSubmit, FinalSignoff, InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload, PhotoshootBill
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
 log = logging.getLogger("invoices")
@@ -33,10 +34,54 @@ STATUS_LABEL = {
     "pending_verification": "Awaiting verification",
     "verification_rejected": "Verification rejected",
     "verified": "Verified, awaiting approval",
+    "hod_approved": "Approved by the HOD, awaiting Accounts",
     "approved": "Approved, payment pending",
     "rejected": "Rejected",
     "paid": "Paid",
 }
+
+
+APP_URL = os.environ.get("APP_URL", "https://jade-hr.vercel.app")
+FINAL_APPROVER_EMAIL = os.environ.get("INVOICE_FINAL_APPROVER_EMAIL", "")
+
+
+def _label(inv: dict) -> str:
+    """Status text for people. Vendor bills routed to a HOD show the extra stages."""
+    if inv.get("hod_id") and inv["status"] == "approved":
+        return "Paid" if inv.get("paid_at") else ("Approved, payment pending" if inv.get("final_signoff_at") else "Approved by Accounts, awaiting final sign-off")
+    return STATUS_LABEL[inv["status"]]
+
+
+def _chain(inv: dict) -> bool:
+    """True for vendor bills routed to a HOD: they need HOD -> Accounts -> final sign-off before payment."""
+    return bool(inv.get("hod_id"))
+
+
+def _fully_approved_at(inv: dict) -> str | None:
+    return inv.get("final_signoff_at") if _chain(inv) else inv.get("approved_at")
+
+
+def _days_to_approval(inv: dict) -> int | None:
+    done, start = _fully_approved_at(inv), inv.get("submitted_at")
+    if not done or not start:
+        return None
+    try:
+        return (datetime.fromisoformat(done) - datetime.fromisoformat(start)).days
+    except ValueError:
+        return None
+
+
+def _final_approver_email() -> str:
+    if FINAL_APPROVER_EMAIL:
+        return FINAL_APPROVER_EMAIL
+    try:
+        rows = (supabase.table("hr_employees").select("email").eq("is_active", True).ilike("first_name", "nehal%").execute().data or [])
+        for r in rows:
+            if r.get("email"):
+                return r["email"]
+    except Exception:
+        pass
+    return ACCOUNTING_EMAIL
 
 
 def _log(invoice_id: str, action: str, actor: dict | None, note: str = "") -> None:
@@ -116,6 +161,7 @@ def submit_invoice(body: InvoiceSubmit):
         raise HTTPException(status_code=400, detail="Enter a valid amount")
     if not re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]+\.(pdf|png|jpg|webp)", body.attachment_path):
         raise HTTPException(status_code=400, detail="Attach the invoice (PDF or image) before submitting")
+    hod = _find_hod(body.hod_id)
 
     ext = body.attachment_path.rsplit(".", 1)[-1]
     content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
@@ -144,6 +190,7 @@ def submit_invoice(body: InvoiceSubmit):
         "attachment_type": content_type, "extracted": extracted, "status": status,
         "verification_source": "auto", "verification_checks": outcome["checks"],
         "verification_note": failed if status == "verification_rejected" else "",
+        "hod_id": hod["id"],
     }
     try:
         inv = supabase.table("hr_invoices").insert(row).execute().data[0]
@@ -161,7 +208,36 @@ def submit_invoice(body: InvoiceSubmit):
         _mail(email, f"Invoice {number} received (ref #{ref})",
               [f"Hello {name},", "", f"We have received invoice {number} for {body.amount:,.2f}.",
                f"Your reference number is #{ref}. You can track it from the submission page."])
+        if status == "verified":
+            _notify_hod(inv, hod)
     return {"reference_no": ref, "status": status, "status_label": STATUS_LABEL[status], "reason": failed if status == "verification_rejected" else ""}
+
+
+def _find_hod(hod_id: str | None) -> dict:
+    if not hod_id:
+        raise HTTPException(status_code=400, detail="Choose the department head this bill is for")
+    emp = maybe_single_data(supabase.table("hr_employees").select("id,first_name,last_name,email,is_active").eq("id", hod_id).maybe_single().execute())
+    prof = maybe_single_data(supabase.table("hr_employee_profile").select("head_of_department").eq("employee_id", hod_id).maybe_single().execute())
+    if not emp or not emp.get("is_active") or not (prof or {}).get("head_of_department"):
+        raise HTTPException(status_code=400, detail="Choose the department head this bill is for")
+    return emp
+
+
+def _notify_hod(inv: dict, hod: dict) -> None:
+    """Tell the routed HOD a bill is waiting. Sent once the bill is verified (not while it is waiting on verification)."""
+    if hod.get("email"):
+        _mail(hod["email"], f"Vendor bill for your approval: {inv['vendor_name']}, {float(inv['amount']):,.2f} (ref #{inv['reference_no']})",
+              [f"Hello {hod.get('first_name', '')},", "", *_summary(inv),
+               "", f"Open the HRMS and go to Bills to approve ({APP_URL}/employee/bill-approvals) to approve or reject it."])
+
+
+@router.get("/hods")
+def list_hods():
+    """Public — the dropdown on the vendor form. Names and departments only."""
+    emps = supabase.table("hr_employees").select("id,first_name,last_name,department").eq("is_active", True).execute().data or []
+    heads = {p["employee_id"] for p in (supabase.table("hr_employee_profile").select("employee_id").eq("head_of_department", True).execute().data or [])}
+    out = [{"id": e["id"], "name": f"{e['first_name']} {e.get('last_name') or ''}".strip(), "department": e.get("department") or ""} for e in emps if e["id"] in heads]
+    return sorted(out, key=lambda h: (h["department"].lower(), h["name"].lower()))
 
 
 @router.get("/track")
@@ -170,13 +246,18 @@ def track_invoice(reference_no: int = Query(...), email: str = Query(...)):
     email they submitted with (so refs can't be enumerated by strangers)."""
     row = maybe_single_data(
         supabase.table("hr_invoices")
-        .select("reference_no,invoice_number,amount,status,verification_note,decision_note,submitted_at,paid_at,vendor_email")
+        .select("reference_no,invoice_number,amount,status,verification_note,decision_note,submitted_at,approved_at,paid_at,payment_ref,vendor_email,hod_id,hod_approved_at,final_signoff_at")
         .eq("reference_no", reference_no).maybe_single().execute()
     )
     if not row or row["vendor_email"].lower() != email.strip().lower():
         raise HTTPException(status_code=404, detail="No invoice found for that reference and email")
     row.pop("vendor_email")
-    row["status_label"] = STATUS_LABEL[row["status"]]
+    row["status_label"] = _label(row)
+    row["approved_on"] = _fully_approved_at(row)
+    row["days_to_approval"] = _days_to_approval(row)
+    row["utr"] = row["payment_ref"] if row["status"] == "paid" else ""   # the vendor can verify the payment themselves
+    for k in ("hod_id", "final_signoff_at", "payment_ref"):
+        row.pop(k, None)
     return row
 
 
@@ -285,7 +366,15 @@ def bill_categories(user: dict = Depends(get_current_user)):
 
 # ── Accounting side ─────────────────────────────────────────────────────────
 
-LIST_COLS = "id,reference_no,vendor_name,vendor_email,invoice_number,amount,invoice_date,status,submitted_at,extracted,attachment_type,approved_at,paid_at"
+LIST_COLS = "id,reference_no,vendor_name,vendor_email,invoice_number,amount,invoice_date,status,submitted_at,extracted,attachment_type,approved_at,paid_at,payment_ref,hod_id,hod_approved_at,final_signoff_at"
+
+
+def _hod_names(rows: list[dict]) -> dict:
+    ids = list({r["hod_id"] for r in rows if r.get("hod_id")})
+    if not ids:
+        return {}
+    emps = supabase.table("hr_employees").select("id,first_name,last_name").in_("id", ids).execute().data or []
+    return {e["id"]: f"{e['first_name']} {e.get('last_name') or ''}".strip() for e in emps}
 
 
 @router.get("")
@@ -299,6 +388,10 @@ def list_invoices(
     if status:
         query = query.eq("status", status)
     rows = query.execute().data or []
+    names = _hod_names(rows)
+    for r in rows:
+        r["status_label"], r["hod_name"] = _label(r), names.get(r.get("hod_id"), "")
+        r["approved_on"], r["days_to_approval"] = _fully_approved_at(r), _days_to_approval(r)
     if q:
         needle = q.strip().lower()
         rows = [
@@ -412,13 +505,105 @@ def chase_bills(dry_run: bool = Query(default=False), user: dict = Depends(requi
     return {"awaiting_review": len(review), "approved_unpaid": len(unpaid), "emailed": (not dry_run) and bool(review or unpaid), "dry_run": dry_run}
 
 
+# ── HOD: the routed department head reviews vendor bills sent to them (first approval) ──────────────
+
+HOD_COLS = "id,reference_no,vendor_name,invoice_number,amount,invoice_date,bill_details,status,submitted_at,hod_approved_at,decision_note,attachment_path,hod_id"
+
+
+def _hod_load(invoice_id: str, user: dict) -> dict:
+    inv = maybe_single_data(supabase.table("hr_invoices").select("*").eq("id", invoice_id).maybe_single().execute())
+    if not inv or inv.get("hod_id") != user["id"]:   # a bill that is not yours does not exist for you
+        raise HTTPException(status_code=404, detail="Bill not found")
+    return inv
+
+
+@router.get("/hod/queue")
+def hod_queue(user: dict = Depends(get_current_user)):
+    rows = (supabase.table("hr_invoices").select(HOD_COLS).eq("hod_id", user["id"]).not_.in_("status", ["verification_rejected", "pending_verification"])
+            .order("submitted_at", desc=True).limit(200).execute().data or [])
+    for r in rows:
+        r["status_label"], r["attachment_url"] = _label(r), _signed_url(r.pop("attachment_path"))
+        r["can_decide"] = r["status"] == "verified"
+        r.pop("hod_id")
+    return rows
+
+
+@router.post("/hod/{invoice_id}/approve")
+def hod_approve(invoice_id: str, body: InvoiceDecision, user: dict = Depends(get_current_user)):
+    inv = _hod_load(invoice_id, user)
+    if inv["status"] != "verified":
+        raise HTTPException(status_code=409, detail=f"Cannot approve a bill that is '{_label(inv)}'")
+    out = _update(invoice_id, {"status": "hod_approved", "hod_decided_by": user["id"], "hod_approved_at": _now(), "decision_note": body.note.strip()}, "verified")
+    _log(invoice_id, "hod_approved", user, body.note)
+    _mail(ACCOUNTING_EMAIL, f"Vendor bill approved by the HOD: {inv['vendor_name']} #{inv['reference_no']}",
+          [*_summary(inv), f"HOD: {user.get('first_name', '')} {user.get('last_name') or ''}".strip(), f"Note: {body.note.strip() or '—'}", "",
+           "Please review and approve it under Invoices in the HR console."])
+    return {"status": out["status"], "status_label": _label(out)}
+
+
+@router.post("/hod/{invoice_id}/reject")
+def hod_reject(invoice_id: str, body: InvoiceDecision, user: dict = Depends(get_current_user)):
+    inv = _hod_load(invoice_id, user)
+    if inv["status"] != "verified":
+        raise HTTPException(status_code=409, detail=f"Cannot reject a bill that is '{_label(inv)}'")
+    if not body.note.strip():
+        raise HTTPException(status_code=400, detail="Give a reason for rejecting")
+    out = _update(invoice_id, {"status": "rejected", "hod_decided_by": user["id"], "decision_note": body.note.strip()}, "verified")
+    _log(invoice_id, "hod_rejected", user, body.note)
+    _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved (ref #{inv['reference_no']})",
+          [f"Hello {inv['vendor_name']},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
+    return {"status": out["status"], "status_label": _label(out)}
+
+
+# ── Final sign-off by emailed link (Nehal sir). The unguessable token is the credential. ────────────
+
+def _by_token(token: str) -> dict:
+    inv = maybe_single_data(supabase.table("hr_invoices").select("*").eq("final_token", token).maybe_single().execute()) if len(token) >= 20 else None
+    if not inv:
+        raise HTTPException(status_code=404, detail="This sign-off link is not valid")
+    return inv
+
+
+@router.get("/signoff/{token}")
+def signoff_view(token: str):
+    inv = _by_token(token)
+    return {"reference_no": inv["reference_no"], "vendor_name": inv["vendor_name"], "invoice_number": inv["invoice_number"], "amount": inv["amount"],
+            "invoice_date": inv.get("invoice_date"), "bill_details": inv.get("bill_details"), "submitted_at": inv["submitted_at"],
+            "hod_approved_at": inv.get("hod_approved_at"), "approved_at": inv.get("approved_at"), "attachment_url": _signed_url(inv["attachment_path"]),
+            "status": inv["status"], "status_label": _label(inv), "signed_off": bool(inv.get("final_signoff_at")), "signed_off_at": inv.get("final_signoff_at")}
+
+
+@router.post("/signoff/{token}")
+def signoff_decide(token: str, body: FinalSignoff):
+    inv = _by_token(token)
+    if inv["status"] != "approved" or inv.get("final_signoff_at") or inv.get("paid_at"):
+        raise HTTPException(status_code=409, detail="This bill has already been decided")
+    who = body.name.strip() or "Final approver"
+    if body.approve:
+        out = _update(invoice_id := inv["id"], {"final_signoff_at": _now(), "final_signoff_by": who}, "approved")
+        _log(invoice_id, "final_signoff", None, f"{who}. {body.note}".strip())
+        _mail(ACCOUNTING_EMAIL, f"Final sign-off given: {inv['vendor_name']} #{inv['reference_no']} is ready to pay",
+              [*_summary(inv), f"Signed off by: {who}", f"Note: {body.note.strip() or '—'}", "", "Please pay it and record the UTR under Invoices in the HR console."])
+        return {"status": "signed_off"}
+    if not body.note.strip():
+        raise HTTPException(status_code=400, detail="Give a reason for rejecting")
+    _update(inv["id"], {"status": "rejected", "final_signoff_by": who, "decision_note": body.note.strip()}, "approved")
+    _log(inv["id"], "final_rejected", None, f"{who}. {body.note}".strip())
+    _mail(ACCOUNTING_EMAIL, f"Final sign-off refused: {inv['vendor_name']} #{inv['reference_no']}", [*_summary(inv), f"Refused by: {who}", f"Reason: {body.note.strip()}"])
+    _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved (ref #{inv['reference_no']})",
+          [f"Hello {inv['vendor_name']},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
+    return {"status": "rejected"}
+
+
 @router.get("/{invoice_id}")
 def get_invoice(invoice_id: str, user: dict = Depends(require_permission("invoices.view"))):
     inv = maybe_single_data(supabase.table("hr_invoices").select("*").eq("id", invoice_id).maybe_single().execute())
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     events = supabase.table("hr_invoice_events").select("*").eq("invoice_id", invoice_id).order("created_at").execute().data or []
-    return {**inv, "attachment_url": _signed_url(inv["attachment_path"]), "events": events, "status_label": STATUS_LABEL[inv["status"]]}
+    inv.pop("final_token", None)
+    return {**inv, "attachment_url": _signed_url(inv["attachment_path"]), "events": events, "status_label": _label(inv),
+            "hod_name": _hod_names([inv]).get(inv.get("hod_id"), ""), "approved_on": _fully_approved_at(inv), "days_to_approval": _days_to_approval(inv)}
 
 
 def _not_own(inv: dict, user: dict) -> None:
@@ -466,6 +651,10 @@ def manual_verify(invoice_id: str, body: InvoiceDecision, passed: bool = Query(.
         "verification_note": "" if passed else body.note.strip(),
     }, inv["status"])
     _log(invoice_id, "verified_manually" if passed else "verification_rejected", user, body.note)
+    if passed and _chain(inv) and inv["status"] != "verified":
+        hod = maybe_single_data(supabase.table("hr_employees").select("id,first_name,email").eq("id", inv["hod_id"]).maybe_single().execute())
+        if hod:
+            _notify_hod(inv, hod)
     if not passed:
         _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} could not be verified (ref #{inv['reference_no']})",
               [f"Hello {inv['vendor_name']},", "", f"We could not verify invoice {inv['invoice_number']}.", f"Reason: {body.note.strip()}", "",
@@ -475,10 +664,20 @@ def manual_verify(invoice_id: str, body: InvoiceDecision, passed: bool = Query(.
 
 @router.post("/{invoice_id}/approve")
 def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(require_permission("invoices.approve"))):
-    inv = _load(invoice_id, {"verified"}, "approve", user)  # verification always comes first
+    inv = _load(invoice_id, {"verified", "hod_approved"}, "approve", user)  # verification always comes first
+    approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
+    if _chain(inv):
+        if inv["status"] != "hod_approved":
+            raise HTTPException(status_code=409, detail="The HOD has to approve this bill first")
+        token = secrets.token_urlsafe(32)
+        out = _update(invoice_id, {"status": "approved", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip(), "final_token": token}, "hod_approved")
+        _log(invoice_id, "approved", user, body.note)
+        _mail(_final_approver_email(), f"Final sign-off needed: {inv['vendor_name']}, {float(inv['amount']):,.2f} (ref #{inv['reference_no']})",
+              [*_summary(inv), f"Approved by the HOD and by Accounts ({approver}).", f"Note: {body.note.strip() or '—'}", "",
+               f"Review and give your final sign-off here: {APP_URL}/invoices/signoff/{token}"])
+        return {k: v for k, v in out.items() if k != "final_token"}
     out = _update(invoice_id, {"status": "approved", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip()}, "verified")
     _log(invoice_id, "approved", user, body.note)
-    approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
     _mail(ACCOUNTING_EMAIL, f"Invoice approved for payment — {inv['vendor_name']} #{inv['reference_no']}",
           [*_summary(inv), f"Approved by: {approver}", f"Note: {body.note.strip() or '—'}", "", "Please arrange payment and mark it paid in the HR console."])
     if _is_employee_bill(inv):
@@ -490,10 +689,10 @@ def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends
 
 @router.post("/{invoice_id}/reject")
 def reject_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(require_permission("invoices.approve"))):
-    inv = _load(invoice_id, {"verified"}, "reject", user)
+    inv = _load(invoice_id, {"verified", "hod_approved"}, "reject", user)
     if not body.note.strip():
         raise HTTPException(status_code=400, detail="Give a reason for rejecting")
-    out = _update(invoice_id, {"status": "rejected", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip()}, "verified")
+    out = _update(invoice_id, {"status": "rejected", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip()}, inv["status"])
     _log(invoice_id, "rejected", user, body.note)
     approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
     _mail(ACCOUNTING_EMAIL, f"Invoice rejected — {inv['vendor_name']} #{inv['reference_no']}",
@@ -506,9 +705,14 @@ def reject_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(
 @router.post("/{invoice_id}/pay")
 def mark_paid(invoice_id: str, body: InvoicePay, user: dict = Depends(require_permission("invoices.pay"))):
     inv = _load(invoice_id, {"approved"}, "mark as paid", user)
+    if _chain(inv):
+        if not inv.get("final_signoff_at"):
+            raise HTTPException(status_code=409, detail="Final sign-off is still pending. Payment can be marked once it is given.")
+        if not body.payment_ref.strip():
+            raise HTTPException(status_code=400, detail="Enter the UTR / transaction ID of the payment")
     out = _update(invoice_id, {"status": "paid", "paid_by": user["id"], "paid_at": _now(), "payment_ref": body.payment_ref.strip()}, "approved")
     _log(invoice_id, "paid", user, f"Payment ref: {body.payment_ref.strip() or '—'}" + (f". {body.note}" if body.note else ""))
     _mail(inv["vendor_email"], f"Payment made for invoice {inv['invoice_number']} (ref #{inv['reference_no']})",
           [f"Hello {_who(inv)},", "", f"Payment for invoice {inv['invoice_number']} ({float(inv['amount']):,.2f}) has been made.",
-           f"Payment reference: {body.payment_ref.strip() or '—'}"])
+           f"Payment reference (UTR): {body.payment_ref.strip() or '—'}"])
     return out

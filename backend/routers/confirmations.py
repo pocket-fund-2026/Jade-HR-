@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from auth import require_permission
+from auth import get_current_user, get_permission_overrides, require_permission
 from database import supabase
 
 router = APIRouter(prefix="/api/confirmations", tags=["confirmations"])
@@ -195,3 +195,66 @@ def backfill_apply(body: BackfillApply, user: dict = Depends(require_permission(
             upd["probation_completion_date"] = r["proposed_confirmation_date"]
         supabase.table("hr_employee_profile").upsert(upd, on_conflict="employee_id").execute()
     return {"confirmed": len(todo), "skipped": len(wanted) - len(todo)}
+
+
+# ---- Pop-up notices: recently confirmed employees, shown until acknowledged ----------
+NOTICE_WINDOW_DAYS = 45
+
+
+def _is_notice_recipient(user: dict) -> bool:
+    """Only people explicitly granted 'confirmations.notify' (per-person override); not every
+    accounts login, so the pop-up never nags people who don't act on confirmations."""
+    return user.get("role") in ("hr", "accounts") and bool(get_permission_overrides(user["id"]).get("confirmations.notify"))
+
+
+@router.get("/notices")
+def my_confirmation_notices(user: dict = Depends(get_current_user)):
+    if not _is_notice_recipient(user):
+        return []
+    since = (date.today() - timedelta(days=NOTICE_WINDOW_DAYS)).isoformat()
+    profiles = (
+        supabase.table("hr_employee_profile").select("employee_id,confirmation_date")
+        .gte("confirmation_date", since).lte("confirmation_date", date.today().isoformat()).execute().data
+    ) or []
+    if not profiles:
+        return []
+    acked = {
+        (a["employee_id"], a["confirmed_on"])
+        for a in (supabase.table("hr_confirmation_acks").select("employee_id,confirmed_on").eq("user_id", user["id"]).execute().data or [])
+    }
+    pending = [p for p in profiles if (p["employee_id"], p["confirmation_date"]) not in acked]
+    if not pending:
+        return []
+    emps = {
+        e["id"]: e for e in (
+            supabase.table("hr_employees").select("id,employee_code,first_name,last_name,department,designation,location,is_active")
+            .in_("id", [p["employee_id"] for p in pending]).execute().data or []
+        )
+    }
+    out = []
+    for p in sorted(pending, key=lambda r: r["confirmation_date"]):
+        e = emps.get(p["employee_id"])
+        if not e or not e.get("is_active"):
+            continue
+        out.append({
+            "employee_id": e["id"], "employee_code": e["employee_code"],
+            "name": f"{e['first_name']} {e.get('last_name') or ''}".strip(),
+            "department": e.get("department"), "designation": e.get("designation"), "location": e.get("location"),
+            "confirmed_on": p["confirmation_date"],
+        })
+    return out
+
+
+@router.post("/notices/{employee_id}/ack")
+def ack_confirmation_notice(employee_id: str, user: dict = Depends(get_current_user)):
+    if not _is_notice_recipient(user):
+        raise HTTPException(status_code=403, detail="Not a confirmation notice recipient")
+    rows = supabase.table("hr_employee_profile").select("confirmation_date").eq("employee_id", employee_id).limit(1).execute().data or []
+    confirmed_on = rows[0].get("confirmation_date") if rows else None
+    if not confirmed_on:
+        raise HTTPException(status_code=404, detail="This employee has no confirmation date")
+    supabase.table("hr_confirmation_acks").upsert(
+        {"employee_id": employee_id, "user_id": user["id"], "confirmed_on": confirmed_on},
+        on_conflict="employee_id,user_id,confirmed_on",
+    ).execute()
+    return {"ok": True}

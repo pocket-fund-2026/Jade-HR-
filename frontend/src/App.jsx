@@ -12,6 +12,7 @@ import Login from "./pages/Login.jsx";
 import { ForgotPassword, ResetPassword } from "./pages/PasswordRecovery.jsx";
 import Onboarding from "./pages/Onboarding.jsx";
 import InvoiceSubmit from "./pages/InvoiceSubmit.jsx";
+import InvoiceSignoff from "./pages/InvoiceSignoff.jsx";
 import Setup from "./pages/Setup.jsx";
 
 // Shown exactly once, ever, per policy version, after a successful login,
@@ -90,6 +91,7 @@ const LeaveEntry = lazyWithReload(() => import("./pages/admin/LeaveEntry.jsx"));
 const MyLeave = lazyWithReload(() => import("./pages/admin/MyLeave.jsx"));
 const MyAbsence = lazyWithReload(() => import("./pages/admin/MyAbsence.jsx"));
 const MyBills = lazyWithReload(() => import("./pages/MyBills.jsx"));
+const HodBills = lazyWithReload(() => import("./pages/HodBills.jsx"));
 const MyPayslip = lazyWithReload(() => import("./pages/admin/MyPayslip.jsx"));
 const PayslipApprovals = lazyWithReload(() => import("./pages/admin/PayslipApprovals.jsx"));
 const Letters = lazyWithReload(() => import("./pages/admin/Letters.jsx"));
@@ -265,6 +267,7 @@ export default function App() {
           <Route path="/setup" element={<Setup />} />
           <Route path="/onboarding/new" element={<Onboarding />} />
           <Route path="/invoices/submit" element={<InvoiceSubmit />} />
+          <Route path="/invoices/signoff/:token" element={<InvoiceSignoff />} />
           <Route path="/sign/:token" element={<SignLetter />} />
           <Route path="/exit-signoff/:token" element={<ExitSignoffLink />} />
 
@@ -346,6 +349,7 @@ export default function App() {
             <Route path="my-absence" element={<MyAbsence />} />
             <Route path="my-payslip" element={<MyPayslip />} />
             <Route path="my-bills" element={<MyBills />} />
+            <Route path="bill-approvals" element={<HodBills />} />
             <Route path="payslip-approvals" element={<RequirePermission anyOf={["payslip_approvals.manage"]}><PayslipApprovals /></RequirePermission>} />
             <Route path="letters" element={<RequirePermission anyOf={["letters.generate", "letters.manage"]}><Letters /></RequirePermission>} />
             <Route path="data-readiness" element={<RequirePermission anyOf={["data_readiness.view"]}><DataReadiness /></RequirePermission>} />
@@ -397,6 +401,7 @@ export default function App() {
             <Route path="tax-declaration" element={<TaxDeclaration />} />
             <Route path="my-payslip" element={<EmployeeMyPayslip />} />
             <Route path="my-bills" element={<MyBills />} />
+            <Route path="bill-approvals" element={<HodBills />} />
             <Route path="my-onboarding" element={<EmployeeMyOnboarding />} />
             <Route path="policy" element={<PolicyDocument scope="employee" />} />
             <Route path="department" element={<DeptHead />} />

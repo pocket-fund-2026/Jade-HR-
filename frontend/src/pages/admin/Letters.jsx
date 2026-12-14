@@ -463,7 +463,16 @@ function TemplateEditor({ template, onClose, onSaved, onDeleted, templates = [] 
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
-  const tokens = useMemo(() => [...new Set([...body.matchAll(TOKEN_RE)].map((m) => m[1]))], [body]);
+  const tokens = useMemo(() => [...new Set([...body.matchAll(TOKEN_RE)].map((m) => m[1]))].filter((t) => t !== "clauses"), [body]);
+  // Order HR wants the input fields filled in. null = untouched (default order, nothing sent on save).
+  const [fieldOrder, setFieldOrder] = useState(null);
+  const orderedTokens = useMemo(() => {
+    const saved = fieldOrder ?? template?.field_order ?? [];
+    return [...tokens].sort((a, b) => {
+      const ia = saved.indexOf(a), ib = saved.indexOf(b);
+      return (ia === -1 ? 1e6 : ia) - (ib === -1 ? 1e6 : ib);
+    });
+  }, [tokens, fieldOrder, template]);
   // Fields HR can insert: the standard ones plus any custom field already used in this letter.
   const insertable = useMemo(() => [
     ...FIELD_OPTIONS,
@@ -489,7 +498,7 @@ function TemplateEditor({ template, onClose, onSaved, onDeleted, templates = [] 
         const { data } = await api.post("/api/letters/templates", { letter_type: letterType, title, body });
         onSaved(data, true);
       } else {
-        const { data } = await api.put(`/api/letters/templates/${template.letter_type}`, { title, body });
+        const { data } = await api.put(`/api/letters/templates/${template.letter_type}`, { title, body, ...(fieldOrder ? { field_order: fieldOrder } : {}) });
         onSaved(data, false);
       }
     } catch (err) {
@@ -553,6 +562,20 @@ function TemplateEditor({ template, onClose, onSaved, onDeleted, templates = [] 
         <RichTextEditor value={body} onChange={setBody} fields={insertable} />
         {tokens.length > 0 && (
           <p className="text-xs text-ink/70 mt-2">Tokens found: {tokens.join(", ")}</p>
+        )}
+        {orderedTokens.length > 1 && (
+          <div className="mt-4 border border-ink/10 rounded-sm p-3">
+            <p className="text-xs font-semibold text-ink/80">Order of the input fields</p>
+            <p className="text-[11px] text-ink/60 mb-2">Drag the grip (or use the arrows) to set the order HR fills these in when issuing this letter. Fields stay inside their section.</p>
+            <SortableList
+              as="ol" className="grid sm:grid-cols-2 gap-1.5" items={orderedTokens} getKey={(t) => t} onReorder={setFieldOrder}
+              renderItem={(t, i, handle) => (
+                <div className="flex items-center gap-2 rounded-sm border border-ink/10 bg-paper px-2 py-1 text-xs text-ink">
+                  {handle}<span className="truncate">{TOKEN_LABELS[t] || t.replace(/_/g, " ")}</span>
+                </div>
+              )}
+            />
+          </div>
         )}
         {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mt-3">{error}</p>}
         <div className="flex justify-between items-center mt-4">
@@ -746,14 +769,18 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
   const groups = useMemo(() => {
     const placed = new Set();
     const out = TOKEN_GROUPS.map((g) => {
+      const order = template.field_order || [];
       const keys = g.keys.filter((k) => template.tokens.includes(k));
+      if (order.length) keys.sort((a, b) => (order.indexOf(a) === -1 ? 1e6 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 1e6 : order.indexOf(b)));
       keys.forEach((k) => placed.add(k));
       return { ...g, keys };
     });
     const rest = template.tokens.filter((t) => !placed.has(t));
+    const ord = template.field_order || [];
+    if (ord.length) rest.sort((a, b) => (ord.indexOf(a) === -1 ? 1e6 : ord.indexOf(a)) - (ord.indexOf(b) === -1 ? 1e6 : ord.indexOf(b)));
     if (rest.length) out.splice(out.length - 1, 0, { title: "Other details", keys: rest });
     return out.filter((g) => g.keys.length);
-  }, [template.tokens]);
+  }, [template.tokens, template.field_order]);
 
   const missing = template.tokens.filter((t) => !(fieldValues[t] || "").trim());
 

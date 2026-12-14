@@ -8,6 +8,7 @@ import Avatar from "../../components/Avatar.jsx";
 import ChangePasswordModal from "../../components/ChangePasswordModal.jsx";
 import { hasUnseenSignoff } from "../../lib/exitPopup.js";
 import ExitSignoffModal from "../../components/ExitSignoffModal.jsx";
+import ConfirmationNoticeModal from "../../components/ConfirmationNoticeModal.jsx";
 import PendingSignaturesModal from "../../components/PendingSignaturesModal.jsx";
 import NotificationBell, { NotificationToasts } from "../../components/NotificationCenter.jsx";
 import { ConfirmProvider } from "../../components/ConfirmDialog.jsx";
@@ -82,6 +83,7 @@ const navItems = [
   { to: "/admin/my-absence", label: "My work absence", icon: Briefcase, group: "My account & team" },
   { to: "/admin/my-payslip", label: "My payslip", icon: Receipt, group: "My account & team" },
   { to: "/admin/my-bills", label: "My bills", icon: ReceiptText, group: "My account & team" },
+  { to: "/admin/bill-approvals", label: "Bills to approve", icon: ReceiptText, group: "My account & team", requiresHead: true },
   { to: "/admin/help", label: "Help", icon: HelpCircle, group: "My account & team" },
 
   // Console administration
@@ -574,6 +576,7 @@ export default function AdminLayout() {
           />
           </div>
           <PendingSignaturesModal />
+          <ConfirmationNoticeModal />
         </ConfirmProvider>
       </main>
       <AskHRLauncher />

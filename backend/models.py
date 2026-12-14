@@ -613,6 +613,7 @@ class TaxDeclarationSave(BaseModel):
 class LetterTemplateUpdate(BaseModel):
     title: str
     body: str
+    field_order: Optional[list[str]] = None   # only sent when HR re-ordered the input fields
 
 
 class LetterTemplateCreate(BaseModel):
@@ -1018,6 +1019,13 @@ class InvoiceSubmit(BaseModel):
     invoice_date: Optional[date] = None
     bill_details: str = ""
     attachment_path: str
+    hod_id: Optional[str] = None       # the HOD this vendor bill is routed to
+
+
+class FinalSignoff(BaseModel):
+    approve: bool = True
+    note: str = ""
+    name: str = ""
 
 
 class EmployeeBillSubmit(BaseModel):

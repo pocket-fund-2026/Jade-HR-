@@ -7,7 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 import email_service
-from models import InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload
+from models import FinalSignoff, InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload
 from routers import invoices
 
 DOC = "ACME Textiles Pvt Ltd\nInvoice No: INV_2026_0042\nGrand Total Rs. 11,800.00"
@@ -83,6 +83,10 @@ def env(monkeypatch):
     monkeypatch.setattr(invoices, "extract_text", lambda data, ct: data.decode() if ct == "application/pdf" else "")
     monkeypatch.setattr(email_service, "send_email_detailed", lambda to, subject, body, **k: sent.append((to, subject, body)) or (True, None))
     monkeypatch.setattr(invoices, "ACCOUNTING_EMAIL", "accounts@example.com")
+    monkeypatch.setattr(invoices, "FINAL_APPROVER_EMAIL", "nehal@example.com")
+    db.tables["hr_employees"] = [{"id": "h1", "first_name": "Hema", "last_name": "Desai", "email": "hema@example.com", "is_active": True, "department": "Design"},
+                                 {"id": "x1", "first_name": "Not", "last_name": "Head", "email": "x@example.com", "is_active": True, "department": "Design"}]
+    db.tables["hr_employee_profile"] = [{"employee_id": "h1", "head_of_department": True}, {"employee_id": "x1", "head_of_department": False}]
     return db, sent
 
 
@@ -90,29 +94,96 @@ def upload(text=DOC, ct="application/pdf"):
     return invoices.upload_attachment(OnboardingUpload(filename="x", content_type=ct, content_base64=base64.b64encode(text.encode()).decode()))["path"]
 
 
-def submit(path, number="INV_2026_0042", amount=11800, email="v@acme.com"):
-    return invoices.submit_invoice(InvoiceSubmit(vendor_name="ACME", vendor_email=email, vendor_phone="999", invoice_number=number, amount=amount, attachment_path=path))
+def submit(path, number="INV_2026_0042", amount=11800, email="v@acme.com", hod="h1"):
+    return invoices.submit_invoice(InvoiceSubmit(vendor_name="ACME", vendor_email=email, vendor_phone="999", invoice_number=number, amount=amount, attachment_path=path, hod_id=hod))
 
 
 APPROVER = {"id": "u1", "first_name": "Asha", "last_name": "Rao"}
+HOD = {"id": "h1", "first_name": "Hema", "last_name": "Desai"}
 
 
-def test_happy_path_submit_verify_approve_pay(env):
+def hod_ok(inv_id):
+    invoices.hod_approve(inv_id, InvoiceDecision(note="fine"), HOD)
+
+
+
+
+def test_happy_path_hod_accounts_final_signoff_then_pay_with_utr(env):
     db, sent = env
     out = submit(upload())
     assert out["status"] == "verified" and out["reference_no"]
     inv_id = db.tables["hr_invoices"][0]["id"]
+    assert any(to == "hema@example.com" and "approval" in subj.lower() for to, subj, _ in sent)  # routed HOD is told
+
+    with pytest.raises(HTTPException) as e:  # Accounts cannot go before the HOD
+        invoices.approve_invoice(inv_id, InvoiceDecision(note="ok"), APPROVER)
+    assert e.value.status_code == 409
+    hod_ok(inv_id)
+    assert db.tables["hr_invoices"][0]["status"] == "hod_approved" and db.tables["hr_invoices"][0]["hod_approved_at"]
 
     invoices.approve_invoice(inv_id, InvoiceDecision(note="ok"), APPROVER)
     row = db.tables["hr_invoices"][0]
-    assert row["status"] == "approved" and row["approved_by"] == "u1"
-    assert any(to == "accounts@example.com" and "approved" in subj.lower() for to, subj, _ in sent)
+    assert row["status"] == "approved" and row["approved_by"] == "u1" and row["final_token"]
+    link = [b for to, _s, b in sent if to == "nehal@example.com"][-1]
+    assert f"/invoices/signoff/{row['final_token']}" in link
+
+    with pytest.raises(HTTPException) as e:  # no payment before the final sign-off
+        invoices.mark_paid(inv_id, InvoicePay(payment_ref="UTR1"), APPROVER)
+    assert e.value.status_code == 409
+    invoices.signoff_decide(row["final_token"], FinalSignoff(approve=True, name="Nehal"))
+    assert db.tables["hr_invoices"][0]["final_signoff_at"]
+    with pytest.raises(HTTPException) as e:  # the sign-off link works once
+        invoices.signoff_decide(row["final_token"], FinalSignoff(approve=True))
+    assert e.value.status_code == 409
+    with pytest.raises(HTTPException) as e:  # UTR is required
+        invoices.mark_paid(inv_id, InvoicePay(payment_ref=" "), APPROVER)
+    assert e.value.status_code == 400
 
     invoices.mark_paid(inv_id, InvoicePay(payment_ref="UTR1"), APPROVER)
     assert db.tables["hr_invoices"][0]["status"] == "paid"
     actions = [e["action"] for e in db.tables["hr_invoice_events"]]
-    assert actions == ["submitted", "approved", "paid"]
-    assert any(to == "v@acme.com" and "payment" in subj.lower() for to, subj, _ in sent)
+    assert actions == ["submitted", "hod_approved", "approved", "final_signoff", "paid"]
+    assert any(to == "v@acme.com" and "UTR1" in body for to, _s, body in sent)  # vendor gets the UTR
+
+
+def test_vendor_must_pick_a_real_hod(env):
+    for bad in (None, "", "x1", "nobody"):
+        with pytest.raises(HTTPException) as e:
+            submit(upload(), hod=bad)
+        assert e.value.status_code == 400
+
+
+def test_only_the_routed_hod_sees_and_decides(env):
+    db, _ = env
+    submit(upload())
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    other = {"id": "x1", "first_name": "Not", "last_name": "Head"}
+    with pytest.raises(HTTPException) as e:
+        invoices.hod_approve(inv_id, InvoiceDecision(), other)
+    assert e.value.status_code == 404
+    assert invoices.hod_queue(other) == []
+    assert len(invoices.hod_queue(HOD)) == 1
+
+
+def test_hod_and_final_rejections_need_a_reason_and_tell_the_vendor(env):
+    db, sent = env
+    submit(upload())
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    with pytest.raises(HTTPException) as e:
+        invoices.hod_reject(inv_id, InvoiceDecision(note=" "), HOD)
+    assert e.value.status_code == 400
+    invoices.hod_reject(inv_id, InvoiceDecision(note="not ours"), HOD)
+    assert db.tables["hr_invoices"][0]["status"] == "rejected"
+    assert any(to == "v@acme.com" and "not approved" in subj for to, subj, _ in sent)
+
+
+def test_track_shows_dates_and_utr_to_the_vendor_once_paid(env):
+    db, _ = env
+    ref = submit(upload())["reference_no"]
+    row = db.tables["hr_invoices"][0]
+    row.update({"reference_no": ref, "status": "paid", "payment_ref": "UTR99", "paid_at": "2026-11-09T00:00:00+00:00", "final_signoff_at": "2026-11-09T00:00:00+00:00"})
+    out = invoices.track_invoice(ref, "v@acme.com")
+    assert out["utr"] == "UTR99" and out["days_to_approval"] == 2 and out["approved_on"]
 
 
 def test_mismatch_rejected_and_vendor_told_why(env):
@@ -143,6 +214,7 @@ def test_unreadable_image_waits_for_manual_check_then_flows(env):
         invoices.approve_invoice(inv_id, InvoiceDecision(), APPROVER)
     invoices.manual_verify(inv_id, InvoiceDecision(note="checked"), True, APPROVER)
     assert db.tables["hr_invoices"][0]["status"] == "verified"
+    hod_ok(inv_id)
     invoices.approve_invoice(inv_id, InvoiceDecision(), APPROVER)
 
 
@@ -156,6 +228,7 @@ def test_reasons_required_and_order_enforced(env):
     with pytest.raises(HTTPException) as e:  # can't pay before approval
         invoices.mark_paid(inv_id, InvoicePay(), APPROVER)
     assert e.value.status_code == 409
+    hod_ok(inv_id)
     invoices.approve_invoice(inv_id, InvoiceDecision(), APPROVER)
     with pytest.raises(HTTPException) as e:  # no second approval
         invoices.approve_invoice(inv_id, InvoiceDecision(), APPROVER)

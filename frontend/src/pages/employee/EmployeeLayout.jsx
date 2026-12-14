@@ -102,6 +102,7 @@ export default function EmployeeLayout() {
             {interviewer && <NavItem to="/employee/interview-availability" icon={CalendarClock}>Interviews</NavItem>}
             <NavItem to="/employee/my-payslip" icon={FileText}>My payslip</NavItem>
             <NavItem to="/employee/my-bills" icon={Receipt}>My bills</NavItem>
+            {user?.is_dept_head && <NavItem to="/employee/bill-approvals" icon={Receipt}>Bills to approve</NavItem>}
             <NavItem to="/employee/tax-declaration" icon={Receipt}>Tax declaration</NavItem>
             <NavItem to="/employee/my-onboarding" icon={UserPlus}>My onboarding</NavItem>
             <NavItem to="/employee/policy" icon={BookOpen}>Policy</NavItem>
