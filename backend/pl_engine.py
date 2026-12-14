@@ -278,8 +278,8 @@ def _info_from(emp: dict | None, prof: dict | None) -> dict:
 def _closed_holidays_for(emp: dict | None, holidays: list[dict]) -> frozenset:
     """Dates this employee's location is closed on (corporate roster: the same rule payroll uses to
     show a no-punch day as Holiday). Leave booked on one costs no Paid Leave."""
-    from payroll import _holidays_for_employee
-    if not emp or emp.get("employee_category") != "corporate":
+    from payroll import _holidays_for_employee, holiday_applies_to_all_staff
+    if not emp or not (emp.get("employee_category") == "corporate" or holiday_applies_to_all_staff(emp.get("location"))):
         return frozenset()
     rows = [h for h in holidays if h.get("day_type") != "anniversary"]
     return frozenset(d for d, h in _holidays_for_employee(rows, emp.get("location")).items()

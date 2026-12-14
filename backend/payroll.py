@@ -1050,7 +1050,7 @@ def compute_daily_attendance(
         # Leave booked on the all-staff Diwali holidays is not leave: the day is already a paid
         # holiday (no punches, handled above) or a worked day (punches), so it never shows as leave.
         on_diwali = (d in DIWALI_ALL_STAFF_HOLIDAYS or (
-            is_corporate and holidays.get(d, {}).get("day_type") in ("closed", "day_off")
+            (is_corporate or holiday_all_staff) and holidays.get(d, {}).get("day_type") in ("closed", "day_off")
             and d >= CLOSED_HOLIDAY_LEAVE_FREE_FROM
         )) and not is_register_day
         if d in leaves and not on_diwali and leaves[d] == "half_day":

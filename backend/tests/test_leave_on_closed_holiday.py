@@ -24,3 +24,19 @@ def test_payroll_shows_leave_on_closed_holiday_as_holiday_for_corporate_only():
     retail = compute_daily_attendance(2026, 11, [], 8.0, is_corporate=False, **kw)[0]
     assert corp["status"] == "holiday"
     assert retail["status"] == "leave"
+
+
+def test_all_staff_store_retail_also_gets_the_holiday_not_leave():
+    d = date(2026, 11, 8)
+    hol = {d: {"description": "Diwali", "day_type": "closed"}}
+    r = compute_daily_attendance(2026, 11, [], 8.0, is_corporate=False, holiday_all_staff=True, leaves={d: "paid"},
+                                 holidays=hol, weekly_off_day=3, date_range=(d, d))[0]
+    assert r["status"] == "holiday"
+
+
+def test_closed_holidays_for_corporate_and_pedder_only():
+    hols = [{"holiday_date": "2026-11-08", "day_type": "closed", "location": None}]
+    f = pl_engine._closed_holidays_for
+    assert f({"employee_category": "corporate", "location": "Madhu Estate, Mumbai"}, hols) == {date(2026, 11, 8)}
+    assert f({"employee_category": "factory_retail", "location": "Pedder Road, Mumbai"}, hols) == {date(2026, 11, 8)}
+    assert f({"employee_category": "factory_retail", "location": "Mehrauli (Ambawatta), Delhi"}, hols) == frozenset()
