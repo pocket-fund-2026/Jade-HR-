@@ -2,19 +2,21 @@
 approval -> accounting notified -> paid. Every step is written to
 hr_invoice_events with who did it (the approver ID is also on the invoice)."""
 import base64
+import hmac
 import html
 import logging
 import os
 import re
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 import email_service
 from auth import require_permission
 from database import maybe_single_data, supabase
 from invoice_check import extract_fields, extract_text, verify
-from models import InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload
+from auth import get_current_user
+from models import EmployeeBillSubmit, InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload, PhotoshootBill
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
 log = logging.getLogger("invoices")
@@ -178,6 +180,107 @@ def track_invoice(reference_no: int = Query(...), email: str = Query(...)):
     return row
 
 
+# ── Employee bills: any logged-in employee submits, HR reviews and approves ───────────────
+# Stored in hr_invoices (no schema change): the employee is the "vendor" (their own email) and
+# extracted.submitter carries employee_id / kind="employee_bill" / category. HR uses the same
+# verify -> approve -> pay screens as vendor invoices.
+
+BILL_CATEGORIES = ["Travel", "Meals", "Fuel", "Courier", "Stationery", "Repairs", "Client entertainment", "Photoshoot", "Other"]
+
+
+def _who(inv: dict) -> str:
+    """Name to greet: the employee for employee bills, otherwise the vendor."""
+    sub = (inv.get("extracted") or {}).get("submitter") or {}
+    return (sub.get("name") if sub.get("kind") in ("employee_bill", "photoshoot_bill") else None) or inv["vendor_name"]
+
+
+def _is_employee_bill(inv: dict) -> bool:
+    return ((inv.get("extracted") or {}).get("submitter") or {}).get("kind") == "employee_bill"
+
+
+@router.post("/mine")
+def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_current_user)):
+    merchant = body.merchant.strip()
+    if not merchant:
+        raise HTTPException(status_code=400, detail="Enter who the bill is from")
+    if not (0 < body.amount < 10_000_000):
+        raise HTTPException(status_code=400, detail="Enter a valid amount")
+    if not re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]+\.(pdf|png|jpg|webp)", body.attachment_path):
+        raise HTTPException(status_code=400, detail="Attach the bill (PDF or photo) before submitting")
+    category = body.category if body.category in BILL_CATEGORIES else "Other"
+    ext = body.attachment_path.rsplit(".", 1)[-1]
+    content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
+    try:
+        data = supabase.storage.from_(BUCKET).download(body.attachment_path)
+    except Exception:
+        raise HTTPException(status_code=400, detail="The attachment could not be found, please upload it again")
+
+    emp_name = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
+    emp_email = (user.get("email") or "").strip().lower()
+    number = body.bill_number.strip() or f"EMP-{datetime.now(timezone.utc).strftime('%y%m%d')}-{body.attachment_path.split('_')[1]}"
+    text = extract_text(data, content_type)
+
+    mine = (supabase.table("hr_invoices").select("invoice_number,amount,invoice_date,vendor_name,extracted")
+            .eq("vendor_email", emp_email).not_.in_("status", ["verification_rejected", "rejected"]).execute().data or [])
+    mine = [r for r in mine if _is_employee_bill(r)]
+    dup = [r for r in mine if (body.bill_number.strip() and r["invoice_number"].strip().lower() == number.lower())
+           or (abs(float(r["amount"]) - body.amount) < 0.01 and str(r.get("invoice_date") or "") == str(body.bill_date or "")
+               and r["vendor_name"].strip().lower() == merchant.lower())]
+    outcome = verify(number, body.amount, text, has_attachment=True, duplicate=bool(dup))
+    # Employees are never bounced by the automatic check: only a clean pass skips straight to "awaiting approval".
+    status = "verified" if outcome["result"] == "passed" else "pending_verification"
+    flagged = "; ".join(c["detail"] for c in outcome["checks"] if not c["ok"])
+    flagged = flagged.replace("This vendor already submitted this invoice number", "You already submitted this bill (possible duplicate)")
+
+    extracted = extract_fields(text)
+    extracted["submitter"] = {"kind": "employee_bill", "employee_id": user["id"], "employee_code": user.get("employee_code"),
+                              "name": emp_name, "email": emp_email, "phone": user.get("phone") or "", "category": category,
+                              "possible_duplicate": bool(dup)}
+    row = {
+        "vendor_name": merchant, "vendor_email": emp_email or f"{user['id']}@no-email.invalid", "vendor_phone": user.get("phone") or "",
+        "invoice_number": number, "amount": body.amount, "invoice_date": body.bill_date.isoformat() if body.bill_date else None,
+        "bill_details": f"[{category}] {body.bill_details.strip()}".strip(), "attachment_path": body.attachment_path,
+        "attachment_type": content_type, "extracted": extracted, "status": status, "verification_source": "auto",
+        "verification_checks": outcome["checks"], "verification_note": flagged,
+    }
+    try:
+        inv = supabase.table("hr_invoices").insert(row).execute().data[0]
+    except Exception as e:
+        log.error("employee bill insert failed: %s", repr(e)[:600])
+        raise HTTPException(status_code=503, detail="Bill submission isn't open yet. Please try again later or contact HR.")
+    _log(inv["id"], "submitted", user, f"Employee bill ({category}). Auto-check: {outcome['result']}" + (f" ({flagged})" if flagged else ""))
+    ref = inv["reference_no"]
+    _mail(emp_email, f"Bill received (ref #{ref})",
+          [f"Hello {user.get('first_name', '')},", "", f"HR has received your bill from {merchant} for {body.amount:,.2f}.",
+           f"Your reference number is #{ref}. You can follow it under My bills; you will get an email when HR decides."])
+    _mail(ACCOUNTING_EMAIL, f"Employee bill to review: {emp_name}, {body.amount:,.2f} (ref #{ref})",
+          [f"{emp_name} submitted a bill from {merchant} ({category}) for {body.amount:,.2f}.",
+           f"Auto-check: {outcome['result']}" + (f". Flagged: {flagged}" if flagged else ""), "Review it under Invoices in the HR console."])
+    return {"reference_no": ref, "status": status, "status_label": STATUS_LABEL[status], "flagged": flagged}
+
+
+@router.get("/mine")
+def my_bills(user: dict = Depends(get_current_user)):
+    email = (user.get("email") or "").strip().lower() or f"{user['id']}@no-email.invalid"
+    rows = (supabase.table("hr_invoices")
+            .select("id,reference_no,vendor_name,invoice_number,amount,invoice_date,bill_details,status,verification_note,decision_note,submitted_at,approved_at,paid_at,payment_ref,extracted")
+            .eq("vendor_email", email).order("submitted_at", desc=True).limit(200).execute().data or [])
+    out = []
+    for r in rows:
+        if not _is_employee_bill(r) or (r["extracted"]["submitter"].get("employee_id") != user["id"]):
+            continue
+        r["category"] = r["extracted"]["submitter"].get("category", "Other")
+        r["status_label"] = STATUS_LABEL[r["status"]]
+        r.pop("extracted")
+        out.append(r)
+    return out
+
+
+@router.get("/categories")
+def bill_categories(user: dict = Depends(get_current_user)):
+    return BILL_CATEGORIES
+
+
 # ── Accounting side ─────────────────────────────────────────────────────────
 
 LIST_COLS = "id,reference_no,vendor_name,vendor_email,invoice_number,amount,invoice_date,status,submitted_at,extracted,attachment_type,approved_at,paid_at"
@@ -202,6 +305,109 @@ def list_invoices(
                                    (r.get("extracted") or {}).get("company_name") or ""]).lower()
         ]
     return rows
+
+
+# ── Photoshoot bridge: the PR dashboard forwards photoshoot invoices here so HR/Accounts review and pay them ──
+# Authenticated by a narrow shared key (env INVOICE_BRIDGE_KEY, header X-Bridge-Key), not an HR login: it can only create
+# photoshoot bills and read their status. Disabled (404) when the key is not set.
+
+def _bridge(key: str | None) -> None:
+    expected = os.environ.get("INVOICE_BRIDGE_KEY", "")
+    if not expected or not key or not hmac.compare_digest(key.encode(), expected.encode()):
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+@router.post("/bridge/upload")
+def bridge_upload(body: OnboardingUpload, x_bridge_key: str | None = Header(default=None)):
+    _bridge(x_bridge_key)
+    return upload_attachment(body)
+
+
+@router.post("/bridge/photoshoot")
+def bridge_photoshoot(body: PhotoshootBill, x_bridge_key: str | None = Header(default=None)):
+    _bridge(x_bridge_key)
+    if not (0 < body.amount < 1_000_000_000):
+        raise HTTPException(status_code=400, detail="Invalid amount")
+    if not re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]+\.(pdf|png|jpg|webp)", body.attachment_path):
+        raise HTTPException(status_code=400, detail="Invalid attachment")
+    email = (body.submitted_by or "").strip().lower()
+    if not EMAIL_RE.match(email):
+        email = "photoshoot@jadecouture.com"
+    existing = supabase.table("hr_invoices").select("reference_no,status,extracted").eq("vendor_email", email).execute().data or []
+    for r in existing:  # idempotent: one HR bill per PR invoice
+        if ((r.get("extracted") or {}).get("submitter") or {}).get("pr_invoice_id") == body.pr_invoice_id:
+            return {"reference_no": r["reference_no"], "status": r["status"], "existing": True}
+    ext = body.attachment_path.rsplit(".", 1)[-1]
+    content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
+    try:
+        data = supabase.storage.from_(BUCKET).download(body.attachment_path)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Attachment not found")
+    number = (body.invoice_number or "").strip() or f"PS-{body.pr_invoice_id[:8]}"
+    text = extract_text(data, content_type)
+    dup = [r for r in (supabase.table("hr_invoices").select("invoice_number,vendor_name").not_.in_("status", ["verification_rejected", "rejected"]).execute().data or [])
+           if r["vendor_name"].strip().lower() == body.vendor.strip().lower() and r["invoice_number"].strip().lower() == number.lower()]
+    outcome = verify(number, body.amount, text, has_attachment=True, duplicate=bool(dup))
+    status = "verified" if outcome["result"] == "passed" else "pending_verification"   # a person always decides; nothing is bounced
+    flagged = "; ".join(c["detail"] for c in outcome["checks"] if not c["ok"])
+    extracted = extract_fields(text)
+    extracted["submitter"] = {"kind": "photoshoot_bill", "pr_invoice_id": body.pr_invoice_id, "shoot_id": body.shoot_id,
+                              "shoot_name": body.shoot_name, "category": body.category, "name": email.split("@")[0], "email": email}
+    row = {"vendor_name": body.vendor.strip(), "vendor_email": email, "vendor_phone": "", "invoice_number": number, "amount": body.amount,
+           "invoice_date": body.invoice_date.isoformat() if body.invoice_date else None,
+           "bill_details": f"[Photoshoot: {body.shoot_name}] {body.description}".strip(), "attachment_path": body.attachment_path,
+           "attachment_type": content_type, "extracted": extracted, "status": status, "verification_source": "auto",
+           "verification_checks": outcome["checks"], "verification_note": flagged}
+    try:
+        inv = supabase.table("hr_invoices").insert(row).execute().data[0]
+    except Exception as e:
+        log.error("photoshoot bill insert failed: %s", repr(e)[:600])
+        raise HTTPException(status_code=503, detail="HR bills are not available right now")
+    _log(inv["id"], "submitted", None, f"From PR dashboard photoshoot '{body.shoot_name}'. Auto-check: {outcome['result']}" + (f" ({flagged})" if flagged else ""))
+    _mail(ACCOUNTING_EMAIL, f"Photoshoot bill to review: {body.vendor.strip()}, {body.amount:,.2f} (ref #{inv['reference_no']})",
+          [f"Photoshoot: {body.shoot_name}", f"Vendor: {body.vendor.strip()}", f"Amount: {body.amount:,.2f}", f"Auto-check: {outcome['result']}" + (f". Flagged: {flagged}" if flagged else ""),
+           "", "Review it under Invoices in the HR console."])
+    return {"reference_no": inv["reference_no"], "status": status, "existing": False}
+
+
+@router.get("/bridge/status")
+def bridge_status(refs: str = Query(...), x_bridge_key: str | None = Header(default=None)):
+    _bridge(x_bridge_key)
+    wanted = [int(x) for x in refs.split(",") if x.strip().isdigit()][:200]
+    if not wanted:
+        return []
+    rows = (supabase.table("hr_invoices").select("reference_no,status,approved_at,paid_at,payment_ref,decision_note,verification_note,extracted")
+            .in_("reference_no", wanted).execute().data or [])
+    return [{**{k: r[k] for k in ("reference_no", "status", "approved_at", "paid_at", "payment_ref", "decision_note", "verification_note")},
+             "status_label": STATUS_LABEL[r["status"]]} for r in rows if ((r.get("extracted") or {}).get("submitter") or {}).get("kind") == "photoshoot_bill"]
+
+
+@router.post("/chase")
+def chase_bills(dry_run: bool = Query(default=False), user: dict = Depends(require_permission("invoices.view"))):
+    """Daily nudge (pipeline job bills_chaser): HR gets bills waiting >2 days for review/approval; Accounts gets approved bills unpaid >5 days.
+    Sends nothing when nothing is stuck."""
+    now = datetime.now(timezone.utc)
+    rows = (supabase.table("hr_invoices").select("id,reference_no,vendor_name,invoice_number,amount,status,submitted_at,approved_at,extracted")
+            .in_("status", ["pending_verification", "verified", "approved"]).order("submitted_at").limit(500).execute().data or [])
+
+    def age(ts):
+        return (now - datetime.fromisoformat(str(ts).replace("Z", "+00:00"))).days if ts else 0
+
+    def line(r, since):
+        sub = (r.get("extracted") or {}).get("submitter") or {}
+        who = f"{sub.get('name')} (employee)" if sub.get("kind") == "employee_bill" else r["vendor_name"]
+        return f"#{r['reference_no']} {who}: {r['vendor_name'] if sub.get('kind') == 'employee_bill' else r['invoice_number']}, {float(r['amount']):,.2f}, {since} days"
+
+    review = [line(r, age(r["submitted_at"])) for r in rows if r["status"] in ("pending_verification", "verified") and age(r["submitted_at"]) >= 2]
+    unpaid = [line(r, age(r["approved_at"])) for r in rows if r["status"] == "approved" and age(r["approved_at"]) >= 5]
+    if not dry_run:
+        if review:
+            _mail(email_service.HR_NOTIFY_EMAIL, f"{len(review)} bill(s) waiting for HR review or approval",
+                  ["These have been waiting 2+ days (oldest first):", *review, "", "Open Invoices in the HR console to verify, approve or reject."])
+        if unpaid:
+            _mail(ACCOUNTING_EMAIL, f"{len(unpaid)} approved bill(s) not yet paid",
+                  ["Approved 5+ days ago and still unpaid (oldest first):", *unpaid, "", "Pay and mark them paid in the HR console."])
+    return {"awaiting_review": len(review), "approved_unpaid": len(unpaid), "emailed": (not dry_run) and bool(review or unpaid), "dry_run": dry_run}
 
 
 @router.get("/{invoice_id}")
@@ -263,6 +469,10 @@ def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends
     approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
     _mail(ACCOUNTING_EMAIL, f"Invoice approved for payment — {inv['vendor_name']} #{inv['reference_no']}",
           [*_summary(inv), f"Approved by: {approver}", f"Note: {body.note.strip() or '—'}", "", "Please arrange payment and mark it paid in the HR console."])
+    if _is_employee_bill(inv):
+        _mail(inv["vendor_email"], f"Your bill was approved (ref #{inv['reference_no']})",
+              [f"Hello {_who(inv)},", "", f"HR approved your bill from {inv['vendor_name']} for {float(inv['amount']):,.2f}.",
+               f"Note: {body.note.strip() or '—'}", "Accounts will pay it; you will get another email with the payment reference."])
     return out
 
 
@@ -277,7 +487,7 @@ def reject_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(
     _mail(ACCOUNTING_EMAIL, f"Invoice rejected — {inv['vendor_name']} #{inv['reference_no']}",
           [*_summary(inv), f"Rejected by: {approver}", f"Reason: {body.note.strip()}"])
     _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved (ref #{inv['reference_no']})",
-          [f"Hello {inv['vendor_name']},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
+          [f"Hello {_who(inv)},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
     return out
 
 
@@ -287,6 +497,6 @@ def mark_paid(invoice_id: str, body: InvoicePay, user: dict = Depends(require_pe
     out = _update(invoice_id, {"status": "paid", "paid_by": user["id"], "paid_at": _now(), "payment_ref": body.payment_ref.strip()}, "approved")
     _log(invoice_id, "paid", user, f"Payment ref: {body.payment_ref.strip() or '—'}" + (f". {body.note}" if body.note else ""))
     _mail(inv["vendor_email"], f"Payment made for invoice {inv['invoice_number']} (ref #{inv['reference_no']})",
-          [f"Hello {inv['vendor_name']},", "", f"Payment for invoice {inv['invoice_number']} ({float(inv['amount']):,.2f}) has been made.",
+          [f"Hello {_who(inv)},", "", f"Payment for invoice {inv['invoice_number']} ({float(inv['amount']):,.2f}) has been made.",
            f"Payment reference: {body.payment_ref.strip() or '—'}"])
     return out

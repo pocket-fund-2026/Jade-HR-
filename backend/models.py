@@ -1020,6 +1020,30 @@ class InvoiceSubmit(BaseModel):
     attachment_path: str
 
 
+class EmployeeBillSubmit(BaseModel):
+    merchant: str                      # who the bill is from
+    amount: float
+    bill_number: str = ""              # blank is fine (taxi/meal receipts): one is generated
+    bill_date: Optional[date] = None
+    category: str = "Other"
+    bill_details: str = ""
+    attachment_path: str
+
+
+class PhotoshootBill(BaseModel):
+    pr_invoice_id: str
+    shoot_id: str = ""
+    shoot_name: str = ""
+    vendor: str
+    invoice_number: str = ""
+    amount: float
+    invoice_date: Optional[date] = None
+    category: str = "other"
+    description: str = ""
+    submitted_by: str = ""
+    attachment_path: str
+
+
 class InvoiceDecision(BaseModel):
     note: str = ""
 

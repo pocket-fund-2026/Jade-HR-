@@ -81,6 +81,7 @@ const navItems = [
   { to: "/admin/my-leave", label: "My leave", icon: CalendarPlus, group: "My account & team" },
   { to: "/admin/my-absence", label: "My work absence", icon: Briefcase, group: "My account & team" },
   { to: "/admin/my-payslip", label: "My payslip", icon: Receipt, group: "My account & team" },
+  { to: "/admin/my-bills", label: "My bills", icon: ReceiptText, group: "My account & team" },
   { to: "/admin/help", label: "Help", icon: HelpCircle, group: "My account & team" },
 
   // Console administration

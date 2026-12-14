@@ -92,6 +92,17 @@ JOBS = {
     "deploy_salary_watch": dict(
         cmd=[PY, f"{ROOT}/deploy_salary_watch.py"], slots=_every(0, 23, 5), window_min=4, gate=None, idempotent=True, alert_missed=False,
         max_attempts=1, timeout_s=240, retry_min=5, success_re=r"baseline|commit [0-9a-f]+: \d+ drops|no change|health unreadable", log=f"{LOG}/jade-hr-deploy-watch.log"),
+    # Self-healing agent (code only): probes SmartOffice :92, office DB, HA authority, nginx, WhatsApp bridge; backfills attendance the moment
+    # SmartOffice returns; restarts nginx; one consolidated alert per state change incl. "ready for failback". Never runs failback itself.
+    "ops_healer": dict(
+        cmd=[PY, f"{ROOT}/ops_healer.py"], slots=_every(0, 23, 5), window_min=4, gate=None, idempotent=True, alert_missed=False,
+        max_attempts=1, timeout_s=700, retry_min=5, success_re=r"ops_healer: ", log=f"{LOG}/jade-hr-ops-healer.log"),
+    # Bills (vendor invoices + employee bills): nudge HR about bills waiting 2+ days, Accounts about approved bills unpaid 5+ days. Mon-Sat 05:00 UTC.
+    "bills_chaser": dict(
+        cmd=[PY, f"{ROOT}/bills_chaser.py"], slots=["05:00"], dow={1, 2, 3, 4, 5, 6}, window_min=360, gate=None, idempotent=False,
+        max_attempts=3, timeout_s=180, retry_min=15, success_re=r"bills-chaser run finished", log=f"{LOG}/jade-hr-bills-chaser.log",
+        parse=[r"(?P<awaiting_review>\d+) awaiting review, (?P<approved_unpaid>\d+) approved unpaid"],
+        enabled=False),  # TURN ON (enabled=MAIL_ENABLED) once /api/invoices/chase is deployed
     # Calls the key read endpoints every 30 min; a 5xx (bad deploy, migration missing on the primary, outage) raises one alert a day per endpoint.
     "console_smoke_check": dict(
         cmd=[PY, f"{ROOT}/console_smoke_check.py"], slots=_every(0, 23, 30), window_min=25, gate=None, idempotent=True, alert_missed=False,

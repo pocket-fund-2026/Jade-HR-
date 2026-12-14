@@ -305,7 +305,7 @@ export default function Invoices() {
                 <span className="w-8 h-8 rounded-sm bg-jade-50 text-jade-600 flex items-center justify-center flex-shrink-0"><FileText size={16} /></span>
                 <StampBadge status={TONE[r.status]}>{LABEL[r.status]}</StampBadge>
               </div>
-              <p className="font-display text-[15px] text-ink mt-2 leading-tight">{r.vendor_name}</p>
+              <p className="font-display text-[15px] text-ink mt-2 leading-tight">{r.vendor_name}{["employee_bill", "photoshoot_bill"].includes(r.extracted?.submitter?.kind) && <span className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wide text-jade-700 border border-jade-500/40 rounded-sm px-1.5 py-0.5">{r.extracted.submitter.kind === "photoshoot_bill" ? `Photoshoot · ${r.extracted.submitter.shoot_name || ""}` : `Employee · ${r.extracted.submitter.name}`}</span>}</p>
               <p className="text-xs text-ink/60">{r.extracted?.company_name && r.extracted.company_name !== r.vendor_name ? `${r.extracted.company_name} · ` : ""}Invoice {r.invoice_number} · #{r.reference_no}</p>
               <div className="flex items-end justify-between mt-3">
                 <p className="font-nums text-lg text-ink">{money(r.amount)}</p>

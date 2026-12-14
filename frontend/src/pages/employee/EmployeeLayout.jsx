@@ -101,6 +101,7 @@ export default function EmployeeLayout() {
             {trainer && <NavItem to="/employee/training" icon={GraduationCap}>Training</NavItem>}
             {interviewer && <NavItem to="/employee/interview-availability" icon={CalendarClock}>Interviews</NavItem>}
             <NavItem to="/employee/my-payslip" icon={FileText}>My payslip</NavItem>
+            <NavItem to="/employee/my-bills" icon={Receipt}>My bills</NavItem>
             <NavItem to="/employee/tax-declaration" icon={Receipt}>Tax declaration</NavItem>
             <NavItem to="/employee/my-onboarding" icon={UserPlus}>My onboarding</NavItem>
             <NavItem to="/employee/policy" icon={BookOpen}>Policy</NavItem>

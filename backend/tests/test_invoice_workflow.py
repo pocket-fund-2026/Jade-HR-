@@ -26,10 +26,13 @@ class Q:
     def maybe_single(self): self.single = True; return self
 
     @property
-    def not_(self): return self
+    def not_(self): self.neg = True; return self
 
     def in_(self, k, vals):
-        self.f.append(lambda r: r.get(k) not in vals)  # only used via not_ in this router
+        if getattr(self, "neg", False):
+            self.f.append(lambda r: r.get(k) not in vals)
+        else:
+            self.f.append(lambda r: r.get(k) in vals)
         return self
 
     def execute(self):
