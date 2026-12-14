@@ -1259,7 +1259,10 @@ def compute_daily_attendance(
         # left alone (it earns Comp-Off on its own units), and so is today (still in progress).
         if (d >= SHORT_DAY_HALF_DAY_EFFECTIVE and d < today and row["status"] == "present"
                 and 0 < hours_worked < SHORT_DAY_HALF_DAY_BELOW_HOURS
-                and d.weekday() != weekly_off_day and d not in holidays):
+                and d.weekday() != weekly_off_day
+                # An "open till 4pm" day (Choti Diwali, HR 14 Dec 2026) still gets the short-day half day, except
+                # at the all-staff stores (Pedder Road) where the day is paid in full to whoever worked it.
+                and (d not in holidays or (holidays[d].get("day_type") == "open_till_4pm" and not holiday_all_staff))):
             row.update({
                 "status": "half_day", "late": False, "late_half_day_tier": False,
                 "after_noon": False, "short_hours_half_day": True, "ot_hours": 0.0,

@@ -32,3 +32,16 @@ def test_short_day_before_effective_date_unchanged():
 
 def test_worked_weekly_off_not_downgraded():
     assert _day(_run(date(2026, 11, 8), 15, 0), "2026-11-08")["status"] == "present"
+
+
+def test_choti_diwali_open_till_4pm_short_day_is_half_day_outside_pedder():
+    d = date(2026, 11, 7)
+    hol = {d: {"description": "(Choti Diwali)", "day_type": "open_till_4pm"}}
+    assert _day(_run(d, 15, 57, holidays=hol), "2026-11-07")["status"] == "half_day"
+    assert _day(_run(d, 15, 57, holidays=hol, holiday_all_staff=True), "2026-11-07")["status"] == "present"
+
+
+def test_closed_holiday_work_not_downgraded():
+    d = date(2026, 11, 9)
+    hol = {d: {"description": "Diwali", "day_type": "closed"}}
+    assert _day(_run(d, 15, 0, holidays=hol), "2026-11-09")["status"] != "half_day"
