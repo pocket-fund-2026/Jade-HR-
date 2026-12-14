@@ -162,6 +162,33 @@ function Insight({ insight }) {
   );
 }
 
+function WithdrawCell({ request, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const withdraw = async () => {
+    const reason = window.prompt("Why are you withdrawing this approved leave? (required, at least 5 characters)");
+    if (!reason || reason.trim().length < 5) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await api.put(`/api/leave-requests/${request.id}/withdraw`, { action: "withdraw", admin_note: reason.trim() });
+      onDone(`Withdrew ${fullName(request) ? `${fullName(request)}’s` : "the"} ${LEAVE_LABELS[request.leave_type] || "leave"} (${formatDate(request.start_date)}–${formatDate(request.end_date)}).${data?.note ? ` ${data.note}` : ""}`);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not withdraw this leave. Nothing changed, try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <td className="px-5 py-3.5">
+      <button disabled={busy} onClick={withdraw} className="flex items-center gap-1 bg-paper border border-rust-500 text-rust-500 px-[1.2em] py-[0.5em] leading-tight rounded-sm text-xs font-semibold hover:bg-rust-50 disabled:opacity-50 transition-colors">
+        <X size={13} /> Withdraw
+      </button>
+      {error && <p role="alert" className="text-xs text-rust-500 mt-2 max-w-[16rem]">{error}</p>}
+    </td>
+  );
+}
+
 function ResolveRow({ request, onResolved, picked, onToggle }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -171,8 +198,8 @@ function ResolveRow({ request, onResolved, picked, onToggle }) {
     setBusy(true);
     setError("");
     try {
-      await api.put(`/api/leave-requests/${request.id}`, { action, admin_note: note });
-      onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${fullName(request) ? `${fullName(request)}’s` : "the"} ${LEAVE_LABELS[request.leave_type] || "leave"} (${formatDate(request.start_date)}–${formatDate(request.end_date)}).`);
+      const { data } = await api.put(`/api/leave-requests/${request.id}`, { action, admin_note: note });
+      onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${fullName(request) ? `${fullName(request)}’s` : "the"} ${LEAVE_LABELS[request.leave_type] || "leave"} (${formatDate(request.start_date)}–${formatDate(request.end_date)}).${data?.pl_warning ? ` WARNING: ${data.pl_warning}` : ""}`);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not save this decision. Nothing changed, try again.");
     } finally {
@@ -473,6 +500,7 @@ export default function Leave() {
               {tab === "pending" && <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Note</th>}
               {tab === "pending" && <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Action</th>}
               {tab !== "pending" && <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Status</th>}
+              {tab === "approved" && <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Action</th>}
             </tr>
           </thead>
           <tbody>
@@ -513,6 +541,10 @@ export default function Leave() {
                   <td className="px-5 py-3.5 font-nums text-ink/70">{formatDate(r.start_date)}–{formatDate(r.end_date)}</td>
                   <td className="px-5 py-3.5 text-ink/70 max-w-xs">{r.reason}<LeaveProofLink request={r} /></td>
                   <td className="px-5 py-3.5"><StampBadge status={r.status}>{r.status}</StampBadge></td>
+                  {tab === "approved" && r.leave_type !== "comp_off" && (
+                    <WithdrawCell request={r} onDone={(msg) => { setFlash(msg); load(true); }} />
+                  )}
+                  {tab === "approved" && r.leave_type === "comp_off" && <td className="px-5 py-3.5 text-xs text-ink/50">—</td>}
                 </tr>
               ))
             )}

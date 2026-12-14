@@ -46,5 +46,6 @@
 ## Change history
 | Date | Change | Reason |
 | --- | --- | --- |
+| 2026-12-14 | Prevention at the source: Leave page now has Withdraw on Approved leave (PUT /leave-requests/{id}/withdraw, HR only, reason required, logged) and approving a Paid Leave warns when the PL ledger cannot cover it. | Ayesha Halim case: no way to undo an approved leave without a developer, and an uncovered PL approval was silent. |
 | 2026-12-14 | Switched to a slow rotating pass (next ~roster/48 employees every 30 min). |  User: run slowly through each employee profile throughout the day. |
 | 2026-12-14 | Built. | Approved disputes/leave showed as absent for Jagdish; no way to see it across the roster. |

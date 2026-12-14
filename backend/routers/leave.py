@@ -1290,7 +1290,58 @@ def resolve_leave_request(request_id: str, body: LeaveResolve, user: dict = Depe
             kind="leave_resolved_no_email",
         )
 
-    return {"ok": True}
+    return {"ok": True, "pl_warning": _pl_coverage_warning(leave_request) if body.action == "approve" else None}
+
+
+def _pl_coverage_warning(leave_request: dict) -> str | None:
+    """Right after a Paid Leave is approved: tell the approver if the Paid Leave ledger cannot cover any of its days.
+    An uncovered day is paid as ABSENT (pl_engine.strip_uncovered_leave), which used to surprise HR weeks later."""
+    if leave_request.get("leave_type") not in pl_engine.MERGED_TYPES:
+        return None
+    try:
+        sim = pl_engine.simulate_for([leave_request["employee_id"]], date.today()).get(leave_request["employee_id"]) or {}
+        start, end = date.fromisoformat(leave_request["start_date"]), date.fromisoformat(leave_request["end_date"])
+        bad = sorted(d for d in sim.get("uncovered", ()) if start <= d <= end)
+        if bad:
+            days = ", ".join(d.strftime("%d %b") for d in bad)
+            return (f"Approved, but the Paid Leave balance does not cover {days}: those days will be paid as ABSENT. "
+                    "Add a Leave Ledger credit first if they should be paid.")
+    except Exception:
+        logger.exception("PL coverage check failed for leave %s", leave_request.get("id"))
+    return None
+
+
+@router.put("/leave-requests/{request_id}/withdraw")
+def withdraw_approved_leave(request_id: str, body: LeaveResolve, user: dict = Depends(require_permission("leave.manage"))):
+    """HR takes back an APPROVED leave (applied by mistake, wrong date, wrong type) without a developer. It becomes
+    'rejected' with the reason, the Paid Leave ledger and attendance recompute from it, and the step is logged. Comp-Off
+    is not withdrawn here (its balance was consumed). If the pay cycle has already closed, the response says so: the
+    difference is settled as an arrear by Accounts."""
+    reason = (body.admin_note or "").strip()
+    if len(reason) < 5:
+        raise HTTPException(status_code=400, detail="A reason is required to withdraw an approved leave")
+    leave_request = maybe_single_data(supabase.table("hr_leave_requests").select("*").eq("id", request_id).maybe_single().execute())
+    if not leave_request:
+        raise HTTPException(status_code=404, detail="Leave request not found")
+    if leave_request["status"] != "approved":
+        raise HTTPException(status_code=409, detail="Only an approved leave can be withdrawn")
+    if leave_request["leave_type"] == "comp_off":
+        raise HTTPException(status_code=400, detail="Comp-Off leave cannot be withdrawn here: its balance was already used")
+    done = supabase.table("hr_leave_requests").update({
+        "status": "rejected", "admin_note": f"Withdrawn by HR: {reason}", "resolved_by": user["id"],
+        "resolved_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", request_id).eq("status", "approved").execute()
+    if not done.data:
+        raise HTTPException(status_code=409, detail="Leave request was changed by someone else; reload and retry")
+    record_step(
+        "leave", request_id, "withdraw", user, employee_id=leave_request["employee_id"],
+        basis={"leave_type": leave_request["leave_type"], "start": leave_request["start_date"], "end": leave_request["end_date"]},
+        note=reason,
+    )
+    from arrears_calc import pay_period_for_date, period_bounds
+    closed = period_bounds(*pay_period_for_date(date.fromisoformat(leave_request["start_date"])))[1] < date.today()
+    return {"ok": True, "closed_cycle": closed,
+            "note": "That pay cycle has already closed: if salary was paid on the old leave, Accounts settles the difference as an arrear." if closed else None}
 
 
 @router.get("/comp-off/employees")
