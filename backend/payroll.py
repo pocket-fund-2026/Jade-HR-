@@ -1743,7 +1743,9 @@ def compute_monthly_summary(
     other_allowance = round(other_allowance_rate * proration, 2)
     monthly_bonus = round(monthly_bonus_rate * proration, 2)
     retention = round(retention_rate * proration, 2)
-    incentive = round(incentive_rate * proration, 2)
+    # Incentive is a fixed monthly amount set by Accounts: never scaled by
+    # attendance (user rule 2026-12-15, matches Accounts' own salary sheet).
+    incentive = round(incentive_rate, 2)
 
     if employee.get("pf_applicable"):
         pf_gross_limit = float(employee.get("pf_gross_limit") or 0)
