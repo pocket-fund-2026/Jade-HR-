@@ -1,4 +1,4 @@
--- Run this on the SUPABASE STANDBY (SQL editor) after sql/apply_080_082.sql
+-- Run this on the SUPABASE STANDBY (SQL editor) after sql/080 + 081 + 082 (the old apply_080_082.sql bundle was removed: it was only those three files joined)
 -- has been run on the office-server primary. Schema only: the permission rows
 -- arrive by replication, so do NOT insert data here. Idempotent.
 

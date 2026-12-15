@@ -12,3 +12,5 @@ create unique index if not exists idx_invoices_final_token on hr_invoices (final
 alter table hr_invoices drop constraint if exists hr_invoices_status_check;
 alter table hr_invoices add constraint hr_invoices_status_check
     check (status in ('pending_verification', 'verification_rejected', 'verified', 'hod_approved', 'approved', 'rejected', 'paid'));
+
+notify pgrst, 'reload schema';

@@ -19,3 +19,5 @@ insert into hr_permission_overrides (employee_id, permission_key, granted)
 select id, 'confirmations.notify', true from hr_employees
 where is_active and employee_code = '14570'
 on conflict (employee_id, permission_key) do update set granted = true;
+
+notify pgrst, 'reload schema';

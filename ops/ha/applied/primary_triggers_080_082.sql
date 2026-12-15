@@ -1,4 +1,4 @@
--- Run on the OFFICE-SERVER PRIMARY after sql/apply_080_082.sql.
+-- Run on the OFFICE-SERVER PRIMARY after sql/080 + 081 + 082 (the old apply_080_082.sql bundle was removed: it was only those three files joined).
 -- Attaches the same replication capture triggers the existing tables have to the new tables.
 do $$
 declare t text; d record; stmt text;
