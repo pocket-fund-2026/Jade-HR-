@@ -114,7 +114,7 @@ export default function InvoiceSubmit() {
           {rejected && <p className="text-sm text-rust-500 mt-3">{done.reason}</p>}
           <button onClick={() => { setDone(null); setForm(EMPTY); setFile(null); }} className="mt-5 text-sm text-jade-700 font-semibold underline">Submit another invoice</button>
         </div>
-        <Track initial={{ ref: done.reference_no, email: form.vendor_email }} />
+        <Track key={`done-${done.reference_no}`} initial={{ ref: done.reference_no, email: form.vendor_email }} />
       </Shell>
     );
   }
