@@ -132,3 +132,44 @@ def test_html_in_vendor_fields_is_escaped_in_emails(env, monkeypatch):
     submit(upload(), email="v@acme.com")
     invoices._mail("a@b.co", "s", ["<script>alert(1)</script>", "x"])
     assert "<script>" not in bodies[-1] and "&lt;script&gt;" in bodies[-1]
+
+
+# ── HOD visibility: a HOD only ever sees the bills routed to them ───────────────────────────────
+
+def _two_departments(db):
+    db.tables["hr_employees"] += [
+        {"id": "p1", "first_name": "Pia", "last_name": "Rao", "email": "p@example.com", "is_active": True, "department": "Production"},
+        {"id": "d2", "first_name": "Dev", "last_name": "Sen", "email": "d@example.com", "is_active": True, "department": "Design"}]   # a 2nd HOD in the SAME department as Hema
+    db.tables["hr_employee_profile"] += [{"employee_id": "p1", "head_of_department": True}, {"employee_id": "d2", "head_of_department": True}]
+
+
+def test_a_hod_sees_and_decides_only_bills_routed_to_them(env):
+    from routers import invoices as inv_router
+    db, _ = env
+    _two_departments(db)
+    submit(upload("Design Co\nInvoice No: D-1\nGrand Total Rs. 100.00"), number="D-1", amount=100, email="d@vendor.com", hod="h1")          # Design HOD Hema
+    submit(upload("Prod Co\nInvoice No: P-1\nGrand Total Rs. 200.00"), number="P-1", amount=200, email="p@vendor.com", hod="p1")            # Production HOD Pia
+    ids = {r["invoice_number"]: r["id"] for r in db.tables["hr_invoices"]}
+    hema, pia = {"id": "h1", "first_name": "Hema"}, {"id": "p1", "first_name": "Pia"}
+    dev = {"id": "d2", "first_name": "Dev"}                                                                                                      # another HOD, same department as Hema
+
+    assert [r["invoice_number"] for r in inv_router.hod_queue(hema)] == ["D-1"]
+    assert [r["invoice_number"] for r in inv_router.hod_queue(pia)] == ["P-1"]
+    assert inv_router.hod_queue(dev) == []                                                                                                       # same department, not routed to them: nothing
+    for outsider, bill in ((pia, "D-1"), (hema, "P-1"), (dev, "D-1")):
+        for act in (inv_router.hod_approve, inv_router.hod_reject):
+            with pytest.raises(HTTPException) as e:
+                act(ids[bill], InvoiceDecision(note="x"), outsider)
+            assert e.value.status_code == 404                                                                                                    # the bill does not exist for them
+    assert {r["status"] for r in db.tables["hr_invoices"]} == {"verified"}                                                                      # nothing moved
+
+
+def test_a_hod_cannot_open_the_accounts_screens(env):
+    """Invoices list / detail / pay / reconcile all need invoices.* permissions, which an ordinary employee-HOD does not have."""
+    import inspect
+    from routers import invoice_reconciliation as rec
+    src = inspect.getsource(invoices)
+    for route in ("def list_invoices", "def get_invoice", "def manual_verify", "def approve_invoice", "def reject_invoice", "def mark_paid", "def chase_bills"):
+        block = src[src.index(route) - 120: src.index(route) + 300]
+        assert "require_permission(\"invoices." in block, route
+    assert "require_permission(\"invoices.reconcile\"" in inspect.getsource(rec) and "require_permission(\"invoices.view\"" in inspect.getsource(rec)
