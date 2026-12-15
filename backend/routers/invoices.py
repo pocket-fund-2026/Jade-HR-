@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import secrets
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -82,6 +83,49 @@ def _final_approver_email() -> str:
     except Exception:
         pass
     return ACCOUNTING_EMAIL
+
+
+def _is_final_approver(user: dict) -> bool:
+    """The logged-in user is the person who gives the final sign-off (matched by email, same rule as the emailed link)."""
+    mine = (user.get("email") or "").strip().lower()
+    return bool(mine) and mine == _final_approver_email().strip().lower()
+
+
+def _stages(inv: dict) -> list[dict]:
+    """Plain progress steps for the vendor's tracking page: {label, state: done|current|pending|stopped, at}. No internal ids."""
+    st, chain = inv.get("status"), _chain(inv)
+    stopped = st in ("rejected", "verification_rejected")
+    if chain:
+        steps = [
+            ("Submitted", True, inv.get("submitted_at")),
+            ("Verified", st not in ("pending_verification", "verification_rejected"), None),
+            ("Approved by the department head", bool(inv.get("hod_approved_at")), inv.get("hod_approved_at")),
+            ("Approved by Accounts", st in ("approved", "paid"), inv.get("approved_at")),
+            ("Final sign-off", bool(inv.get("final_signoff_at")), inv.get("final_signoff_at")),
+            ("Paid", st == "paid", inv.get("paid_at")),
+        ]
+    else:
+        steps = [("Submitted", True, inv.get("submitted_at")), ("Verified", st not in ("pending_verification", "verification_rejected"), None),
+                 ("Approved", st in ("approved", "paid"), inv.get("approved_at")), ("Paid", st == "paid", inv.get("paid_at"))]
+    out, found_open = [], False
+    for label, done, at in steps:
+        if done:
+            out.append({"label": label, "state": "done", "at": at})
+        elif not found_open:
+            found_open = True
+            out.append({"label": "Not approved" if stopped else label, "state": "stopped" if stopped else "current", "at": None})
+        else:
+            out.append({"label": label, "state": "pending", "at": None})
+    return out
+
+
+def _vendor_update(inv: dict, subject: str, line: str) -> None:
+    """A short progress email to the vendor (vendor bills only; employees follow My bills)."""
+    if _is_employee_bill(inv) or ((inv.get("extracted") or {}).get("submitter") or {}).get("kind") == "photoshoot_bill":
+        return
+    ref, email = inv.get("reference_no"), inv.get("vendor_email") or ""
+    _mail(email, f"{subject} (ref #{ref})", [f"Hello {inv['vendor_name']},", "", line, "",
+                                             f"Track it any time: {APP_URL}/invoices/submit?ref={ref}&email={quote(email)}"])
 
 
 def _log(invoice_id: str, action: str, actor: dict | None, note: str = "") -> None:
@@ -230,7 +274,7 @@ def submit_invoice(body: InvoiceSubmit):
     else:
         _mail(email, f"Invoice {number} received (ref #{ref})",
               [f"Hello {name},", "", f"We have received invoice {number} for {body.amount:,.2f}.",
-               f"Your reference number is #{ref}. You can track it from the submission page."])
+               f"Your reference number is #{ref}.", f"Track it any time: {APP_URL}/invoices/submit?ref={ref}&email={quote(email)}"])
         if status == "verified":
             _notify_hod(inv, hod)
     return {"reference_no": ref, "status": status, "status_label": STATUS_LABEL[status], "reason": failed if status == "verification_rejected" else ""}
@@ -279,6 +323,7 @@ def track_invoice(reference_no: int = Query(...), email: str = Query(...)):
     row.pop("vendor_email")
     row.pop("extracted", None)
     row["status_label"] = _label(row)
+    row["stages"] = _stages(row)
     row["approved_on"] = _fully_approved_at(row)
     row["days_to_approval"] = _days_to_approval(row)
     row["utr"] = row["payment_ref"] if row["status"] == "paid" else ""   # the vendor can verify the payment themselves
@@ -593,6 +638,7 @@ def hod_approve(invoice_id: str, body: InvoiceDecision, user: dict = Depends(get
         raise HTTPException(status_code=409, detail=f"Cannot approve a bill that is '{_label(inv)}'")
     out = _update(invoice_id, {"status": "hod_approved", "hod_decided_by": user["id"], "hod_approved_at": _now(), "decision_note": body.note.strip()}, "verified")
     _log(invoice_id, "hod_approved", user, body.note)
+    _vendor_update(inv, f"Invoice {inv['invoice_number']} approved by the department head", "The department head has approved your invoice. Accounts is reviewing it next.")
     _mail(ACCOUNTING_EMAIL, f"Vendor bill approved by the HOD: {inv['vendor_name']} #{inv['reference_no']}",
           [*_summary(inv), f"HOD: {user.get('first_name', '')} {user.get('last_name') or ''}".strip(), f"Note: {body.note.strip() or '—'}", "",
            "Please review and approve it under Invoices in the HR console."])
@@ -631,26 +677,66 @@ def signoff_view(token: str):
             "status": inv["status"], "status_label": _label(inv), "signed_off": bool(inv.get("final_signoff_at")), "signed_off_at": inv.get("final_signoff_at")}
 
 
-@router.post("/signoff/{token}")
-def signoff_decide(token: str, body: FinalSignoff):
-    inv = _by_token(token)
+def _apply_signoff(inv: dict, who: str, body: FinalSignoff, actor: dict | None) -> dict:
+    """The one place a final sign-off is decided, for the emailed link (actor None) and for the logged-in approver."""
     if inv["status"] != "approved" or inv.get("final_signoff_at") or inv.get("paid_at"):
         raise HTTPException(status_code=409, detail="This bill has already been decided")
-    who = body.name.strip() or "Final approver"
     if body.approve:
-        out = _update(invoice_id := inv["id"], {"final_signoff_at": _now(), "final_signoff_by": who}, "approved")
-        _log(invoice_id, "final_signoff", None, f"{who}. {body.note}".strip())
+        _update(inv["id"], {"final_signoff_at": _now(), "final_signoff_by": who}, "approved")
+        _log(inv["id"], "final_signoff", actor, f"{who}. {body.note}".strip())
+        _vendor_update(inv, f"Invoice {inv['invoice_number']} fully approved", "Your invoice has its final sign-off. Payment is being arranged and you will get the UTR once it is paid.")
         _mail(ACCOUNTING_EMAIL, f"Final sign-off given: {inv['vendor_name']} #{inv['reference_no']} is ready to pay",
               [*_summary(inv), f"Signed off by: {who}", f"Note: {body.note.strip() or '—'}", "", "Please pay it and record the UTR under Invoices in the HR console."])
         return {"status": "signed_off"}
     if not body.note.strip():
         raise HTTPException(status_code=400, detail="Give a reason for rejecting")
     _update(inv["id"], {"status": "rejected", "final_signoff_by": who, "decision_note": body.note.strip()}, "approved")
-    _log(inv["id"], "final_rejected", None, f"{who}. {body.note}".strip())
+    _log(inv["id"], "final_rejected", actor, f"{who}. {body.note}".strip())
     _mail(ACCOUNTING_EMAIL, f"Final sign-off refused: {inv['vendor_name']} #{inv['reference_no']}", [*_summary(inv), f"Refused by: {who}", f"Reason: {body.note.strip()}"])
     _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved (ref #{inv['reference_no']})",
-          [f"Hello {inv['vendor_name']},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
+          [f"Hello {_who(inv)},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
     return {"status": "rejected"}
+
+
+@router.post("/signoff/{token}")
+def signoff_decide(token: str, body: FinalSignoff):
+    inv = _by_token(token)
+    return _apply_signoff(inv, body.name.strip() or "Final approver", body, None)
+
+
+# ── Final sign-off from inside the HRMS (the same decision as the emailed link, but with a login) ──────────
+
+SIGNOFF_COLS = "id,reference_no,vendor_name,invoice_number,amount,invoice_date,bill_details,status,submitted_at,hod_id,hod_decided_by,hod_approved_at,approved_by,approved_at,final_signoff_at,attachment_path"
+
+
+@router.get("/signoff-queue")
+def signoff_queue(user: dict = Depends(get_current_user)):
+    """Vendor bills waiting for (or just given) the final sign-off. Empty for everyone except the final approver."""
+    if not _is_final_approver(user):
+        return {"is_final_approver": False, "rows": []}
+    rows = [r for r in (supabase.table("hr_invoices").select(SIGNOFF_COLS).eq("status", "approved").order("approved_at", desc=True).limit(200).execute().data or []) if r.get("hod_id")]
+    names = _hod_names(rows)
+    out = []
+    for r in rows:
+        out.append({"id": r["id"], "reference_no": r["reference_no"], "vendor_name": r["vendor_name"], "invoice_number": r["invoice_number"], "amount": r["amount"],
+                    "invoice_date": r.get("invoice_date"), "bill_details": r.get("bill_details"), "submitted_at": r["submitted_at"], "hod_name": names.get(r["hod_id"], ""),
+                    "hod_approved_at": r.get("hod_approved_at"), "approved_at": r.get("approved_at"), "signed_off": bool(r.get("final_signoff_at")),
+                    "signed_off_at": r.get("final_signoff_at"), "attachment_url": _signed_url(r.get("attachment_path")),
+                    "can_decide": not r.get("final_signoff_at") and user["id"] not in (r.get("hod_decided_by"), r.get("approved_by"))})
+    return {"is_final_approver": True, "rows": out}
+
+
+@router.post("/signoff-queue/{invoice_id}")
+def signoff_queue_decide(invoice_id: str, body: FinalSignoff, user: dict = Depends(get_current_user)):
+    if not _is_final_approver(user):
+        raise HTTPException(status_code=403, detail="Only the final approver can do this")
+    inv = maybe_single_data(supabase.table("hr_invoices").select("*").eq("id", invoice_id).maybe_single().execute())
+    if not inv or not inv.get("hod_id"):
+        raise HTTPException(status_code=404, detail="Bill not found")
+    if user["id"] in (inv.get("hod_decided_by"), inv.get("approved_by")):
+        raise HTTPException(status_code=403, detail="You already approved this bill at an earlier step. The final sign-off has to be a different person.")
+    who = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip() or "Final approver"
+    return _apply_signoff(inv, who, body, user)
 
 
 @router.get("/{invoice_id}")
@@ -723,6 +809,8 @@ def manual_verify(invoice_id: str, body: InvoiceDecision, passed: bool = Query(.
 @router.post("/{invoice_id}/approve")
 def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(require_permission("invoices.approve"))):
     inv = _load(invoice_id, {"verified", "hod_approved"}, "approve", user)  # verification always comes first
+    if _chain(inv) and _is_final_approver(user):
+        raise HTTPException(status_code=403, detail="You give the final sign-off on vendor bills, so someone else has to give the Accounts approval.")
     if _chain(inv) and inv.get("hod_decided_by") == user["id"]:
         raise HTTPException(status_code=403, detail="You approved this bill as the HOD. Accounts approval has to be someone else.")
     approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
@@ -732,9 +820,11 @@ def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends
         token = secrets.token_urlsafe(32)
         out = _update(invoice_id, {"status": "approved", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip(), "final_token": token}, "hod_approved")
         _log(invoice_id, "approved", user, body.note)
+        _vendor_update(inv, f"Invoice {inv['invoice_number']} approved by Accounts", "Accounts has approved your invoice. It is now waiting for the final sign-off before payment.")
         _mail(_final_approver_email(), f"Final sign-off needed: {inv['vendor_name']}, {float(inv['amount']):,.2f} (ref #{inv['reference_no']})",
               [*_summary(inv), f"Approved by the HOD and by Accounts ({approver}).", f"Note: {body.note.strip() or '—'}", "",
-               f"Review and give your final sign-off here: {APP_URL}/invoices/signoff/{token}"])
+               f"Review and give your final sign-off here: {APP_URL}/invoices/signoff/{token}",
+               f"Or sign in to the HRMS and open Bills to approve ({APP_URL}/admin/bill-approvals)."])
         return {k: v for k, v in out.items() if k != "final_token"}
     out = _update(invoice_id, {"status": "approved", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip()}, "verified")
     _log(invoice_id, "approved", user, body.note)

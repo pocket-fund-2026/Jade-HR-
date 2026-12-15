@@ -24,19 +24,24 @@ function Shell({ children }) {
   );
 }
 
+const STAGE_DOT = { done: "bg-jade-600 text-white", current: "bg-ochre-500 text-white ring-2 ring-ochre-500/30", pending: "bg-ink/10 text-ink/40", stopped: "bg-rust-500 text-white" };
+
 function Track() {
-  const [ref, setRef] = useState("");
-  const [email, setEmail] = useState("");
+  // The tracking link in the vendor's emails opens this page already filled in (?ref=...&email=...).
+  const q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+  const [ref, setRef] = useState(q.get("ref") || "");
+  const [email, setEmail] = useState(q.get("email") || "");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
-  const look = async (e) => {
-    e.preventDefault();
+  const lookup = async (r, em) => {
     setError(""); setResult(null);
     try {
-      const { data } = await api.get("/api/invoices/track", { params: { reference_no: ref.replace(/\D/g, ""), email } });
+      const { data } = await api.get("/api/invoices/track", { params: { reference_no: String(r).replace(/\D/g, ""), email: em } });
       setResult(data);
     } catch (err) { setError(err.response?.data?.detail || "Could not look that up"); }
   };
+  const look = (e) => { e.preventDefault(); lookup(ref, email); };
+  useEffect(() => { if (ref && email) lookup(ref, email); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <form onSubmit={look} className="bg-paper rounded-sm shadow-card p-5 sm:p-6 mt-5 space-y-4">
       <h3 className="font-display text-lg text-ink">Track an invoice</h3>
@@ -50,6 +55,16 @@ function Track() {
         <div className="text-sm text-ink/80 bg-manila/40 rounded-sm p-3 space-y-1">
           <p><span className="font-semibold">#{result.reference_no}</span> · Invoice {result.invoice_number}</p>
           <p>Status: <span className="font-semibold text-jade-700">{result.status_label}</span></p>
+          {result.stages && (
+            <ol className="my-2 space-y-2" aria-label="Progress">
+              {result.stages.map((st, i) => (
+                <li key={i} className="flex items-center gap-3">
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${STAGE_DOT[st.state]}`}>{st.state === "done" ? "✓" : st.state === "stopped" ? "!" : i + 1}</span>
+                  <span className={st.state === "pending" ? "text-ink/50" : "text-ink"}>{st.label}{st.at ? ` · ${new Date(st.at).toLocaleDateString()}` : ""}{st.state === "current" ? " · in progress" : ""}</span>
+                </li>
+              ))}
+            </ol>
+          )}
           <p>Submitted: {new Date(result.submitted_at).toLocaleDateString()}{result.approved_on ? ` · Approved: ${new Date(result.approved_on).toLocaleDateString()}${result.days_to_approval != null ? ` (${result.days_to_approval} days)` : ""}` : ""}</p>
           {result.utr && <p>Payment UTR: <span className="font-nums font-semibold text-ink">{result.utr}</span>{result.paid_at ? ` · paid ${new Date(result.paid_at).toLocaleDateString()}` : ""}</p>}
           {(result.verification_note || result.decision_note) && <p>Note: {result.verification_note || result.decision_note}</p>}
