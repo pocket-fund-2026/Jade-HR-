@@ -1,0 +1,134 @@
+"""Security regressions for vendor billing and employee reimbursements."""
+import base64
+import re
+
+import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from models import EmployeeBillSubmit, FinalSignoff, InvoiceDecision, InvoiceSubmit, OnboardingUpload
+from routers import invoices
+from tests.test_invoice_workflow import APPROVER, DOC, HOD, _blob, env, submit, upload  # noqa: F401
+from tests.test_employee_bills import EMP, OTHER, bill, up  # noqa: F401
+
+
+def raw_upload(data: bytes, ct: str):
+    return invoices.upload_attachment(OnboardingUpload(filename="x", content_type=ct, content_base64=base64.b64encode(data).decode()))
+
+
+def test_upload_rejects_files_whose_bytes_do_not_match_the_declared_type(env):
+    for data, ct in [(b"<html><script>alert(1)</script></html>", "application/pdf"), (b"MZ\x90\x00 exe", "image/png"),
+                     (b"<svg onload=alert(1)>", "image/png"), (b"", "application/pdf")]:
+        with pytest.raises(HTTPException) as e:
+            raw_upload(data, ct)
+        assert e.value.status_code == 400
+    assert raw_upload(b"%PDF-1.4 ok", "application/pdf")["path"].endswith(".pdf")
+    assert raw_upload(b"\xff\xd8\xff\xe0 jpg", "image/jpeg")["path"].endswith(".jpg")
+    assert raw_upload(b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp")["path"].endswith(".webp")
+
+
+def test_upload_trusts_the_bytes_not_the_label(env):
+    db, _ = env
+    out = raw_upload(b"\x89PNG\r\n\x1a\n data", "image/jpeg")        # a PNG sent as .jpg (the PR bridge labels by extension)
+    assert out["content_type"] == "image/png" and out["path"].endswith(".png")
+    assert db.files[out["path"]].startswith(b"\x89PNG")
+
+
+def test_upload_names_are_unguessable_and_still_match_the_path_format(env):
+    paths = {raw_upload(b"%PDF-1.4 a", "application/pdf")["path"] for _ in range(20)}
+    assert len(paths) == 20
+    assert all(re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]{16}\.pdf", p) for p in paths)
+
+
+def test_a_file_cannot_be_attached_to_two_bills(env):
+    db, _ = env
+    path = upload()
+    submit(path)
+    with pytest.raises(HTTPException) as e:                       # another vendor re-using the same uploaded file
+        submit(path, number="OTHER-1", email="other@x.com")
+    assert e.value.status_code == 400
+    with pytest.raises(HTTPException) as e:                       # an employee re-using the vendor's file
+        bill(path)
+    assert e.value.status_code == 400
+    mine = up()
+    bill(mine)
+    with pytest.raises(HTTPException):                            # a second employee re-using the first employee's file
+        bill(mine, user=OTHER, number="X-2")
+
+
+def test_track_never_reveals_employee_or_photoshoot_bills(env):
+    db, _ = env
+    bill(up())
+    row = db.tables["hr_invoices"][0]
+    with pytest.raises(HTTPException) as e:
+        invoices.track_invoice(row["reference_no"], EMP["email"])   # right reference AND right email: still refused
+    assert e.value.status_code == 404
+    row["extracted"]["submitter"]["kind"] = "photoshoot_bill"
+    with pytest.raises(HTTPException):
+        invoices.track_invoice(row["reference_no"], EMP["email"])
+
+
+def test_track_for_vendors_still_works_and_hides_internals(env):
+    ref = submit(upload())["reference_no"]
+    out = invoices.track_invoice(ref, "v@acme.com")
+    assert out["status_label"] and not ({"extracted", "vendor_email", "hod_id", "final_signoff_at", "payment_ref"} & set(out))
+
+
+def test_hod_cannot_also_be_the_accounts_approver(env):
+    db, _ = env
+    submit(upload())
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    invoices.hod_approve(inv_id, InvoiceDecision(note="ok"), HOD)
+    with pytest.raises(HTTPException) as e:
+        invoices.approve_invoice(inv_id, InvoiceDecision(note="ok"), {**APPROVER, "id": HOD["id"]})
+    assert e.value.status_code == 403
+    invoices.approve_invoice(inv_id, InvoiceDecision(note="ok"), APPROVER)   # a different person can
+
+
+def test_only_the_routed_hod_can_see_or_decide_a_bill(env):
+    db, _ = env
+    submit(upload())
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    stranger = {"id": "x1", "first_name": "Not", "last_name": "Head"}
+    with pytest.raises(HTTPException) as e:
+        invoices.hod_approve(inv_id, InvoiceDecision(note="ok"), stranger)
+    assert e.value.status_code == 404
+    with pytest.raises(HTTPException):
+        invoices.hod_reject(inv_id, InvoiceDecision(note="no"), stranger)
+
+
+def test_sign_off_token_is_long_unguessable_and_short_ones_are_refused(env):
+    db, _ = env
+    submit(upload())
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    invoices.hod_approve(inv_id, InvoiceDecision(note="ok"), HOD)
+    invoices.approve_invoice(inv_id, InvoiceDecision(note="ok"), APPROVER)
+    token = db.tables["hr_invoices"][0]["final_token"]
+    assert len(token) >= 40
+    for bad in ("", "a", "x" * 19, "../../etc/passwd"):
+        with pytest.raises(HTTPException) as e:
+            invoices.signoff_view(bad)
+        assert e.value.status_code == 404
+    assert "final_token" not in invoices.get_invoice(inv_id, APPROVER)
+
+
+def test_text_fields_are_length_capped():
+    with pytest.raises(ValidationError):
+        InvoiceSubmit(vendor_name="x" * 201, vendor_email="a@b.co", vendor_phone="1", invoice_number="1", amount=1, attachment_path="p")
+    with pytest.raises(ValidationError):
+        InvoiceSubmit(vendor_name="x", vendor_email="a@b.co", vendor_phone="1", invoice_number="1", amount=1, attachment_path="p", bill_details="y" * 2001)
+    with pytest.raises(ValidationError):
+        EmployeeBillSubmit(merchant="m", amount=1, attachment_path="p", bill_details="y" * 2001)
+    with pytest.raises(ValidationError):
+        FinalSignoff(note="n" * 1001)
+    with pytest.raises(ValidationError):
+        InvoiceDecision(note="n" * 1001)
+
+
+def test_html_in_vendor_fields_is_escaped_in_emails(env, monkeypatch):
+    import email_service
+    bodies = []
+    monkeypatch.setattr(email_service, "send_email_detailed", lambda to, subject, body, **k: bodies.append(k.get("html") or "") or (True, None))
+    submit(upload(), email="v@acme.com")
+    invoices._mail("a@b.co", "s", ["<script>alert(1)</script>", "x"])
+    assert "<script>" not in bodies[-1] and "&lt;script&gt;" in bodies[-1]

@@ -137,3 +137,37 @@ def test_preview_rejects_bad_statement(env):  # noqa: F811
     with pytest.raises(HTTPException) as e:
         rec.preview(ReconcilePreview(csv_text="nope,nope\n1,2"), USER)
     assert e.value.status_code == 400
+
+
+# ── security: reconcile must obey the same rules as the Pay button ──────────────────────────────
+
+def _line(h, ref="UTR777777", amount=1180000):
+    return ReconcileLine(hash=h, date="2026-12-01", description="NEFT", reference=ref, amount_paise=amount, invoice_id="a")
+
+
+def test_reconcile_cannot_pay_a_vendor_bill_before_final_signoff(env):  # noqa: F811
+    db, _ = env
+    seed(db)
+    db.tables["hr_invoices"][0].update({"hod_id": "h1", "hod_approved_at": "2026-12-01", "final_signoff_at": None})
+    out = rec.confirm(ReconcileConfirm(matches=[_line("s1")]), USER)["outcomes"][0]
+    assert out["status"] == "error" and "sign-off" in out["detail"]
+    assert db.tables["hr_invoices"][0]["status"] == "approved" and db.tables["hr_invoice_payments"] == []
+
+
+def test_reconcile_vendor_bill_needs_a_utr(env):  # noqa: F811
+    db, _ = env
+    seed(db)
+    db.tables["hr_invoices"][0].update({"hod_id": "h1", "hod_approved_at": "2026-12-01", "final_signoff_at": "2026-12-02"})
+    out = rec.confirm(ReconcileConfirm(matches=[_line("s2", ref="")]), USER)["outcomes"][0]
+    assert out["status"] == "error" and "UTR" in out["detail"]
+    ok = rec.confirm(ReconcileConfirm(matches=[_line("s3")]), USER)["outcomes"][0]
+    assert ok["status"] == "matched"
+
+
+def test_reconcile_cannot_pay_your_own_employee_bill(env):  # noqa: F811
+    db, _ = env
+    seed(db)
+    db.tables["hr_invoices"][0]["extracted"] = {"submitter": {"kind": "employee_bill", "employee_id": USER["id"]}}
+    out = rec.confirm(ReconcileConfirm(matches=[_line("s4")]), USER)["outcomes"][0]
+    assert out["status"] == "error" and "your own" in out["detail"].lower()
+    assert db.tables["hr_invoices"][0]["status"] == "approved"

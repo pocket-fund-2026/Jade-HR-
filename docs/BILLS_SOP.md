@@ -69,3 +69,11 @@ Submission date, each approval date and the days from submission to final approv
 - A person only appears in the vendor dropdown if **Head of Department** is ticked on their employee record.
 - The final approver's email: set `INVOICE_FINAL_APPROVER_EMAIL`, otherwise the active employee whose first name is Nehal is used, otherwise the Accounts address.
 - Employee reimbursement bills do not use the HOD chain (HR approves, Accounts pays).
+
+## Safeguards (from 2026-12-15)
+- Files are checked by their real contents: only genuine PDF/PNG/JPG/WEBP are accepted, whatever the file is named.
+- One uploaded file can belong to one bill only.
+- Nobody approves, pays or reconciles their own bill. The HOD cannot also give the Accounts approval on the same bill.
+- Marking a vendor bill paid, by the Pay button or by bank reconciliation, needs the final sign-off and a UTR.
+- Employee and photoshoot bills never appear on the public vendor tracking page.
+- **bills_reconciler** (daily, read-only) audits every bill and alerts Kabir on WhatsApp about any new problem; warnings come in a Monday digest. It cannot change a bill.

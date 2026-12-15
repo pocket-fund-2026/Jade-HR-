@@ -1011,31 +1011,31 @@ class AvatarUpload(BaseModel):
 
 
 class InvoiceSubmit(BaseModel):
-    vendor_name: str
-    vendor_email: str
-    vendor_phone: str
-    invoice_number: str
+    vendor_name: str = Field(max_length=200)
+    vendor_email: str = Field(max_length=254)
+    vendor_phone: str = Field(max_length=30)
+    invoice_number: str = Field(max_length=60)
     amount: float
     invoice_date: Optional[date] = None
-    bill_details: str = ""
-    attachment_path: str
-    hod_id: Optional[str] = None       # the HOD this vendor bill is routed to
+    bill_details: str = Field(default="", max_length=2000)
+    attachment_path: str = Field(max_length=120)
+    hod_id: Optional[str] = Field(default=None, max_length=64)       # the HOD this vendor bill is routed to
 
 
 class FinalSignoff(BaseModel):
     approve: bool = True
-    note: str = ""
-    name: str = ""
+    note: str = Field(default="", max_length=1000)
+    name: str = Field(default="", max_length=100)
 
 
 class EmployeeBillSubmit(BaseModel):
-    merchant: str                      # who the bill is from
+    merchant: str = Field(max_length=200)                      # who the bill is from
     amount: float
-    bill_number: str = ""              # blank is fine (taxi/meal receipts): one is generated
+    bill_number: str = Field(default="", max_length=60)              # blank is fine (taxi/meal receipts): one is generated
     bill_date: Optional[date] = None
-    category: str = "Other"
-    bill_details: str = ""
-    attachment_path: str
+    category: str = Field(default="Other", max_length=40)
+    bill_details: str = Field(default="", max_length=2000)
+    attachment_path: str = Field(max_length=120)
 
 
 class PhotoshootBill(BaseModel):
@@ -1053,12 +1053,12 @@ class PhotoshootBill(BaseModel):
 
 
 class InvoiceDecision(BaseModel):
-    note: str = ""
+    note: str = Field(default="", max_length=1000)
 
 
 class InvoicePay(BaseModel):
-    payment_ref: str = ""
-    note: str = ""
+    payment_ref: str = Field(default="", max_length=100)
+    note: str = Field(default="", max_length=1000)
 
 
 class ReconcilePreview(BaseModel):

@@ -5,7 +5,7 @@ import pytest
 
 from models import EmployeeBillSubmit, InvoiceDecision, InvoicePay, OnboardingUpload
 from routers import invoices
-from tests.test_invoice_workflow import APPROVER, env  # noqa: F401  (fixture)
+from tests.test_invoice_workflow import _blob, APPROVER, env  # noqa: F401  (fixture)
 
 EMP = {"id": "e1", "first_name": "Meera", "last_name": "Shah", "email": "meera@jade.com", "phone": "98", "employee_code": "14001"}
 OTHER = {"id": "e2", "first_name": "Ravi", "last_name": "Iyer", "email": "ravi@jade.com", "phone": "97", "employee_code": "14002"}
@@ -13,7 +13,7 @@ DOC = "Cab Co\nBill No: CB-77\nGrand Total Rs. 450.00"
 
 
 def up(text=DOC, ct="application/pdf"):
-    return invoices.upload_attachment(OnboardingUpload(filename="x", content_type=ct, content_base64=base64.b64encode(text.encode()).decode()))["path"]
+    return invoices.upload_attachment(OnboardingUpload(filename="x", content_type=ct, content_base64=base64.b64encode(_blob(text, ct)).decode()))["path"]
 
 
 def bill(path, user=EMP, number="CB-77", amount=450, merchant="Cab Co", date=None):

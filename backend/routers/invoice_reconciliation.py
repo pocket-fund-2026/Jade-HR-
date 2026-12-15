@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from auth import require_permission
 from database import maybe_single_data, supabase
+from invoice_audit import audit
 from invoice_reconcile import match_lines, parse_statement
 from models import ReconcileConfirm, ReconcilePreview
-from routers.invoices import STATUS_LABEL, _log
+from routers.invoices import STATUS_LABEL, _log, _not_own
 
 router = APIRouter(prefix="/api/invoices/reconcile", tags=["invoice-reconciliation"])
 
@@ -87,6 +88,19 @@ def confirm(body: ReconcileConfirm, user: dict = Depends(require_permission("inv
             if m.invoice_id in linked_invoices:
                 out("error", "That invoice is already reconciled to another bank line")
                 continue
+            if inv["status"] == "approved":
+                # Marking paid here must obey the same rules as the Pay button.
+                try:
+                    _not_own(inv, user)
+                except HTTPException as e:
+                    out("error", e.detail)
+                    continue
+                if inv.get("hod_id") and not inv.get("final_signoff_at"):
+                    out("error", "Final sign-off is still pending, so this bill cannot be marked paid yet")
+                    continue
+                if inv.get("hod_id") and not m.reference.strip():
+                    out("error", "This bank line has no reference. Vendor bills need the UTR")
+                    continue
             diff = m.amount_paise - round(float(inv["amount"]) * 100)
             row.update({"invoice_id": m.invoice_id, "difference": diff / 100})
             if inv["status"] == "approved":
@@ -154,3 +168,35 @@ def summary(user: dict = Depends(require_permission("invoices.reconcile", "invoi
                                  for p in payments if p.get("invoice_id") in invoices and abs(float(p["difference"])) >= 0.01],
         "vendors": sorted(vendors.values(), key=lambda v: -v["outstanding"]),
     }
+
+
+def _paged(build, page: int = 1000, max_pages: int = 50) -> list[dict]:
+    """Reads every row (PostgREST caps one response at 1000). Raises if a page fails: a partial read must never look like a clean audit."""
+    rows: list[dict] = []
+    for i in range(max_pages):
+        chunk = build().range(i * page, i * page + page - 1).execute().data or []
+        rows += chunk
+        if len(chunk) < page:
+            return rows
+    raise RuntimeError("audit read exceeded the page limit")
+
+
+@router.get("/audit")
+def integrity_audit(user: dict = Depends(require_permission("invoices.view"))):
+    """Read-only integrity audit of every bill (vendor + employee + photoshoot): approval chain, UTRs, duplicates, maker-checker,
+    bank reconciliation gaps. Used by the bills_reconciler agent; nothing here writes."""
+    try:
+        invoices = _paged(lambda: supabase.table("hr_invoices").select(
+            "id,reference_no,vendor_name,vendor_email,invoice_number,amount,invoice_date,status,approved_at,paid_at,paid_by,payment_ref,"
+            "hod_id,hod_approved_at,final_signoff_at,final_token,extracted").order("submitted_at"))
+        payments = _paged(lambda: supabase.table("hr_invoice_payments").select("line_hash,bank_date,description,amount,invoice_id,difference").order("bank_date"))
+        events = _paged(lambda: supabase.table("hr_invoice_events").select("invoice_id,action,actor_id").order("id"))
+        emps = {e["id"]: {"is_active": bool(e.get("is_active")), "hod": False} for e in _paged(lambda: supabase.table("hr_employees").select("id,is_active").order("id"))}
+        for pr in _paged(lambda: supabase.table("hr_employee_profile").select("employee_id,head_of_department").order("employee_id")):
+            if pr["employee_id"] in emps:
+                emps[pr["employee_id"]]["hod"] = bool(pr.get("head_of_department"))
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Audit could not read the data: {type(e).__name__}")
+    findings = audit(invoices, payments, events, emps)
+    return {"checked": {"bills": len(invoices), "bank_payments": len(payments)}, "errors": sum(f["severity"] == "error" for f in findings),
+            "warnings": sum(f["severity"] == "warn" for f in findings), "findings": findings}

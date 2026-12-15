@@ -103,6 +103,11 @@ JOBS = {
         max_attempts=3, timeout_s=180, retry_min=15, success_re=r"bills-chaser run finished", log=f"{LOG}/jade-hr-bills-chaser.log",
         parse=[r"(?P<awaiting_review>\d+) awaiting review, (?P<approved_unpaid>\d+) approved unpaid"],
         enabled=MAIL_ENABLED),
+    # Bills reconciliation agent (code only, READ-ONLY): audits every bill (approval chain, UTRs, duplicates, maker-checker, bank gaps) and
+    # alerts Kabir once per NEW problem, a Monday digest of warnings, one all-clear. Never changes a bill. 04:30 UTC daily.
+    "bills_reconciler": dict(
+        cmd=[PY, f"{ROOT}/bills_reconciler.py"], slots=["04:30"], window_min=360, gate=None, idempotent=True, alert_missed=False,
+        max_attempts=3, timeout_s=300, retry_min=15, success_re=r"bills_reconciler: ", log=f"{LOG}/jade-hr-bills-reconciler.log"),
     # ONE short outage-count email a day to Dev (replaces per-incident error mails to him). 09:00 IST. Urgent alerts go to Kabir on WhatsApp.
     "ops_summary": dict(
         cmd=[PY, f"{ROOT}/ops_summary.py"], slots=["03:30"], window_min=360, gate=None, idempotent=False,

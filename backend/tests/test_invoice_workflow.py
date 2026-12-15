@@ -90,8 +90,15 @@ def env(monkeypatch):
     return db, sent
 
 
+MAGIC = {"application/pdf": b"%PDF-1.4\n", "image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff\xe0", "image/webp": b"RIFF\0\0\0\0WEBP"}
+
+
+def _blob(text, ct):
+    return MAGIC.get(ct, b"") + text.encode()
+
+
 def upload(text=DOC, ct="application/pdf"):
-    return invoices.upload_attachment(OnboardingUpload(filename="x", content_type=ct, content_base64=base64.b64encode(text.encode()).decode()))["path"]
+    return invoices.upload_attachment(OnboardingUpload(filename="x", content_type=ct, content_base64=base64.b64encode(_blob(text, ct)).decode()))["path"]
 
 
 def submit(path, number="INV_2026_0042", amount=11800, email="v@acme.com", hod="h1"):

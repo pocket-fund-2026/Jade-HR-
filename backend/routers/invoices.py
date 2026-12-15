@@ -127,6 +127,25 @@ def _signed_url(path: str | None) -> str | None:
 # ── Public: vendor submission ───────────────────────────────────────────────
 
 
+def _sniff(data: bytes) -> str | None:
+    """The file's real type from its first bytes. The declared content-type is client-supplied and never trusted."""
+    if data.startswith(b"%PDF-"):
+        return "application/pdf"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _claim_attachment(path: str) -> None:
+    """One uploaded file belongs to one bill: stops a path being re-attached to a second submission."""
+    if supabase.table("hr_invoices").select("id").eq("attachment_path", path).limit(1).execute().data:
+        raise HTTPException(status_code=400, detail="This file is already attached to another bill. Please upload it again.")
+
+
 @router.post("/upload")
 def upload_attachment(body: OnboardingUpload):
     """Public — vendors have no login. One file per call, PDF or image."""
@@ -138,15 +157,18 @@ def upload_attachment(body: OnboardingUpload):
         raise HTTPException(status_code=400, detail="Invalid file data")
     if not data or len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="File must be under 3MB")
+    real = _sniff(data)   # trust the bytes, not the label or the file extension (a renamed .png is fine; an .exe or .html is not)
+    if not real:
+        raise HTTPException(status_code=400, detail="That file does not look like a real PDF or image. Please attach the original bill.")
     now = datetime.now(timezone.utc)
-    path = f"{now.strftime('%Y%m%d_%H%M%S')}_{now.microsecond}.{ALLOWED_TYPES[body.content_type]}"
+    path = f"{now.strftime('%Y%m%d_%H%M%S')}_{secrets.randbelow(9 * 10**15) + 10**15}.{ALLOWED_TYPES[real]}"  # unguessable
     try:
-        supabase.storage.from_(BUCKET).upload(path, data, {"content-type": body.content_type})
+        supabase.storage.from_(BUCKET).upload(path, data, {"content-type": real})
     except Exception as e:
         log.error("invoice attachment upload failed: %s", repr(e)[:600])
         # Most likely the invoice-documents bucket doesn't exist yet (sql/081 not applied).
         raise HTTPException(status_code=503, detail="Invoice submission isn't open yet. Please try again later or contact JADE accounts.")
-    return {"path": path, "content_type": body.content_type}
+    return {"path": path, "content_type": real}
 
 
 @router.post("/submit")
@@ -162,6 +184,7 @@ def submit_invoice(body: InvoiceSubmit):
     if not re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]+\.(pdf|png|jpg|webp)", body.attachment_path):
         raise HTTPException(status_code=400, detail="Attach the invoice (PDF or image) before submitting")
     hod = _find_hod(body.hod_id)
+    _claim_attachment(body.attachment_path)
 
     ext = body.attachment_path.rsplit(".", 1)[-1]
     content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
@@ -246,12 +269,15 @@ def track_invoice(reference_no: int = Query(...), email: str = Query(...)):
     email they submitted with (so refs can't be enumerated by strangers)."""
     row = maybe_single_data(
         supabase.table("hr_invoices")
-        .select("reference_no,invoice_number,amount,status,verification_note,decision_note,submitted_at,approved_at,paid_at,payment_ref,vendor_email,hod_id,hod_approved_at,final_signoff_at")
+        .select("reference_no,invoice_number,amount,status,verification_note,decision_note,submitted_at,approved_at,paid_at,payment_ref,vendor_email,hod_id,hod_approved_at,final_signoff_at,extracted")
         .eq("reference_no", reference_no).maybe_single().execute()
     )
-    if not row or row["vendor_email"].lower() != email.strip().lower():
+    kind = ((row or {}).get("extracted") or {}).get("submitter", {}).get("kind")
+    # Employee and photoshoot bills are never shown here: references are sequential and staff emails are easy to know.
+    if not row or kind in ("employee_bill", "photoshoot_bill") or row["vendor_email"].lower() != email.strip().lower():
         raise HTTPException(status_code=404, detail="No invoice found for that reference and email")
     row.pop("vendor_email")
+    row.pop("extracted", None)
     row["status_label"] = _label(row)
     row["approved_on"] = _fully_approved_at(row)
     row["days_to_approval"] = _days_to_approval(row)
@@ -291,6 +317,7 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
     if body.bill_date and body.bill_date > (datetime.now(timezone.utc) + timedelta(days=1)).date():
         raise HTTPException(status_code=400, detail="The bill date is in the future. Check the date on the bill.")
     category = body.category if body.category in BILL_CATEGORIES else "Other"
+    _claim_attachment(body.attachment_path)
     ext = body.attachment_path.rsplit(".", 1)[-1]
     content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
     try:
@@ -432,6 +459,7 @@ def bridge_photoshoot(body: PhotoshootBill, x_bridge_key: str | None = Header(de
     for r in existing:  # idempotent: one HR bill per PR invoice
         if r["status"] not in ("rejected", "verification_rejected") and ((r.get("extracted") or {}).get("submitter") or {}).get("pr_invoice_id") == body.pr_invoice_id:
             return {"reference_no": r["reference_no"], "status": r["status"], "existing": True}
+    _claim_attachment(body.attachment_path)
     ext = body.attachment_path.rsplit(".", 1)[-1]
     content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
     try:
@@ -695,6 +723,8 @@ def manual_verify(invoice_id: str, body: InvoiceDecision, passed: bool = Query(.
 @router.post("/{invoice_id}/approve")
 def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(require_permission("invoices.approve"))):
     inv = _load(invoice_id, {"verified", "hod_approved"}, "approve", user)  # verification always comes first
+    if _chain(inv) and inv.get("hod_decided_by") == user["id"]:
+        raise HTTPException(status_code=403, detail="You approved this bill as the HOD. Accounts approval has to be someone else.")
     approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
     if _chain(inv):
         if inv["status"] != "hod_approved":
