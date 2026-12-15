@@ -5,6 +5,7 @@ Live scripts only. History is in `applied/`.
 | File | What it is |
 | --- | --- |
 | `schema_cloud.sql` / `schema_local.sql` | The `hr_ha` failover schema for Supabase / the office server (`schema_local.sql` is also copied into the office bundle, which `ha_activate.sh` reads). |
+| `primary_catchup_2026_12_15.sql` | ONE script for the office primary: 065, 089, 105, 106-108 plus replication wiring (everything the office was missing on 15 Dec). |
 | `primary_106_108.sql` / `standby_106_108.sql` | Latest migration wiring: run on the office primary only to make `ha_drift_check.sh` pass at failback; the standby one is applied on Supabase. |
 
 ## Adding a migration
