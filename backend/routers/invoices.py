@@ -18,7 +18,7 @@ from auth import require_permission
 from database import maybe_single_data, supabase
 from invoice_check import extract_fields, extract_text, verify
 from auth import get_current_user
-from models import EmployeeBillSubmit, FinalSignoff, InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload, PhotoshootBill
+from models import EmployeeBillSubmit, FinalSignoff, InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload, PhotoshootBill, RerouteHod
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
 log = logging.getLogger("invoices")
@@ -300,11 +300,12 @@ def _notify_hod(inv: dict, hod: dict) -> None:
 
 @router.get("/hods")
 def list_hods():
-    """Public — the dropdown on the vendor form. Names and departments only."""
-    emps = supabase.table("hr_employees").select("id,first_name,last_name,department").eq("is_active", True).execute().data or []
+    """Public: the dropdown on the vendor form. Name, department and the store/office they work at (so three Retail managers can be told apart)."""
+    emps = supabase.table("hr_employees").select("id,first_name,last_name,department,location").eq("is_active", True).execute().data or []
     heads = {p["employee_id"] for p in (supabase.table("hr_employee_profile").select("employee_id").eq("head_of_department", True).execute().data or [])}
-    out = [{"id": e["id"], "name": f"{e['first_name']} {e.get('last_name') or ''}".strip(), "department": e.get("department") or ""} for e in emps if e["id"] in heads]
-    return sorted(out, key=lambda h: (h["department"].lower(), h["name"].lower()))
+    out = [{"id": e["id"], "name": f"{e['first_name']} {e.get('last_name') or ''}".strip(), "department": e.get("department") or "", "location": e.get("location") or ""}
+           for e in emps if e["id"] in heads]
+    return sorted(out, key=lambda h: (h["department"].lower(), h["location"].lower(), h["name"].lower()))
 
 
 @router.get("/track")
@@ -804,6 +805,24 @@ def manual_verify(invoice_id: str, body: InvoiceDecision, passed: bool = Query(.
               [f"Hello {inv['vendor_name']},", "", f"We could not verify invoice {inv['invoice_number']}.", f"Reason: {body.note.strip()}", "",
                "Please correct it and submit again from the same link."])
     return out
+
+
+@router.post("/{invoice_id}/reroute")
+def reroute_hod(invoice_id: str, body: RerouteHod, user: dict = Depends(require_permission("invoices.approve"))):
+    """The vendor picked the wrong department head: HR or Accounts sends the bill to the right one. Only before any HOD has decided."""
+    inv = _load(invoice_id, {"pending_verification", "verified"}, "send to another HOD")
+    if not inv.get("hod_id"):
+        raise HTTPException(status_code=409, detail="This bill does not go through a department head")
+    if body.hod_id == inv["hod_id"]:
+        raise HTTPException(status_code=400, detail="It is already with that person")
+    hod = _find_hod(body.hod_id)
+    old = (_hod_names([inv]).get(inv["hod_id"]) or "the previous HOD")
+    out = _update(invoice_id, {"hod_id": hod["id"]}, inv["status"])
+    new_name = f"{hod.get('first_name', '')} {hod.get('last_name') or ''}".strip()
+    _log(invoice_id, "rerouted", user, f"From {old} to {new_name}. {body.note}".strip())
+    if inv["status"] == "verified":   # a bill still being verified notifies its HOD once verification passes
+        _notify_hod(inv, hod)
+    return {"status": out["status"], "hod_name": new_name}
 
 
 @router.post("/{invoice_id}/approve")

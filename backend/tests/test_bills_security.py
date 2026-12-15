@@ -173,3 +173,53 @@ def test_a_hod_cannot_open_the_accounts_screens(env):
         block = src[src.index(route) - 120: src.index(route) + 300]
         assert "require_permission(\"invoices." in block, route
     assert "require_permission(\"invoices.reconcile\"" in inspect.getsource(rec) and "require_permission(\"invoices.view\"" in inspect.getsource(rec)
+
+
+# ── reroute to the right HOD ────────────────────────────────────────────────────────────────────
+
+def test_hr_can_send_a_bill_to_the_right_hod_until_a_hod_has_decided(env):
+    from models import RerouteHod
+    db, sent = env
+    _two_departments(db)
+    submit(upload())                                    # vendor picked Hema (h1) by mistake
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    out = invoices.reroute_hod(inv_id, RerouteHod(hod_id="p1", note="wrong department"), APPROVER)
+    assert out["hod_name"] == "Pia Rao" and db.tables["hr_invoices"][0]["hod_id"] == "p1"
+    assert invoices.hod_queue({"id": "h1"}) == [] and len(invoices.hod_queue({"id": "p1"})) == 1                    # moved, not copied
+    assert any(to == "p@example.com" and "approval" in s.lower() for to, s, _ in sent)                                # the new HOD is told
+    ev = [e for e in db.tables["hr_invoice_events"] if e["action"] == "rerouted"]
+    assert len(ev) == 1 and "Hema Desai" in ev[0]["note"] and "Pia Rao" in ev[0]["note"] and ev[0]["actor_id"] == "u1"  # audit trail names who moved it
+    invoices.hod_approve(inv_id, InvoiceDecision(note="ok"), {"id": "p1", "first_name": "Pia"})                        # the new HOD can act
+    with pytest.raises(HTTPException) as e:                                                                          # once a HOD has decided it is locked
+        invoices.reroute_hod(inv_id, RerouteHod(hod_id="h1"), APPROVER)
+    assert e.value.status_code == 409
+
+
+def test_reroute_refuses_bad_targets(env):
+    from models import RerouteHod
+    db, _ = env
+    _two_departments(db)
+    submit(upload())
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    for target, code in (("h1", 400), ("x1", 400), ("nobody", 400), ("", 400)):                                       # same HOD / not a HOD / unknown / blank
+        with pytest.raises(HTTPException) as e:
+            invoices.reroute_hod(inv_id, RerouteHod(hod_id=target), APPROVER)
+        assert e.value.status_code == code
+    assert db.tables["hr_invoices"][0]["hod_id"] == "h1"
+
+
+def test_reroute_is_for_hr_and_accounts_only():
+    import inspect
+    src = inspect.getsource(invoices.reroute_hod)
+    assert 'Depends(require_permission("invoices.approve"))' in src      # an ordinary employee (or a HOD) cannot call it
+    assert "_load(invoice_id" in src and "pending_verification" in src and "verified" in src
+
+
+def test_hod_dropdown_tells_same_department_hods_apart(env):
+    db, _ = env
+    db.tables["hr_employees"][0]["location"] = "Pedder Road, Mumbai"
+    db.tables["hr_employees"][1]["location"] = "Ahmedabad"
+    db.tables["hr_employee_profile"][1]["head_of_department"] = True
+    out = invoices.list_hods()
+    assert {h["location"] for h in out} == {"Pedder Road, Mumbai", "Ahmedabad"}
+    assert all({"id", "name", "department", "location"} == set(h) for h in out)

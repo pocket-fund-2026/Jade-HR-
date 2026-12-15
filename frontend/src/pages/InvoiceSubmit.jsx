@@ -26,11 +26,12 @@ function Shell({ children }) {
 
 const STAGE_DOT = { done: "bg-jade-600 text-white", current: "bg-ochre-500 text-white ring-2 ring-ochre-500/30", pending: "bg-ink/10 text-ink/40", stopped: "bg-rust-500 text-white" };
 
-function Track() {
-  // The tracking link in the vendor's emails opens this page already filled in (?ref=...&email=...).
+function Track({ initial }) {
+  // The tracking link in the vendor's emails opens this page already filled in (?ref=...&email=...);
+  // right after submitting, the reference and email just entered are used instead.
   const q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
-  const [ref, setRef] = useState(q.get("ref") || "");
-  const [email, setEmail] = useState(q.get("email") || "");
+  const [ref, setRef] = useState(initial?.ref ? `#${initial.ref}` : (q.get("ref") || ""));
+  const [email, setEmail] = useState(initial?.email || q.get("email") || "");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const lookup = async (r, em) => {
@@ -113,7 +114,7 @@ export default function InvoiceSubmit() {
           {rejected && <p className="text-sm text-rust-500 mt-3">{done.reason}</p>}
           <button onClick={() => { setDone(null); setForm(EMPTY); setFile(null); }} className="mt-5 text-sm text-jade-700 font-semibold underline">Submit another invoice</button>
         </div>
-        <Track />
+        <Track initial={{ ref: done.reference_no, email: form.vendor_email }} />
       </Shell>
     );
   }
@@ -133,7 +134,7 @@ export default function InvoiceSubmit() {
           <label htmlFor="inv_hod" className={labelCls}>Department head who will approve this bill *</label>
           <select id="inv_hod" value={form.hod_id} onChange={set("hod_id")} className={inputCls} required>
             <option value="">Select the department head…</option>
-            {hods.map((h) => <option key={h.id} value={h.id}>{h.name}{h.department ? ` · ${h.department}` : ""}</option>)}
+            {hods.map((h) => <option key={h.id} value={h.id}>{h.name}{h.department ? ` · ${h.department}` : ""}{h.location ? ` · ${h.location}` : ""}</option>)}
           </select>
           <p className="text-xs text-ink/60 mt-1">Only this person, JADE HR and Accounts can see your bill.</p>
         </div>

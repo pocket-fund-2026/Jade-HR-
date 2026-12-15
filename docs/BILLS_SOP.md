@@ -81,3 +81,6 @@ Submission date, each approval date and the days from submission to final approv
 ## Tracking and the final approver (from 2026-12-15)
 - **Vendors** follow a bill on the submission page ("Track an invoice"): reference number plus the email used. It shows the steps (Submitted, Verified, department head, Accounts, final sign-off, Paid) with dates, and the UTR once paid. The vendor is emailed at each approval, and the first email carries a link that opens the tracking page already filled in.
 - **Final approver (Nehal sir)** can give the sign-off two ways: the emailed link, or by logging in and opening **Bills to approve > Waiting for your final sign-off**. Both do the same thing and are logged. He cannot also give the Accounts approval on a bill, and cannot sign off one he approved at an earlier step.
+
+- **Wrong HOD picked?** HR or Accounts open the invoice and use *Wrong department head? Send it to another one* (only before a HOD has decided). The new HOD is emailed and the move is in the audit trail.
+- The vendor form's HOD list shows each HOD's department and store/office so the right person is easy to pick.

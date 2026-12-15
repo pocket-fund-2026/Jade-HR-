@@ -1052,6 +1052,11 @@ class PhotoshootBill(BaseModel):
     attachment_path: str
 
 
+class RerouteHod(BaseModel):
+    hod_id: str = Field(max_length=64)
+    note: str = Field(default="", max_length=1000)
+
+
 class InvoiceDecision(BaseModel):
     note: str = Field(default="", max_length=1000)
 

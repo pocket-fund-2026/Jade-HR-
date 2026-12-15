@@ -25,8 +25,11 @@ function InvoiceDetail({ id, onBack, onChanged }) {
   const [payRef, setPayRef] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [hods, setHods] = useState([]);
+  const [newHod, setNewHod] = useState("");
   const load = () => api.get(`/api/invoices/${id}`).then(({ data }) => setInv(data));
   useEffect(() => { load(); }, [id]);
+  useEffect(() => { api.get("/api/invoices/hods").then((r) => setHods(r.data)).catch(() => {}); }, []);
 
   const act = async (path, body = { note }, params) => {
     setBusy(true); setError("");
@@ -96,6 +99,17 @@ function InvoiceDetail({ id, onBack, onChanged }) {
               </div>
             )}
             {inv.status === "verified" && inv.hod_id && <p className="text-xs text-ink/70">Waiting for the HOD ({inv.hod_name || "—"}) to approve first.</p>}
+            {["pending_verification", "verified"].includes(inv.status) && inv.hod_id && can("invoices.approve") && (
+              <div className="space-y-2 border-t border-ink/10 pt-3">
+                <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Wrong department head? Send it to another one</span>
+                  <select value={newHod} onChange={(e) => setNewHod(e.target.value)} className={inputCls}>
+                    <option value="">Choose a department head…</option>
+                    {hods.filter((h) => h.id !== inv.hod_id).map((h) => <option key={h.id} value={h.id}>{h.name}{h.department ? ` · ${h.department}` : ""}{h.location ? ` · ${h.location}` : ""}</option>)}
+                  </select>
+                </label>
+                <button disabled={busy || !newHod} onClick={async () => { await act("reroute", { hod_id: newHod, note }); setNewHod(""); }} className="border border-ink/25 text-ink px-3 py-1.5 rounded-sm text-xs font-semibold disabled:opacity-50">Send to this HOD</button>
+              </div>
+            )}
             {((inv.status === "verified" && !inv.hod_id) || inv.status === "hod_approved") && can("invoices.approve") && (
               <div className="flex gap-2 justify-between">
                 <button disabled={busy} onClick={() => act("approve")} className="flex items-center gap-1.5 bg-ledger-800 text-manila px-3 py-1.5 rounded-sm text-xs font-semibold"><Check size={13} /> Approve invoice</button>
