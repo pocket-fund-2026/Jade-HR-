@@ -280,12 +280,21 @@ def submit_invoice(body: InvoiceSubmit):
     return {"reference_no": ref, "status": status, "status_label": STATUS_LABEL[status], "reason": failed if status == "verification_rejected" else ""}
 
 
+def _hod_ids() -> set[str]:
+    """Who can approve a vendor bill as department head, read from the HRMS: anyone flagged head-of-department, plus anyone who is
+    another active employee's reporting manager. The final approver (Nehal) is never a HOD, so the chain keeps two different people."""
+    profs = supabase.table("hr_employee_profile").select("employee_id,head_of_department,reporting_to_id").execute().data or []
+    ids = {p["employee_id"] for p in profs if p.get("head_of_department")} | {p["reporting_to_id"] for p in profs if p.get("reporting_to_id")}
+    final = _final_approver_email().strip().lower()
+    emps = supabase.table("hr_employees").select("id,email,is_active").execute().data or []
+    return {e["id"] for e in emps if e["id"] in ids and e.get("is_active") and (e.get("email") or "").strip().lower() != final}
+
+
 def _find_hod(hod_id: str | None) -> dict:
     if not hod_id:
         raise HTTPException(status_code=400, detail="Choose the department head this bill is for")
     emp = maybe_single_data(supabase.table("hr_employees").select("id,first_name,last_name,email,is_active").eq("id", hod_id).maybe_single().execute())
-    prof = maybe_single_data(supabase.table("hr_employee_profile").select("head_of_department").eq("employee_id", hod_id).maybe_single().execute())
-    if not emp or not emp.get("is_active") or not (prof or {}).get("head_of_department"):
+    if not emp or not emp.get("is_active") or hod_id not in _hod_ids():
         raise HTTPException(status_code=400, detail="Choose the department head this bill is for")
     return emp
 
@@ -302,7 +311,7 @@ def _notify_hod(inv: dict, hod: dict) -> None:
 def list_hods():
     """Public: the dropdown on the vendor form. Name, department and the store/office they work at (so three Retail managers can be told apart)."""
     emps = supabase.table("hr_employees").select("id,first_name,last_name,department,location").eq("is_active", True).execute().data or []
-    heads = {p["employee_id"] for p in (supabase.table("hr_employee_profile").select("employee_id").eq("head_of_department", True).execute().data or [])}
+    heads = _hod_ids()
     out = [{"id": e["id"], "name": f"{e['first_name']} {e.get('last_name') or ''}".strip(), "department": e.get("department") or "", "location": e.get("location") or ""}
            for e in emps if e["id"] in heads]
     return sorted(out, key=lambda h: (h["department"].lower(), h["location"].lower(), h["name"].lower()))

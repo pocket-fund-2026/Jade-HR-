@@ -223,3 +223,27 @@ def test_hod_dropdown_tells_same_department_hods_apart(env):
     out = invoices.list_hods()
     assert {h["location"] for h in out} == {"Pedder Road, Mumbai", "Ahmedabad"}
     assert all({"id", "name", "department", "location"} == set(h) for h in out)
+
+
+# ── HODs come from the HRMS reporting lines ─────────────────────────────────────────────────────
+
+def test_hods_are_the_flagged_heads_plus_reporting_managers_but_never_the_final_approver(env, monkeypatch):
+    db, _ = env
+    db.tables["hr_employees"] += [
+        {"id": "r1", "first_name": "Rita", "last_name": "Mgr", "email": "rita@example.com", "is_active": True, "department": "Sampling"},
+        {"id": "w1", "first_name": "Wes", "last_name": "Worker", "email": "wes@example.com", "is_active": True, "department": "Sampling"},
+        {"id": "n1", "first_name": "Nehal", "last_name": "Shah", "email": "nehal@example.com", "is_active": True, "department": ""},
+        {"id": "g1", "first_name": "Gone", "last_name": "Boss", "email": "gone@example.com", "is_active": False, "department": "Sampling"}]
+    db.tables["hr_employee_profile"] += [
+        {"employee_id": "w1", "reporting_to_id": "r1"}, {"employee_id": "r1", "reporting_to_id": "n1"}, {"employee_id": "x2", "reporting_to_id": "g1"}]
+    monkeypatch.setattr(invoices, "_final_approver_email", lambda: "nehal@example.com")
+    ids = invoices._hod_ids()
+    assert "r1" in ids                                   # has someone reporting to them in the HRMS
+    assert "w1" not in ids                               # nobody reports to them
+    assert "n1" not in ids                               # the final approver is never a HOD, even with reportees
+    assert "g1" not in ids                               # inactive
+    assert {"h1"} <= ids                                 # the existing flagged HOD still counts
+    assert {h["id"] for h in invoices.list_hods()} == ids
+    with pytest.raises(HTTPException):
+        invoices._find_hod("w1")
+    assert invoices._find_hod("r1")["id"] == "r1"
