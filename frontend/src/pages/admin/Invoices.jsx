@@ -59,7 +59,7 @@ function InvoiceDetail({ id, onBack, onChanged }) {
           <div className="bg-paper rounded-sm shadow-card p-5 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[11px] font-semibold text-ink/55">Ref #{inv.reference_no}</p>
+                <p className="text-[11px] font-semibold text-ink/55">{inv.bill_no || `Ref #${inv.reference_no}`}</p>
                 <h3 className="font-display text-xl text-ink">{inv.vendor_name}</h3>
                 <p className="text-xs text-ink/70">{inv.vendor_email} · {inv.vendor_phone}</p>
               </div>
@@ -314,7 +314,7 @@ export default function Invoices() {
 
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase();
-    return (rows || []).filter((r) => !n || [r.vendor_name, r.invoice_number, r.vendor_email, String(r.reference_no), r.extracted?.company_name || ""].join(" ").toLowerCase().includes(n));
+    return (rows || []).filter((r) => !n || [r.vendor_name, r.invoice_number, r.vendor_email, String(r.reference_no), r.bill_no || "", r.extracted?.company_name || ""].join(" ").toLowerCase().includes(n));
   }, [rows, q]);
 
   if (view === "reconcile" && !openId) {
@@ -358,7 +358,7 @@ export default function Invoices() {
                 <StampBadge status={TONE[r.status]}>{r.status_label || LABEL[r.status]}</StampBadge>
               </div>
               <p className="font-display text-[15px] text-ink mt-2 leading-tight">{r.vendor_name}{["employee_bill", "photoshoot_bill"].includes(r.extracted?.submitter?.kind) && <span className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wide text-jade-700 border border-jade-500/40 rounded-sm px-1.5 py-0.5">{r.extracted.submitter.kind === "photoshoot_bill" ? `Photoshoot · ${r.extracted.submitter.shoot_name || ""}` : `Employee · ${r.extracted.submitter.name}`}</span>}</p>
-              <p className="text-xs text-ink/60">{r.extracted?.company_name && r.extracted.company_name !== r.vendor_name ? `${r.extracted.company_name} · ` : ""}Invoice {r.invoice_number} · #{r.reference_no}</p>
+              <p className="text-xs text-ink/60">{r.extracted?.company_name && r.extracted.company_name !== r.vendor_name ? `${r.extracted.company_name} · ` : ""}Invoice {r.invoice_number} · {r.bill_no || `#${r.reference_no}`}</p>
               <div className="flex items-end justify-between mt-3">
                 <p className="font-nums text-lg text-ink">{money(r.amount)}</p>
                 <p className="text-[11px] text-ink/55">{new Date(r.submitted_at).toLocaleDateString()}{r.approved_on ? ` → ${new Date(r.approved_on).toLocaleDateString()}` : ""}</p>

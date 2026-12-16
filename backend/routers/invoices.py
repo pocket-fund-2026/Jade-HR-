@@ -131,12 +131,27 @@ def _stages(inv: dict) -> list[dict]:
     return out
 
 
+def _bill_no(inv: dict) -> str:
+    """The bill's proper number, JADE-INV-<year>-<reference>, e.g. JADE-INV-2026-5011. Derived from the system reference
+    (no stored column), so it never changes and old bills get one too. The vendor's own invoice number is a separate field."""
+    year = str(inv.get("submitted_at") or datetime.now(timezone.utc).isoformat())[:4]
+    return f"JADE-INV-{year}-{inv['reference_no']}"
+
+
+def _ref_from(text: str) -> int:
+    """Accepts 5011, #5011 or JADE-INV-2026-5011 (what a vendor copies from an email or the page)."""
+    m = re.search(r"(\d+)\s*$", str(text).strip())
+    if not m:
+        raise HTTPException(status_code=404, detail="No invoice found for that reference and email")
+    return int(m.group(1))
+
+
 def _vendor_update(inv: dict, subject: str, line: str) -> None:
     """A short progress email to the vendor (vendor bills only; employees follow My bills)."""
     if _is_employee_bill(inv) or ((inv.get("extracted") or {}).get("submitter") or {}).get("kind") == "photoshoot_bill":
         return
     ref, email = inv.get("reference_no"), inv.get("vendor_email") or ""
-    _mail(email, f"{subject} (ref #{ref})", [f"Hello {inv['vendor_name']},", "", line, "",
+    _mail(email, f"{subject} ({_bill_no(inv)})", [f"Hello {inv['vendor_name']},", "", line, "",
                                              f"Track it any time: {APP_URL}/invoices/submit?ref={ref}&email={quote(email)}"])
 
 
@@ -165,7 +180,7 @@ def _mail(to: str, subject: str, lines: list[str]) -> None:
 def _summary(inv: dict) -> list[str]:
     return [
         f"Vendor: {inv['vendor_name']}",
-        f"Invoice: {inv['invoice_number']} (ref #{inv['reference_no']})",
+        f"Invoice: {inv['invoice_number']} ({_bill_no(inv)})",
         f"Amount: {float(inv['amount']):,.2f}",
     ]
 
@@ -185,7 +200,7 @@ def _download_url(path: str | None, inv: dict) -> str | None:
     if not path:
         return None
     ext = path.rsplit(".", 1)[-1] if "." in path else "pdf"
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Bill-{inv.get('reference_no', '')}-{inv.get('vendor_name', '')}-{inv.get('invoice_number', '')}").strip("_")[:90]
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{_bill_no(inv)}-{inv.get('vendor_name', '')}-{inv.get('invoice_number', '')}").strip("_")[:90]
     try:
         resp = supabase.storage.from_(BUCKET).create_signed_url(path, 3600, {"download": f"{stem}.{ext}"})
         return resp.get("signedURL") or resp.get("signed_url")
@@ -292,17 +307,18 @@ def submit_invoice(body: InvoiceSubmit):
     _log(inv["id"], "submitted", None, f"Auto-verification: {outcome['result']}" + (f" ({failed})" if failed else ""))
 
     ref = inv["reference_no"]
+    bn = _bill_no(inv)
     if status == "verification_rejected":
-        _mail(email, f"Invoice {number} could not be verified (ref #{ref})",
-              [f"Hello {name},", "", f"We could not verify invoice {number} (ref #{ref}).", f"Reason: {failed}", "",
+        _mail(email, f"Invoice {number} could not be verified ({bn})",
+              [f"Hello {name},", "", f"We could not verify invoice {number} ({bn}).", f"Reason: {failed}", "",
                "Please check the details and submit it again from the same link."])
     else:
-        _mail(email, f"Invoice {number} received (ref #{ref})",
+        _mail(email, f"Invoice {number} received ({bn})",
               [f"Hello {name},", "", f"We have received invoice {number} for {body.amount:,.2f}.",
-               f"Your reference number is #{ref}.", f"Track it any time: {APP_URL}/invoices/submit?ref={ref}&email={quote(email)}"])
+               f"Your bill number is {bn}. Keep it: you need it, with this email address, to track the bill.", f"Track it any time: {APP_URL}/invoices/submit?ref={ref}&email={quote(email)}"])
         if status == "verified":
             _notify_hod(inv, hod)
-    return {"reference_no": ref, "status": status, "status_label": STATUS_LABEL[status], "reason": failed if status == "verification_rejected" else ""}
+    return {"reference_no": ref, "bill_no": bn, "status": status, "status_label": STATUS_LABEL[status], "reason": failed if status == "verification_rejected" else ""}
 
 
 def _hod_ids() -> set[str]:
@@ -327,7 +343,7 @@ def _find_hod(hod_id: str | None) -> dict:
 def _notify_hod(inv: dict, hod: dict) -> None:
     """Tell the routed HOD a bill is waiting. Sent once the bill is verified (not while it is waiting on verification)."""
     if hod.get("email"):
-        _mail(hod["email"], f"Vendor bill for your approval: {inv['vendor_name']}, {float(inv['amount']):,.2f} (ref #{inv['reference_no']})",
+        _mail(hod["email"], f"Vendor bill for your approval: {inv['vendor_name']}, {float(inv['amount']):,.2f} ({_bill_no(inv)})",
               [f"Hello {hod.get('first_name', '')},", "", *_summary(inv),
                "", f"Open the HRMS and go to Bills to approve ({APP_URL}/employee/bill-approvals) to approve or reject it."])
 
@@ -343,13 +359,13 @@ def list_hods():
 
 
 @router.get("/track")
-def track_invoice(reference_no: int = Query(...), email: str = Query(...)):
+def track_invoice(reference_no: str = Query(...), email: str = Query(...)):
     """Public — a vendor checks progress with the reference number AND the
     email they submitted with (so refs can't be enumerated by strangers)."""
     row = maybe_single_data(
         supabase.table("hr_invoices")
         .select("reference_no,invoice_number,amount,status,verification_note,decision_note,submitted_at,approved_at,paid_at,payment_ref,vendor_email,hod_id,hod_approved_at,final_signoff_at,extracted")
-        .eq("reference_no", reference_no).maybe_single().execute()
+        .eq("reference_no", _ref_from(reference_no)).maybe_single().execute()
     )
     kind = ((row or {}).get("extracted") or {}).get("submitter", {}).get("kind")
     # Employee and photoshoot bills are never shown here: references are sequential and staff emails are easy to know.
@@ -357,6 +373,7 @@ def track_invoice(reference_no: int = Query(...), email: str = Query(...)):
         raise HTTPException(status_code=404, detail="No invoice found for that reference and email")
     row.pop("vendor_email")
     row.pop("extracted", None)
+    row["bill_no"] = _bill_no(row)
     row["status_label"] = _label(row)
     row["stages"] = _stages(row)
     row["approved_on"] = _fully_approved_at(row)
@@ -441,13 +458,14 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
         raise HTTPException(status_code=503, detail="Bill submission isn't open yet. Please try again later or contact HR.")
     _log(inv["id"], "submitted", user, f"Employee bill ({category}). Auto-check: {outcome['result']}" + (f" ({flagged})" if flagged else ""))
     ref = inv["reference_no"]
-    _mail(emp_email, f"Bill received (ref #{ref})",
+    bn = _bill_no(inv)
+    _mail(emp_email, f"Bill received ({bn})",
           [f"Hello {user.get('first_name', '')},", "", f"HR has received your bill from {merchant} for {body.amount:,.2f}.",
-           f"Your reference number is #{ref}. You can follow it under My bills; you will get an email when HR decides."])
-    _mail(ACCOUNTING_EMAIL, f"Employee bill to review: {emp_name}, {body.amount:,.2f} (ref #{ref})",
+           f"Your bill number is {bn}. You can follow it under My bills; you will get an email when HR decides."])
+    _mail(ACCOUNTING_EMAIL, f"Employee bill to review: {emp_name}, {body.amount:,.2f} ({bn})",
           [f"{emp_name} submitted a bill from {merchant} ({category}) for {body.amount:,.2f}.",
            f"Auto-check: {outcome['result']}" + (f". Flagged: {flagged}" if flagged else ""), "Review it under Invoices in the HR console."])
-    return {"reference_no": ref, "status": status, "status_label": STATUS_LABEL[status], "flagged": flagged}
+    return {"reference_no": ref, "bill_no": bn, "status": status, "status_label": STATUS_LABEL[status], "flagged": flagged}
 
 
 @router.get("/mine")
@@ -461,6 +479,7 @@ def my_bills(user: dict = Depends(get_current_user)):
             continue
         r["category"] = r["extracted"]["submitter"].get("category", "Other")
         r["status_label"] = STATUS_LABEL[r["status"]]
+        r["bill_no"] = _bill_no(r)
         r.pop("extracted")
         out.append(r)
     return out
@@ -498,12 +517,13 @@ def list_invoices(
     names = _hod_names(rows)
     for r in rows:
         r["status_label"], r["hod_name"] = _label(r), names.get(r.get("hod_id"), "")
+        r["bill_no"] = _bill_no(r)
         r["approved_on"], r["days_to_approval"] = _fully_approved_at(r), _days_to_approval(r)
     if q:
         needle = q.strip().lower()
         rows = [
             r for r in rows
-            if needle in " ".join([r["vendor_name"], r["vendor_email"], r["invoice_number"], str(r["reference_no"]),
+            if needle in " ".join([r["vendor_name"], r["vendor_email"], r["invoice_number"], str(r["reference_no"]), _bill_no(r),
                                    (r.get("extracted") or {}).get("company_name") or ""]).lower()
         ]
     return rows
@@ -567,10 +587,10 @@ def bridge_photoshoot(body: PhotoshootBill, x_bridge_key: str | None = Header(de
         log.error("photoshoot bill insert failed: %s", repr(e)[:600])
         raise HTTPException(status_code=503, detail="HR bills are not available right now")
     _log(inv["id"], "submitted", None, f"From PR dashboard photoshoot '{body.shoot_name}'. Auto-check: {outcome['result']}" + (f" ({flagged})" if flagged else ""))
-    _mail(ACCOUNTING_EMAIL, f"Photoshoot bill to review: {body.vendor.strip()}, {body.amount:,.2f} (ref #{inv['reference_no']})",
+    _mail(ACCOUNTING_EMAIL, f"Photoshoot bill to review: {body.vendor.strip()}, {body.amount:,.2f} ({_bill_no(inv)})",
           [f"Photoshoot: {body.shoot_name}", f"Vendor: {body.vendor.strip()}", f"Amount: {body.amount:,.2f}", f"Auto-check: {outcome['result']}" + (f". Flagged: {flagged}" if flagged else ""),
            "", "Review it under Invoices in the HR console."])
-    return {"reference_no": inv["reference_no"], "status": status, "existing": False}
+    return {"reference_no": inv["reference_no"], "bill_no": _bill_no(inv), "status": status, "existing": False}
 
 
 @router.get("/bridge/status")
@@ -662,6 +682,7 @@ def hod_queue(user: dict = Depends(get_current_user)):
     rows = (q.not_.in_("status", ["verification_rejected", "pending_verification"]).order("submitted_at", desc=True).limit(200).execute().data or [])
     rows = [r for r in rows if r.get("hod_id")]   # bills that do not go through a HOD have no HOD queue entry
     for r in rows:
+        r["bill_no"] = _bill_no(r)
         r["status_label"], r["attachment_url"], r["download_url"] = _label(r), _signed_url(r["attachment_path"]), _download_url(r["attachment_path"], r)
         r.pop("attachment_path")
         r["can_decide"] = r["status"] == "verified"
@@ -692,7 +713,7 @@ def hod_reject(invoice_id: str, body: InvoiceDecision, user: dict = Depends(get_
         raise HTTPException(status_code=400, detail="Give a reason for rejecting")
     out = _update(invoice_id, {"status": "rejected", "hod_decided_by": user["id"], "decision_note": body.note.strip()}, "verified")
     _log(invoice_id, "hod_rejected", user, body.note)
-    _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved (ref #{inv['reference_no']})",
+    _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved ({_bill_no(inv)})",
           [f"Hello {inv['vendor_name']},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
     return {"status": out["status"], "status_label": _label(out)}
 
@@ -709,7 +730,7 @@ def _by_token(token: str) -> dict:
 @router.get("/signoff/{token}")
 def signoff_view(token: str):
     inv = _by_token(token)
-    return {"reference_no": inv["reference_no"], "vendor_name": inv["vendor_name"], "invoice_number": inv["invoice_number"], "amount": inv["amount"],
+    return {"reference_no": inv["reference_no"], "bill_no": _bill_no(inv), "vendor_name": inv["vendor_name"], "invoice_number": inv["invoice_number"], "amount": inv["amount"],
             "invoice_date": inv.get("invoice_date"), "bill_details": inv.get("bill_details"), "submitted_at": inv["submitted_at"],
             "hod_approved_at": inv.get("hod_approved_at"), "approved_at": inv.get("approved_at"), "attachment_url": _signed_url(inv["attachment_path"]),
             "status": inv["status"], "status_label": _label(inv), "signed_off": bool(inv.get("final_signoff_at")), "signed_off_at": inv.get("final_signoff_at")}
@@ -731,7 +752,7 @@ def _apply_signoff(inv: dict, who: str, body: FinalSignoff, actor: dict | None) 
     _update(inv["id"], {"status": "rejected", "final_signoff_by": who, "decision_note": body.note.strip()}, "approved")
     _log(inv["id"], "final_rejected", actor, f"{who}. {body.note}".strip())
     _mail(ACCOUNTING_EMAIL, f"Final sign-off refused: {inv['vendor_name']} #{inv['reference_no']}", [*_summary(inv), f"Refused by: {who}", f"Reason: {body.note.strip()}"])
-    _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved (ref #{inv['reference_no']})",
+    _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved ({_bill_no(inv)})",
           [f"Hello {_who(inv)},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
     return {"status": "rejected"}
 
@@ -756,7 +777,7 @@ def signoff_queue(user: dict = Depends(get_current_user)):
     names = _hod_names(rows)
     out = []
     for r in rows:
-        out.append({"id": r["id"], "reference_no": r["reference_no"], "vendor_name": r["vendor_name"], "invoice_number": r["invoice_number"], "amount": r["amount"],
+        out.append({"id": r["id"], "reference_no": r["reference_no"], "bill_no": _bill_no(r), "vendor_name": r["vendor_name"], "invoice_number": r["invoice_number"], "amount": r["amount"],
                     "invoice_date": r.get("invoice_date"), "bill_details": r.get("bill_details"), "submitted_at": r["submitted_at"], "hod_name": names.get(r["hod_id"], ""),
                     "hod_approved_at": r.get("hod_approved_at"), "approved_at": r.get("approved_at"), "signed_off": bool(r.get("final_signoff_at")),
                     "signed_off_at": r.get("final_signoff_at"), "attachment_url": _signed_url(r.get("attachment_path")), "download_url": _download_url(r.get("attachment_path"), r),
@@ -784,7 +805,7 @@ def get_invoice(invoice_id: str, user: dict = Depends(require_permission("invoic
         raise HTTPException(status_code=404, detail="Invoice not found")
     events = supabase.table("hr_invoice_events").select("*").eq("invoice_id", invoice_id).order("created_at").execute().data or []
     inv.pop("final_token", None)
-    return {**inv, "attachment_url": _signed_url(inv["attachment_path"]), "download_url": _download_url(inv["attachment_path"], inv), "events": events, "status_label": _label(inv),
+    return {**inv, "bill_no": _bill_no(inv), "attachment_url": _signed_url(inv["attachment_path"]), "download_url": _download_url(inv["attachment_path"], inv), "events": events, "status_label": _label(inv),
             "hod_name": _hod_names([inv]).get(inv.get("hod_id"), ""), "approved_on": _fully_approved_at(inv), "days_to_approval": _days_to_approval(inv)}
 
 
@@ -840,7 +861,7 @@ def manual_verify(invoice_id: str, body: InvoiceDecision, passed: bool = Query(.
         if hod:
             _notify_hod(inv, hod)
     if not passed:
-        _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} could not be verified (ref #{inv['reference_no']})",
+        _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} could not be verified ({_bill_no(inv)})",
               [f"Hello {inv['vendor_name']},", "", f"We could not verify invoice {inv['invoice_number']}.", f"Reason: {body.note.strip()}", "",
                "Please correct it and submit again from the same link."])
     return out
@@ -879,7 +900,7 @@ def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends
         out = _update(invoice_id, {"status": "approved", "approved_by": user["id"], "approved_at": _now(), "decision_note": body.note.strip(), "final_token": token}, "hod_approved")
         _log(invoice_id, "approved", user, body.note)
         _vendor_update(inv, f"Invoice {inv['invoice_number']} approved by Accounts", "Accounts has approved your invoice. It is now waiting for the final sign-off before payment.")
-        _mail(_final_approver_email(), f"Final sign-off needed: {inv['vendor_name']}, {float(inv['amount']):,.2f} (ref #{inv['reference_no']})",
+        _mail(_final_approver_email(), f"Final sign-off needed: {inv['vendor_name']}, {float(inv['amount']):,.2f} ({_bill_no(inv)})",
               [*_summary(inv), f"Approved by the HOD and by Accounts ({approver}).", f"Note: {body.note.strip() or '—'}", "",
                f"Review and give your final sign-off here: {APP_URL}/invoices/signoff/{token}",
                f"Or sign in to the HRMS and open Bills to approve ({APP_URL}/admin/bill-approvals)."])
@@ -889,7 +910,7 @@ def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends
     _mail(ACCOUNTING_EMAIL, f"Invoice approved for payment — {inv['vendor_name']} #{inv['reference_no']}",
           [*_summary(inv), f"Approved by: {approver}", f"Note: {body.note.strip() or '—'}", "", "Please arrange payment and mark it paid in the HR console."])
     if _is_employee_bill(inv):
-        _mail(inv["vendor_email"], f"Your bill was approved (ref #{inv['reference_no']})",
+        _mail(inv["vendor_email"], f"Your bill was approved ({_bill_no(inv)})",
               [f"Hello {_who(inv)},", "", f"HR approved your bill from {inv['vendor_name']} for {float(inv['amount']):,.2f}.",
                f"Note: {body.note.strip() or '—'}", "Accounts will pay it; you will get another email with the payment reference."])
     return out
@@ -905,7 +926,7 @@ def reject_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(
     approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
     _mail(ACCOUNTING_EMAIL, f"Invoice rejected — {inv['vendor_name']} #{inv['reference_no']}",
           [*_summary(inv), f"Rejected by: {approver}", f"Reason: {body.note.strip()}"])
-    _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved (ref #{inv['reference_no']})",
+    _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved ({_bill_no(inv)})",
           [f"Hello {_who(inv)},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
     return out
 
@@ -920,7 +941,7 @@ def mark_paid(invoice_id: str, body: InvoicePay, user: dict = Depends(require_pe
             raise HTTPException(status_code=400, detail="Enter the UTR / transaction ID of the payment")
     out = _update(invoice_id, {"status": "paid", "paid_by": user["id"], "paid_at": _now(), "payment_ref": body.payment_ref.strip()}, "approved")
     _log(invoice_id, "paid", user, f"Payment ref: {body.payment_ref.strip() or '—'}" + (f". {body.note}" if body.note else ""))
-    _mail(inv["vendor_email"], f"Payment made for invoice {inv['invoice_number']} (ref #{inv['reference_no']})",
+    _mail(inv["vendor_email"], f"Payment made for invoice {inv['invoice_number']} ({_bill_no(inv)})",
           [f"Hello {_who(inv)},", "", f"Payment for invoice {inv['invoice_number']} ({float(inv['amount']):,.2f}) has been made.",
            f"Payment reference (UTR): {body.payment_ref.strip() or '—'}"])
     return out

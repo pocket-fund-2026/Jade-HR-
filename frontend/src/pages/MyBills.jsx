@@ -43,7 +43,7 @@ export default function MyBills() {
       const prepared = await prepareUpload(file);
       const { data: up } = await withRetry(() => api.post("/api/invoices/upload", prepared));
       const { data } = await withRetry(() => api.post("/api/invoices/mine", { ...form, amount: Number(form.amount), bill_date: form.bill_date || null, attachment_path: up.path }));
-      setNotice(`Bill sent to HR. Reference #${data.reference_no}.${data.flagged ? " HR will check it by hand." : ""}`);
+      setNotice(`Bill sent to HR. Bill number ${data.bill_no || `#${data.reference_no}`}.${data.flagged ? " HR will check it by hand." : ""}`);
       setForm(EMPTY); setFile(null); setOpen(false); load();
     } catch (err) {
       setError(friendlyError(err, "Could not submit, please try again"));
@@ -98,7 +98,7 @@ export default function MyBills() {
             <div key={b.id} className="flex items-start justify-between gap-4 px-5 py-3.5">
               <div className="min-w-0">
                 <p className="text-sm text-ink font-medium">{b.vendor_name} · <span className="font-nums">{money(b.amount)}</span></p>
-                <p className="text-xs text-ink/70 mt-0.5">#{b.reference_no} · {b.category} · {b.invoice_date ? formatDate(b.invoice_date) : formatDate(b.submitted_at)}</p>
+                <p className="text-xs text-ink/70 mt-0.5">{b.bill_no || `#${b.reference_no}`} · {b.category} · {b.invoice_date ? formatDate(b.invoice_date) : formatDate(b.submitted_at)}</p>
                 <p className="text-xs text-ink/70 mt-0.5">{b.status_label}{b.status === "paid" && b.payment_ref ? ` · payment ref ${b.payment_ref}` : ""}</p>
                 {(b.decision_note || b.verification_note) && <p className="text-xs text-ink/70 mt-0.5">HR note: {b.decision_note || b.verification_note}</p>}
               </div>

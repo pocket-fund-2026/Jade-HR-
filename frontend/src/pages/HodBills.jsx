@@ -26,7 +26,7 @@ function Bill({ b, onDone }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-display text-base text-ink leading-tight">{b.vendor_name}</p>
-          <p className="text-xs text-ink/60">Invoice {b.invoice_number} · #{b.reference_no} · submitted {formatDate(b.submitted_at)}</p>
+          <p className="text-xs text-ink/60">Invoice {b.invoice_number} · {b.bill_no || `#${b.reference_no}`} · submitted {formatDate(b.submitted_at)}</p>
         </div>
         <StampBadge status={TONE[b.status]}>{b.status_label}</StampBadge>
       </div>
@@ -64,7 +64,7 @@ function SignoffBill({ b, onDone }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-display text-base text-ink leading-tight">{b.vendor_name}</p>
-          <p className="text-xs text-ink/60">Invoice {b.invoice_number} · #{b.reference_no} · submitted {formatDate(b.submitted_at)}{b.hod_name ? ` · HOD ${b.hod_name}` : ""}</p>
+          <p className="text-xs text-ink/60">Invoice {b.invoice_number} · {b.bill_no || `#${b.reference_no}`} · submitted {formatDate(b.submitted_at)}{b.hod_name ? ` · HOD ${b.hod_name}` : ""}</p>
         </div>
         <StampBadge status={b.signed_off ? "approved" : "pending"}>{b.signed_off ? "Signed off" : "Awaiting your sign-off"}</StampBadge>
       </div>

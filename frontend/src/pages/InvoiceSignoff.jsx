@@ -36,7 +36,7 @@ export default function InvoiceSignoff() {
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <div><dt className="text-xs text-ink/60">Vendor</dt><dd className="text-ink">{inv.vendor_name}</dd></div>
               <div><dt className="text-xs text-ink/60">Amount</dt><dd className="text-ink font-nums">{money(inv.amount)}</dd></div>
-              <div><dt className="text-xs text-ink/60">Invoice</dt><dd className="text-ink font-nums">{inv.invoice_number} · #{inv.reference_no}</dd></div>
+              <div><dt className="text-xs text-ink/60">Invoice</dt><dd className="text-ink font-nums">{inv.invoice_number} · {inv.bill_no || `#${inv.reference_no}`}</dd></div>
               <div><dt className="text-xs text-ink/60">Submitted</dt><dd className="text-ink">{formatDate(inv.submitted_at)}</dd></div>
               <div><dt className="text-xs text-ink/60">HOD approved</dt><dd className="text-ink">{inv.hod_approved_at ? formatDate(inv.hod_approved_at) : "—"}</dd></div>
               <div><dt className="text-xs text-ink/60">Accounts approved</dt><dd className="text-ink">{inv.approved_at ? formatDate(inv.approved_at) : "—"}</dd></div>

@@ -17,6 +17,7 @@ function Shell({ children }) {
           <img src="/jade-logo.png" alt="" className="w-20 h-20 mx-auto mb-3" />
           <p className="font-display text-manila text-2xl">Submit an invoice</p>
           <p className="text-manila/60 text-sm mt-1">JADE Lifestyles India · vendor invoice submission</p>
+          <a href="#track" className="inline-block mt-3 text-sm font-semibold text-manila underline underline-offset-2">Already submitted? Track your bill</a>
         </div>
         {children}
       </div>
@@ -30,31 +31,31 @@ function Track({ initial }) {
   // The tracking link in the vendor's emails opens this page already filled in (?ref=...&email=...);
   // right after submitting, the reference and email just entered are used instead.
   const q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
-  const [ref, setRef] = useState(initial?.ref ? `#${initial.ref}` : (q.get("ref") || ""));
+  const [ref, setRef] = useState(initial?.ref ? String(initial.ref) : (q.get("ref") || ""));
   const [email, setEmail] = useState(initial?.email || q.get("email") || "");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const lookup = async (r, em) => {
     setError(""); setResult(null);
     try {
-      const { data } = await api.get("/api/invoices/track", { params: { reference_no: String(r).replace(/\D/g, ""), email: em } });
+      const { data } = await api.get("/api/invoices/track", { params: { reference_no: String(r).trim(), email: em } });
       setResult(data);
     } catch (err) { setError(err.response?.data?.detail || "Could not look that up"); }
   };
   const look = (e) => { e.preventDefault(); lookup(ref, email); };
   useEffect(() => { if (ref && email) lookup(ref, email); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <form onSubmit={look} className="bg-paper rounded-sm shadow-card p-5 sm:p-6 mt-5 space-y-4">
+    <form id="track" onSubmit={look} className="bg-paper rounded-sm shadow-card p-5 sm:p-6 mt-5 space-y-4">
       <h3 className="font-display text-lg text-ink">Track an invoice</h3>
       <div className="grid sm:grid-cols-2 gap-4">
-        <div><label htmlFor="trk_ref" className={labelCls}>Reference number</label><input id="trk_ref" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="e.g. #5001" className={inputCls} required /></div>
+        <div><label htmlFor="trk_ref" className={labelCls}>Bill number</label><input id="trk_ref" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="e.g. JADE-INV-2026-5011" className={inputCls} required /></div>
         <div><label htmlFor="trk_email" className={labelCls}>Email you submitted with</label><input id="trk_email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} required /></div>
       </div>
       <button className="rounded-sm border border-ink/20 px-[1.5em] py-[0.625em] leading-tight text-sm font-semibold text-ink hover:border-jade-500">Check status</button>
       {error && <p className="text-sm text-rust-500">{error}</p>}
       {result && (
         <div className="text-sm text-ink/80 bg-manila/40 rounded-sm p-3 space-y-1">
-          <p><span className="font-semibold">#{result.reference_no}</span> · Invoice {result.invoice_number}</p>
+          <p><span className="font-semibold font-nums">{result.bill_no || `#${result.reference_no}`}</span> · Invoice {result.invoice_number}</p>
           <p>Status: <span className="font-semibold text-jade-700">{result.status_label}</span></p>
           {result.stages && (
             <ol className="my-2 space-y-2" aria-label="Progress">
@@ -109,12 +110,13 @@ export default function InvoiceSubmit() {
       <Shell>
         <div className={`bg-paper rounded-sm shadow-stamp p-8 text-center border-t-4 ${rejected ? "border-rust-500" : "border-jade-500"}`}>
           <p className="font-display text-ink text-xl mb-2">{rejected ? "We couldn’t verify this invoice" : "Invoice received"}</p>
-          <p className="text-sm text-ink/70">Reference number <span className="font-nums font-semibold text-jade-700">#{done.reference_no}</span></p>
+          <p className="text-sm text-ink/70">Your bill number <span className="font-nums font-semibold text-jade-700">{done.bill_no || `#${done.reference_no}`}</span></p>
+          <p className="text-xs text-ink/60 mt-1">Keep it. You need it, with your email address, to track the bill. We have also emailed it to you.</p>
           <p className="text-sm text-ink/70 mt-1">Status: {done.status_label}</p>
           {rejected && <p className="text-sm text-rust-500 mt-3">{done.reason}</p>}
           <button onClick={() => { setDone(null); setForm(EMPTY); setFile(null); }} className="mt-5 text-sm text-jade-700 font-semibold underline">Submit another invoice</button>
         </div>
-        <Track key={`done-${done.reference_no}`} initial={{ ref: done.reference_no, email: form.vendor_email }} />
+        <Track key={`done-${done.reference_no}`} initial={{ ref: done.bill_no || done.reference_no, email: form.vendor_email }} />
       </Shell>
     );
   }

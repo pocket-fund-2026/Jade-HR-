@@ -107,7 +107,7 @@ def test_vendor_tracking_shows_each_stage_as_it_happens(env):
     assert stages()[4] == ("Final sign-off", "done") and stages()[5] == ("Paid", "current")
     vendor_mails = [s for to, s, _ in sent if to == "v@acme.com"]
     assert any("department head" in s for s in vendor_mails) and any("approved by Accounts" in s for s in vendor_mails) and any("fully approved" in s for s in vendor_mails)
-    assert all(f"ref #{ref}" in s or "received" in s.lower() for s in vendor_mails)
+    assert all(f"-{ref})" in s and "JADE-INV-" in s or "received" in s.lower() for s in vendor_mails)
 
 
 def test_rejected_bill_shows_where_it_stopped(env):
@@ -180,3 +180,18 @@ def test_everyone_else_keeps_the_separation_of_duties(env):
     with pytest.raises(HTTPException) as e:                          # a HOD who decided cannot also give the Accounts approval
         invoices.approve_invoice(inv_id, InvoiceDecision(), {**HOD, "employee_code": "14998"})
     assert e.value.status_code == 403
+
+
+def test_bills_get_a_proper_number_and_tracking_accepts_every_form_of_it(env):
+    db, _ = env
+    out = submit(upload())
+    row = db.tables["hr_invoices"][0]
+    ref = out["reference_no"]
+    year = str(row["submitted_at"])[:4]
+    assert out["bill_no"] == f"JADE-INV-{year}-{ref}" == invoices._bill_no(row)
+    for form in (str(ref), f"#{ref}", out["bill_no"], f" {out['bill_no'].lower()} "):
+        got = invoices.track_invoice(form, "v@acme.com")
+        assert got["bill_no"] == out["bill_no"] and got["reference_no"] == ref
+    with pytest.raises(HTTPException) as e:
+        invoices.track_invoice("not a number", "v@acme.com")
+    assert e.value.status_code == 404
