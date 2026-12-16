@@ -43,7 +43,9 @@ def test_probation_has_no_pl_even_with_balance():
     prob = {**CONF, "confirmation_date": None}
     sim = pe.simulate(prob, LEDGER, [("2026-11-02", "2026-11-02")], date(2026, 11, 30))
     assert sim["uncovered"] == {date(2026, 11, 2)}
-    assert pe.simulate(prob, LEDGER, [], date(2027, 3, 1))["balance"] == 8  # no new credits
+    # Credits accrue from the joining date, not the confirmation date (HR, 16 Dec 2026): Dec+Jan+Feb credits land
+    # even with no confirmation date; only USING paid leave waits for confirmation.
+    assert pe.simulate(prob, LEDGER, [], date(2027, 3, 1))["balance"] == 14
 
 
 def test_not_in_ledger_accrues_from_engine_start_only():
@@ -62,11 +64,20 @@ def test_new_confirmation_on_or_before_15th_gets_two_then_two():
     assert [e["amount"] for e in sim["events"]] == [2.0, 2.0]
 
 
-def test_new_confirmation_after_15th_gets_one():
+def test_credit_follows_joining_date_not_confirmation_date():
     c = {"confirmation_date": "2026-12-16", "date_of_joining": "2026-09-01", "location": "Ahmedabad"}
     sim = pe.simulate(c, [], [], date(2027, 1, 31))
-    assert [e["amount"] for e in sim["events"]] == [1.0, 2.0]
-    assert sim["events"][0]["date"] == date(2026, 12, 16)
+    # joined 1 Sep: the Dec credit is due on the 10th even though confirmation is 16 Dec (nothing back-dated into paid cycles)
+    assert [e["amount"] for e in sim["events"]] == [2.0, 2.0]
+    assert sim["events"][0]["date"] == date(2026, 12, 10)
+
+
+def test_unconfirmed_joiner_accrues_but_cannot_use_pl_yet():
+    n = {"confirmation_date": None, "date_of_joining": "2026-10-05", "location": "Madhu Estate, Mumbai"}
+    sim = pe.simulate(n, [], [("2026-12-20", "2026-12-20")], date(2027, 1, 31))
+    assert sim["balance"] == 4.0 and sim["uncovered"] == {date(2026, 12, 20)}
+    # a 1900-01-01 placeholder joining date is ignored, and with no confirmation either there is nothing to accrue
+    assert pe.simulate({**n, "date_of_joining": "1900-01-01"}, [], [], date(2027, 1, 31))["balance"] == 0
 
 
 def test_year_end_cap_expires_excess():
@@ -108,8 +119,8 @@ def test_confirmed_27_nov_not_in_sheet_gets_policy_pl():
     """Hardik Chheda 14745: joined 29 Jun 2026, confirmed 27 Nov 2026, not in HR's ledger sheet."""
     h = {"confirmation_date": "2026-11-27", "date_of_joining": "2026-06-29", "location": "Madhu Estate, Mumbai"}
     sim = pe.simulate(h, [], [], date(2026, 12, 9))
-    assert sim["balance"] == 1.0 and sim["events"][0]["date"] == date(2026, 11, 27)  # confirmed after the 15th: 1 day
-    assert pe.simulate(h, [], [], date(2026, 12, 10))["balance"] == 3.0                # + 2 on the 10th
+    assert sim["balance"] == 0.0                                                       # accrues from joining: first credit 10 Dec
+    assert pe.simulate(h, [], [], date(2026, 12, 10))["balance"] == 2.0                # 2 on the 10th
     assert pe.simulate(h, [], [], date(2026, 11, 22))["balance"] == 0                  # paid Nov cycle unchanged
 
 

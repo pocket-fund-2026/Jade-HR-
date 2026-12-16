@@ -131,7 +131,13 @@ def _d(value) -> date | None:
 def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
     """Monthly credits this system adds after the import (see module doc)."""
     conf = _d(info.get("confirmation_date"))
-    if conf is None:
+    # Credits accrue from the JOINING date, not the confirmation date (HR, 16 Dec 2026). Confirmation only gates
+    # USING paid leave (see simulate / is_confirmed). Placeholder joining dates (1900-01-01) are ignored.
+    doj = _d(info.get("date_of_joining"))
+    if doj is not None and doj.year < 2000:
+        doj = None
+    anchor = doj or conf
+    if anchor is None:
         return []
     exit_date = _d(info.get("exit_date"))
     if exit_date is None and (info.get("employee_status") or "").strip().lower() in LEFT_STATUSES:
@@ -142,7 +148,7 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
     if has_ledger:
         first_eligible, first_amount = VIRTUAL_CREDITS_FROM, MONTHLY_CREDIT
     else:
-        first_eligible = max(_d(info.get("date_of_joining")) or conf, conf)
+        first_eligible = anchor
         first_amount = MONTHLY_CREDIT if first_eligible.day <= FIRST_MONTH_CUTOFF_DAY else FIRST_MONTH_SHORT_CREDIT
     y, m = first_eligible.year, first_eligible.month
     first = True
