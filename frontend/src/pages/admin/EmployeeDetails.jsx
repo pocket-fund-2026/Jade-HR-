@@ -1,5 +1,5 @@
 import { ArrowLeft, CheckCircle2, KeyRound, LogOut, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import AddArrearModal from "../../components/AddArrearModal.jsx";
@@ -821,6 +821,93 @@ function DeductionOverridePanel({ employeeId, year, month, summary, onChanged })
   );
 }
 
+// Per-day attendance for the pay period shown above, editable by Accounts / anyone with disputes.manage. Saves through
+// the same correction the Attendance Sheet uses, so hours, OT, late marks and the payslip all recompute from it.
+const IST_TIME = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
+function AttendanceEditPanel({ employeeId, summary, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [f, setF] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const days = summary?.daily || [];
+  const startEdit = (d) => {
+    setMsg("");
+    setEditing(d.date);
+    setF({
+      status: ["present", "absent", "half_day"].includes(d.status) ? d.status : "present",
+      first_in: IST_TIME(d.first_in), last_out: IST_TIME(d.last_out), next_day: !!d.last_out_next_day, note: "",
+    });
+  };
+  const save = async (d) => {
+    setBusy(true); setMsg("");
+    try {
+      await api.put(`/api/attendance-overrides/${employeeId}`, {
+        date: d.date, status_override: f.status,
+        first_in: f.status === "present" && f.first_in ? f.first_in : null,
+        last_out: f.status === "present" && f.last_out ? f.last_out : null,
+        last_out_next_day: !!f.next_day, note: f.note || "Corrected from Employee Details",
+        verification_source: "system_correction",
+      });
+      setEditing(null); onChanged();
+    } catch (e) { setMsg(typeof e?.response?.data?.detail === "string" ? e.response.data.detail : "Could not save"); }
+    finally { setBusy(false); }
+  };
+  const remove = async (d) => {
+    setBusy(true); setMsg("");
+    try { await api.delete(`/api/attendance-overrides/${employeeId}/${d.date}`); setEditing(null); onChanged(); }
+    catch (e) { setMsg(e?.response?.data?.detail || "Could not remove"); } finally { setBusy(false); }
+  };
+  const inp = "rounded-sm border border-ink/15 bg-paper px-2 py-1 text-xs font-nums";
+  return (
+    <div className="mb-4 rounded-sm border border-ink/10 bg-manila/30 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-ink/70">Attendance for this pay period: check-in, check-out, hours, OT and leave for every day. Changing the times recalculates hours, OT and late marks.</p>
+        <button type="button" onClick={() => setOpen(!open)} className="text-sm font-semibold text-jade-600 hover:underline">{open ? "Hide attendance" : "Edit attendance for this month"}</button>
+      </div>
+      {open && (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-xs tabular-nums">
+            <thead className="text-left"><tr className="border-b border-ink/10">{["Date", "Status", "In", "Out", "Hours", "OT", "Leave", ""].map((h) => <th key={h} className="px-2 py-1.5 font-semibold text-ink/70">{h}</th>)}</tr></thead>
+            <tbody>
+              {days.map((d) => (
+                <Fragment key={d.date}>
+                  <tr className={`border-b border-ink/[0.06] ${d.corrected ? "bg-jade-50/40" : ""}`}>
+                    <td className="px-2 py-1.5 font-nums">{d.date.slice(8, 10)}-{d.date.slice(5, 7)}</td>
+                    <td className="px-2 py-1.5">{String(d.status || "").replace("_", " ")}{d.corrected ? " ✎" : ""}</td>
+                    <td className="px-2 py-1.5 font-nums">{IST_TIME(d.first_in) || "—"}</td>
+                    <td className="px-2 py-1.5 font-nums">{IST_TIME(d.last_out) || "—"}</td>
+                    <td className="px-2 py-1.5 font-nums">{d.hours_worked ?? "—"}</td>
+                    <td className="px-2 py-1.5 font-nums">{d.ot_hours || "—"}</td>
+                    <td className="px-2 py-1.5">{d.leave_type ? String(d.leave_type).replace("_", " ") : ""}</td>
+                    <td className="px-2 py-1.5 text-right"><button type="button" onClick={() => (editing === d.date ? setEditing(null) : startEdit(d))} className="font-semibold text-jade-600 hover:underline">Edit</button></td>
+                  </tr>
+                  {editing === d.date && (
+                    <tr className="bg-paper"><td colSpan={8} className="px-2 py-3">
+                      <div className="flex flex-wrap items-end gap-3">
+                        <label>Day is <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} className={`${inp} block mt-1`}><option value="present">Present</option><option value="half_day">Half day</option><option value="absent">Absent</option></select></label>
+                        {f.status === "present" && <>
+                          <label>Check-in <input type="time" value={f.first_in} onChange={(e) => setF({ ...f, first_in: e.target.value })} className={`${inp} block mt-1`} /></label>
+                          <label>Check-out <input type="time" value={f.last_out} onChange={(e) => setF({ ...f, last_out: e.target.value })} className={`${inp} block mt-1`} /></label>
+                          <label className="flex items-center gap-1.5 pb-1"><input type="checkbox" checked={f.next_day} onChange={(e) => setF({ ...f, next_day: e.target.checked })} /> Out is after midnight</label>
+                        </>}
+                        <label className="flex-1 min-w-[10rem]">Reason <input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} className={`${inp} block mt-1 w-full`} /></label>
+                        <button type="button" disabled={busy} onClick={() => save(d)} className="rounded-sm bg-jade-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Save day</button>
+                        {d.corrected && <button type="button" disabled={busy} onClick={() => remove(d)} className="rounded-sm border border-ink/20 px-3 py-1.5 text-xs font-semibold text-ink/70">Undo correction</button>}
+                      </div>
+                    </td></tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-xs text-ink/70">To give leave, use <Link to="/admin/leave-entry" className="text-jade-600 hover:underline">Leave entry</Link>. Leave days then show here and on the payslip. {msg && <span className="text-rust-500">{msg}</span>}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EmployeePayslipBreakdown({ employeeId }) {
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
@@ -828,7 +915,7 @@ function EmployeePayslipBreakdown({ employeeId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const { user: authUser } = useAuth();
+  const { user: authUser, can } = useAuth();
 
   useEffect(() => {
     let cancelled = false;
@@ -863,6 +950,7 @@ function EmployeePayslipBreakdown({ employeeId }) {
       ) : (
         <>
           {authUser?.role === "accounts" && <DeductionOverridePanel employeeId={employeeId} year={year} month={month} summary={summary} onChanged={() => setReload((n) => n + 1)} />}
+          {can("disputes.manage") && <AttendanceEditPanel employeeId={employeeId} summary={summary} onChanged={() => setReload((n) => n + 1)} />}
           <PayslipDetail summary={summary} />
         </>
       )}
