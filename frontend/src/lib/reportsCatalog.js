@@ -77,6 +77,7 @@ export const REPORT_CATEGORIES = [
     title: "Leave",
     items: [
       { to: "/admin/reports/leave-ledger", label: "Leave Ledger", desc: "Per-employee detailed leave transaction history — credits, debits, opening/closing balance", icon: CalendarClock, permission: ["leave.manage", "payroll.view"] },
+      { to: "/admin/reports/intern-leave-ledger", label: "Intern Leave Ledger", desc: "Separate leave ledger for interns — add, edit and delete entries (Accounts logins and Nimit)", icon: CalendarClock, permission: ["intern_ledger.edit", "leave.manage", "payroll.view"] },
     ],
   },
   {

@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class LoginRequest(BaseModel):
@@ -415,6 +415,20 @@ class UDFEntry(BaseModel):
 
 
 class EmployeeProfileUpdate(BaseModel):
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_to_none(cls, data):
+        """The edit form sends "" for an emptied number/date/yes-no box; that used to fail validation and the whole
+        save (PF limit, VPF, PT amount, dates) with it. Treat a blank as 'not set' for every non-text field."""
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        for name, field in cls.model_fields.items():
+            if out.get(name) == "" and "str" not in str(field.annotation):
+                out[name] = None
+        return out
+
     # Personal
     gender: Optional[str] = None
     father_name: Optional[str] = None
@@ -514,6 +528,7 @@ class EmployeeProfileUpdate(BaseModel):
     dispensary_name: Optional[str] = None
     pt_registration: Optional[str] = None
     pt_applicable: Optional[bool] = None
+    pt_monthly_amount: Optional[float] = None  # fixed PT per month; None = state rule
     lwf_registration: Optional[str] = None
     lwf_applicable: Optional[bool] = None
     payment_mode: Optional[str] = None
@@ -894,6 +909,14 @@ class LoanTermsUpdate(BaseModel):
     loan_start_date: Optional[str] = None
     loan_note: str = ""
     emi: Optional[float] = None
+
+
+class InternLedgerEntry(BaseModel):
+    employee_id: Optional[str] = None
+    transaction_type: str = "credit"  # credit | debit | adjustment
+    amount: float  # signed days: + adds, - removes
+    remarks: str = ""
+    entry_date: date
 
 
 class LoanResolve(BaseModel):

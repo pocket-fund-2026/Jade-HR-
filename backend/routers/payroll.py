@@ -375,9 +375,9 @@ def _get_active_employee(employee_id: str) -> dict:
 # not hr_employees — merge them in so compute_monthly_summary can see them.
 COMPLIANCE_COLUMNS = (
     "employee_id,pf_applicable,eps_applicable,pf_gross_limit,esic_applicable,"
-    "pt_applicable,lwf_applicable,gender,pan_no,uan_no,aadhar_no,pf_no,esic_no,payment_mode,"
+    "pt_applicable,pt_monthly_amount,lwf_applicable,gender,pan_no,uan_no,aadhar_no,pf_no,esic_no,payment_mode,"
     "bank_name,bank_account_no,bank_ifsc,exit_date,date_of_birth,grade,cost_center,time_slot,"
-    "flexible_reference_time_slot"
+    "flexible_reference_time_slot,employee_status"
 )
 
 
@@ -614,6 +614,7 @@ def _all_summaries_for_month(
 def payroll_for_month(
     year: int = Query(...),
     month: int = Query(..., ge=1, le=12),
+    only_active: bool = Query(default=False),  # Salary Sheet: leave out anyone marked Inactive/Exited (they stay in the master sheet)
     user: dict = Depends(require_permission("payroll.view")),
 ):
     with ContextThreadPoolExecutor(max_workers=3) as pool:
@@ -627,6 +628,9 @@ def payroll_for_month(
         holidays = holidays_future.result()
 
     employees = drop_left_before_cycle(employees, profiles_by_employee, year, month)
+    if only_active:
+        gone = {"inactive", "exited", "resigned", "terminated", "absconded", "left"}
+        employees = [e for e in employees if str((profiles_by_employee.get(e["id"]) or {}).get("employee_status") or "").strip().lower() not in gone]
     merged_employees = [{**employee, **profiles_by_employee.get(employee["id"], {})} for employee in employees]
     # summaries/ledgers/arrears are independent of each other — only the
     # zip() below needs all three, so compute them concurrently too.

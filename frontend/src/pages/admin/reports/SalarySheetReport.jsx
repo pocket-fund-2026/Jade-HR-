@@ -167,7 +167,7 @@ export default function SalarySheetReport() {
 
   useEffect(() => {
     setLoading(true);
-    api.get("/api/payroll", { params: { year, month } })
+    api.get("/api/payroll", { params: { year, month, only_active: true } })
       .then(({ data }) => setRows(data))
       .finally(() => setLoading(false));
   }, [year, month]);

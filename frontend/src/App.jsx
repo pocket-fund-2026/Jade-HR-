@@ -136,6 +136,7 @@ const Leavers = lazyWithReload(() => import("./pages/admin/Leavers.jsx"));
 const EmployeeTraining = lazyWithReload(() => import("./pages/employee/Training.jsx"));
 const Absconding = lazyWithReload(() => import("./pages/admin/Absconding.jsx"));
 const LeaveLedgerReport = lazyWithReload(() => import("./pages/admin/reports/LeaveLedgerReport.jsx"));
+const InternLeaveLedgerReport = lazyWithReload(() => import("./pages/admin/reports/InternLeaveLedgerReport.jsx"));
 const LumpsumReport = lazyWithReload(() => import("./pages/admin/reports/LumpsumReport.jsx"));
 const AttendanceReport = lazyWithReload(() => import("./pages/admin/reports/AttendanceReport.jsx"));
 const TeamAccess = lazyWithReload(() => import("./pages/admin/TeamAccess.jsx"));
@@ -308,6 +309,7 @@ export default function App() {
             <Route path="reports/tds-projection" element={<RequirePermission anyOf={["payroll.view"]}><TdsProjectionReport /></RequirePermission>} />
             <Route path="reports/bonus" element={<RequirePermission anyOf={["payroll.view"]}><BonusReport /></RequirePermission>} />
             <Route path="reports/gratuity" element={<RequirePermission anyOf={["payroll.view"]}><GratuityReport /></RequirePermission>} />
+            <Route path="reports/intern-leave-ledger" element={<RequirePermission anyOf={["intern_ledger.edit", "leave.manage", "payroll.view"]}><InternLeaveLedgerReport /></RequirePermission>} />
             <Route path="reports/leave-ledger" element={<RequirePermission anyOf={["leave.manage", "payroll.view"]}><LeaveLedgerReport /></RequirePermission>} />
             <Route path="reports/lumpsum" element={<RequirePermission anyOf={["payroll.view"]}><LumpsumReport /></RequirePermission>} />
             <Route path="reports/attendance-final" element={<RequirePermission anyOf={["attendance.restricted_reports"]}><AttendanceFinalReport /></RequirePermission>} />

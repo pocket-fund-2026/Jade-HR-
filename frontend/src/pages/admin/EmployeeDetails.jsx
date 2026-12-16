@@ -206,6 +206,7 @@ const SECTIONS = [
         fields: [
           { k: "pt_registration", l: "Profession Tax Registration", t: "text" },
           { k: "pt_applicable", l: "PT Applicable", t: "boolean" },
+          { k: "pt_monthly_amount", l: "PT fixed monthly amount (₹)", t: "number", hint: "Leave blank to use the state rule (Maharashtra ₹200, Gujarat ₹200 above ₹12,000, Delhi none). A number here is deducted every month while PT Applicable is on." },
         ],
       },
       {
@@ -257,6 +258,7 @@ const CORE_KEYS = new Set(
 const DATE_KEYS = new Set(
   SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.fields)).filter((f) => f.t === "date").map((f) => f.k),
 );
+const NUMBER_KEYS = SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.fields)).filter((f) => f.t === "number").map((f) => f.k);
 const PROFILE_KEYS = SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.fields))
   .filter((f) => !f.core && f.t !== "static")
   .map((f) => f.k);
@@ -1404,6 +1406,8 @@ export default function EmployeeDetails() {
         for (const dateKey of DATE_KEYS) {
           if (dateKey in profilePayload && !profilePayload[dateKey]) profilePayload[dateKey] = null;
         }
+        // An emptied number box is "not set", not "" (which the server used to reject, failing the whole save).
+        for (const k of NUMBER_KEYS) if (k in profilePayload && profilePayload[k] === "") profilePayload[k] = null;
         profilePayload.udfs = (form.udfs || []).filter((u) => u.udf_name || u.udf_value);
         return profilePayload;
       };

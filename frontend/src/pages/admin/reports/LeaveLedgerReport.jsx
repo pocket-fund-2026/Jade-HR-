@@ -4,26 +4,32 @@ import { Link } from "react-router-dom";
 
 import api from "../../../lib/api.js";
 import { formatDate } from "../../../lib/format.js";
-import { LEAVE_LABELS } from "../../../lib/leaveTypes.js";
 
 const today = new Date();
 
-async function exportExcel(report) {
+const ddmmyyyy = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-"); return `${d}-${m}-${y}`; };
+
+// The sheet layout: Emp Code | Emp Name | Leave Type | Date | Description | Cr | Debit | Adjusted in Payslip | Leave Approved,
+// per person, then a TOTAL row and a CLOSING BALANCE row.
+function sheetRows(reports) {
+  const out = [];
+  for (const rep of reports) {
+    const base = { "Emp Code": rep.employee_code, "Emp Name": rep.employee_name, "Leave Type": "PL" };
+    if (rep.opening_balance) out.push({ ...base, Date: `01-01-${rep.year}`, Description: "Opening Balance (carried forward)", Cr: rep.opening_balance, Debit: "", "Adjusted in Payslip": "", "Leave Approved": "" });
+    for (const r of rep.rows) out.push({ ...base, Date: ddmmyyyy(r.date), Description: r.description, Cr: r.cr || "", Debit: r.debit || "", "Adjusted in Payslip": r.adjusted_in_payslip || "", "Leave Approved": r.leave_approved || "" });
+    const end = `31-12-${rep.year}`;
+    out.push({ ...base, Date: end, Description: "TOTAL- >", Cr: rep.total_cr + (rep.opening_balance || 0), Debit: rep.total_debit || "", "Adjusted in Payslip": rep.total_adjusted_in_payslip || "", "Leave Approved": rep.total_leave_approved || "" });
+    out.push({ ...base, Date: end, Description: "CLOSING BALANCE (higher value taken between Approved and Payslip)", Cr: rep.closing_balance, Debit: "", "Adjusted in Payslip": "", "Leave Approved": "" });
+  }
+  return out;
+}
+
+async function exportExcel(reports, year) {
   const XLSX = await import("xlsx");
-  const data = report.rows.map((r) => ({
-    Date: r.date,
-    Description: r.description,
-    Cr: r.cr || "",
-    Debit: r.debit || "",
-    "Adjusted in Payslip": r.adjusted_in_payslip || "",
-    "Leave Approved": r.leave_approved || "",
-  }));
-  data.push({ Date: "", Description: "TOTAL ->", Cr: report.total_cr, Debit: report.total_debit, "Adjusted in Payslip": report.total_adjusted_in_payslip, "Leave Approved": report.total_leave_approved });
-  data.push({ Date: "", Description: "CLOSING BALANCE", Cr: report.closing_balance, Debit: "", "Adjusted in Payslip": "", "Leave Approved": "" });
-  const ws = XLSX.utils.json_to_sheet(data);
+  const ws = XLSX.utils.json_to_sheet(sheetRows(reports), { header: ["Emp Code", "Emp Name", "Leave Type", "Date", "Description", "Cr", "Debit", "Adjusted in Payslip", "Leave Approved"] });
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Leave Ledger");
-  XLSX.writeFile(wb, `jade-hr-leave-ledger-${report.employee_code}-${report.year}.xlsx`);
+  XLSX.utils.book_append_sheet(wb, ws, `Table ${year}`);
+  XLSX.writeFile(wb, `jade-hr-leave-ledger-${year}.xlsx`);
 }
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -123,166 +129,107 @@ function AllBalances({ onOpen }) {
 }
 
 export default function LeaveLedgerReport() {
-  const [employees, setEmployees] = useState([]);
-  const [employeeId, setEmployeeId] = useState("");
-  const [leaveType, setLeaveType] = useState("paid");
+  const [tab, setTab] = useState("ledger");
   const [year, setYear] = useState(today.getFullYear());
-  const [report, setReport] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState("active");
+  const [q, setQ] = useState("");
+  const [reports, setReports] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.get("/api/employees", { params: { lite: true } }).then(({ data }) => setEmployees(data));
-  }, []);
+    setReports(null); setError("");
+    api.get("/api/leave-ledger/report-all", { params: { year, status } })
+      .then(({ data }) => setReports(data.reports))
+      .catch((err) => setError(err.response?.data?.detail || "Could not load the leave ledger"));
+  }, [year, status]);
 
-  // The employee list already leaves out deactivated people until they are reactivated.
-  const filteredEmployees = employees;
-
-  const openLedger = (id) => {
-    setLoading(true);
-    setError("");
-    api.get(`/api/leave-ledger/report/${id}`, { params: { leave_type: leaveType, year } })
-      .then(({ data }) => setReport(data))
-      .catch((err) => setError(err.response?.data?.detail || "Could not load report"))
-      .finally(() => setLoading(false));
-  };
-
-  const search = () => {
-    if (!employeeId) {
-      setReport(null);
-      setError("");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    api.get(`/api/leave-ledger/report/${employeeId}`, { params: { leave_type: leaveType, year } })
-      .then(({ data }) => setReport(data))
-      .catch((err) => setError(err.response?.data?.detail || "Could not load report"))
-      .finally(() => setLoading(false));
-  };
+  const needle = q.trim().toLowerCase();
+  const shown = (reports || []).filter((r) => !needle || `${r.employee_code} ${r.employee_name} ${r.location || ""}`.toLowerCase().includes(needle));
+  const inputCls = "rounded-sm border border-ink/15 bg-paper px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
+  const th = "px-3 py-2.5 font-semibold text-[11px] text-ink/70";
 
   return (
     <div>
       <Link to="/admin/reports" className="inline-flex items-center gap-1.5 text-xs text-ink/70 hover:text-ink transition-colors">
         <ArrowLeft size={13} /> Back to reports
       </Link>
-      <h2 className="font-display text-2xl text-ink mt-2 mb-6">Leave Ledger — Leave Detailed Report</h2>
+      <h2 className="font-display text-2xl text-ink mt-2 mb-6">Leave Ledger</h2>
 
-      <div className="bg-paper rounded-sm shadow-card p-5 mb-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label htmlFor="fld-83" className="block text-xs font-semibold text-ink/70 mb-1.5">Employee</label>
-            <select id="fld-83"
-              value={employeeId}
-              onChange={(e) => setEmployeeId(e.target.value)}
-              className="w-full rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
-            >
-              <option value="">All employees (balances overview)</option>
-              {filteredEmployees.map((e) => (
-                <option key={e.id} value={e.id}>{e.employee_code} — {e.first_name} {e.last_name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="fld-96" className="block text-xs font-semibold text-ink/70 mb-1.5">Leave type</label>
-            <select id="fld-96"
-              value={leaveType}
-              onChange={(e) => setLeaveType(e.target.value)}
-              className="w-full rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
-            >
-              {Object.entries(LEAVE_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="fld-106" className="block text-xs font-semibold text-ink/70 mb-1.5">Year</label>
-            <input id="fld-106"
-              type="number"
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              className="w-full rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink font-nums focus:outline-none focus:ring-2 focus:ring-jade-500"
-            />
-          </div>
-        </div>
-        <div className="flex justify-end mt-4">
-          <button
-            onClick={search}
-            className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors"
-          >
-            Search
-          </button>
-        </div>
-        {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mt-3">{error}</p>}
+      <div className="flex gap-1 mb-4">
+        {[["ledger", "Ledger (sheet format)"], ["balances", "Balances today"]].map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)} className={`px-4 py-2 text-sm rounded-sm font-semibold ${tab === k ? "bg-ledger-800 text-manila" : "bg-paper border border-ink/15 text-ink/70 hover:text-ink"}`}>{l}</button>
+        ))}
       </div>
 
-      {!employeeId && !loading && <AllBalances onOpen={(id) => { setEmployeeId(id); openLedger(id); }} />}
+      {tab === "balances" && <AllBalances onOpen={(id) => { api.get("/api/leave-ledger/balances").then(({ data }) => { const r = data.rows.find((x) => x.id === id); if (r) setQ(r.employee_code); setTab("ledger"); }); }} />}
 
-      {loading && <p className="text-ink/70"><span className="t-shimmer" data-text="Loading…">Loading…</span></p>}
-
-      {employeeId && report && !loading && (
-        <div className="bg-paper rounded-sm shadow-card p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-            <p className="text-sm text-ink">
-              <span className="font-semibold">Emp Code:</span> {report.employee_code}
-              <span className="ml-4 font-semibold">Emp Name:</span> {report.employee_name}
-              <span className="ml-4 font-semibold">Leave Type:</span> {LEAVE_LABELS[report.leave_type] || report.leave_type}
-            </p>
-            <button
-              onClick={() => exportExcel(report)}
-              className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 transition-colors"
-            >
-              <FileSpreadsheet size={15} /> Excel
+      {tab === "ledger" && (
+        <div className="bg-paper rounded-sm shadow-card p-5">
+          <div className="flex flex-wrap items-end gap-4 mb-4">
+            <label className="text-xs font-semibold text-ink/70 flex-1 min-w-[16rem]">Search by name, code or location
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type to find someone…" aria-label="Search employees" className={`${inputCls} block w-full mt-1`} />
+            </label>
+            <label className="text-xs font-semibold text-ink/70">Year
+              <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className={`${inputCls} block w-28 mt-1 font-nums`} />
+            </label>
+            <label className="text-xs font-semibold text-ink/70">Show
+              <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${inputCls} block mt-1`}>
+                <option value="active">Active staff</option>
+                <option value="both">Active + inactive</option>
+                <option value="inactive">Inactive only</option>
+              </select>
+            </label>
+            <button disabled={!shown.length} onClick={() => exportExcel(shown, year)} className="flex items-center gap-2 bg-paper border border-ink/15 text-ink px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:border-jade-500 transition-colors disabled:opacity-50">
+              <FileSpreadsheet size={15} /> Excel ({shown.length})
             </button>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm tabular-nums">
-              <thead className="text-left sticky top-0 z-10 bg-paper shadow-edge">
-                <tr className="border-b-2 border-ink/10">
-                  <th className="px-3 py-2.5 font-semibold text-[11px] text-ink/70">Date</th>
-                  <th className="px-3 py-2.5 font-semibold text-[11px] text-ink/70">Description</th>
-                  <th className="px-3 py-2.5 font-semibold text-[11px] text-ink/70 text-right">Cr</th>
-                  <th className="px-3 py-2.5 font-semibold text-[11px] text-ink/70 text-right">Debit</th>
-                  <th className="px-3 py-2.5 font-semibold text-[11px] text-ink/70 text-right">Adjusted in payslip</th>
-                  <th className="px-3 py-2.5 font-semibold text-[11px] text-ink/70 text-right">Leave approved</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-b border-ink/[0.06]">
-                  <td className="px-3 py-2 font-nums text-ink/70">01-Jan-{report.year}</td>
-                  <td className="px-3 py-2 text-ink">Opening balance</td>
-                  <td className="px-3 py-2 font-nums text-right">{report.opening_balance}</td>
-                  <td className="px-3 py-2 font-nums text-right">—</td>
-                  <td className="px-3 py-2 font-nums text-right">—</td>
-                  <td className="px-3 py-2 font-nums text-right">—</td>
-                </tr>
-                {report.rows.map((r, i) => (
-                  <tr key={i} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">
-                    <td className="px-3 py-2 font-nums text-ink/70">{formatDate(r.date)}</td>
-                    <td className="px-3 py-2 text-ink">{r.description}</td>
-                    <td className="px-3 py-2 font-nums text-right">{r.cr || "—"}</td>
-                    <td className="px-3 py-2 font-nums text-right">{r.debit || "—"}</td>
-                    <td className="px-3 py-2 font-nums text-right">{r.adjusted_in_payslip || "—"}</td>
-                    <td className="px-3 py-2 font-nums text-right">{r.leave_approved || "—"}</td>
+          {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mb-3">{error}</p>}
+          {!reports && !error && <p className="text-ink/70"><span className="t-shimmer" data-text="Loading…">Loading…</span></p>}
+          {reports && shown.length === 0 && <p className="text-sm text-ink/70">No one matches.</p>}
+          {reports && shown.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm tabular-nums">
+                <thead className="text-left sticky top-0 z-10 bg-paper shadow-edge">
+                  <tr className="border-b-2 border-ink/10">
+                    {["Emp Code", "Emp Name", "Leave Type", "Date", "Description", "Cr", "Debit", "Adjusted in Payslip", "Leave Approved"].map((h, i) => <th key={h} className={`${th} ${i >= 5 ? "text-right" : ""}`}>{h}</th>)}
                   </tr>
-                ))}
-                <tr className="border-t-2 border-ink/10 font-semibold">
-                  <td className="px-3 py-2.5"></td>
-                  <td className="px-3 py-2.5">TOTAL -&gt;</td>
-                  <td className="px-3 py-2.5 font-nums text-right">{report.total_cr}</td>
-                  <td className="px-3 py-2.5 font-nums text-right">{report.total_debit}</td>
-                  <td className="px-3 py-2.5 font-nums text-right">{report.total_adjusted_in_payslip}</td>
-                  <td className="px-3 py-2.5 font-nums text-right">{report.total_leave_approved}</td>
-                </tr>
-                <tr className="font-semibold text-jade-700">
-                  <td className="px-3 py-2.5"></td>
-                  <td className="px-3 py-2.5">
-                    CLOSING BALANCE
-                    <div className="text-[11px] font-normal text-ink/70">(higher value taken between Approved and Payslip)</div>
-                  </td>
-                  <td className="px-3 py-2.5 font-nums text-right" colSpan={4}>{report.closing_balance}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {shown.map((rep) => (
+                    <Fragment key={rep.employee_id}>
+                      {rep.opening_balance ? (
+                        <tr className="border-b border-ink/[0.06]">
+                          <td className="px-3 py-1.5 font-nums text-ink/70">{rep.employee_code}</td><td className="px-3 py-1.5">{rep.employee_name}</td><td className="px-3 py-1.5">PL</td>
+                          <td className="px-3 py-1.5 font-nums text-ink/70">01-01-{rep.year}</td><td className="px-3 py-1.5">Opening Balance (carried forward)</td>
+                          <td className="px-3 py-1.5 font-nums text-right">{rep.opening_balance}</td><td colSpan={3}></td>
+                        </tr>
+                      ) : null}
+                      {rep.rows.map((r, i) => (
+                        <tr key={i} className="border-b border-ink/[0.06] hover:bg-manila/50 transition-colors">
+                          <td className="px-3 py-1.5 font-nums text-ink/70">{rep.employee_code}</td><td className="px-3 py-1.5">{rep.employee_name}</td><td className="px-3 py-1.5">PL</td>
+                          <td className="px-3 py-1.5 font-nums text-ink/70">{ddmmyyyy(r.date)}</td><td className="px-3 py-1.5">{r.description}</td>
+                          <td className="px-3 py-1.5 font-nums text-right">{r.cr || ""}</td><td className="px-3 py-1.5 font-nums text-right">{r.debit || ""}</td>
+                          <td className="px-3 py-1.5 font-nums text-right">{r.adjusted_in_payslip || ""}</td><td className="px-3 py-1.5 font-nums text-right">{r.leave_approved || ""}</td>
+                        </tr>
+                      ))}
+                      <tr className="border-t-2 border-ink/10 font-semibold bg-manila/30">
+                        <td className="px-3 py-2">{rep.employee_code}</td><td className="px-3 py-2">{rep.employee_name}</td><td className="px-3 py-2">PL</td>
+                        <td className="px-3 py-2 font-nums">31-12-{rep.year}</td><td className="px-3 py-2">TOTAL- &gt;</td>
+                        <td className="px-3 py-2 font-nums text-right">{rep.total_cr + (rep.opening_balance || 0)}</td><td className="px-3 py-2 font-nums text-right">{rep.total_debit || ""}</td>
+                        <td className="px-3 py-2 font-nums text-right">{rep.total_adjusted_in_payslip || ""}</td><td className="px-3 py-2 font-nums text-right">{rep.total_leave_approved || ""}</td>
+                      </tr>
+                      <tr className="font-semibold text-jade-700 border-b-4 border-ink/10">
+                        <td className="px-3 py-2">{rep.employee_code}</td><td className="px-3 py-2">{rep.employee_name}</td><td className="px-3 py-2">PL</td>
+                        <td className="px-3 py-2 font-nums">31-12-{rep.year}</td>
+                        <td className="px-3 py-2">CLOSING BALANCE<div className="text-[11px] font-normal text-ink/70">(higher value taken between Approved and Payslip)</div></td>
+                        <td className="px-3 py-2 font-nums text-right">{rep.closing_balance}</td><td colSpan={3}></td>
+                      </tr>
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

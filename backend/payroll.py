@@ -1762,7 +1762,12 @@ def compute_monthly_summary(
     ded_esic = esic["ded_esic"]
 
     state = location_to_state(employee.get("location"))
-    ded_pt = round(compute_pt(esic_gross_wages, state, employee.get("gender"), month), 2) if employee.get("pt_applicable") else 0.0
+    if not employee.get("pt_applicable"):
+        ded_pt = 0.0
+    elif employee.get("pt_monthly_amount") is not None:
+        ded_pt = round(float(employee["pt_monthly_amount"]), 2)  # fixed amount set by Accounts/HR
+    else:
+        ded_pt = round(compute_pt(esic_gross_wages, state, employee.get("gender"), month), 2)
     lwf = compute_lwf(state, month) if employee.get("lwf_applicable") else {"ded_lwf": 0.0, "oth_lwf_wages": 0.0}
     ded_lwf = lwf["ded_lwf"]
 

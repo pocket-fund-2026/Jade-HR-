@@ -195,14 +195,9 @@ def _manual_rows(employee_id: str, leave_type: str, year: int) -> list[dict]:
     return rows
 
 
-def _engine_report(employee: dict, employee_id: str, year: int) -> dict:
-    """Leave Ledger report straight from the ledger engine (pl_engine): HR's
-    imported rows, the monthly auto credits this system adds, Paid Leave days
-    charged against the balance, and year-end expiry. Same row/total shape as
-    the legacy report; uncovered Paid Leave days are listed with zero amounts
-    because the payslip counts them as absent."""
-    horizon = min(date(year, 12, 31), datetime.now(timezone.utc).date())  # never project future credits/leave
-    sim = pl_engine.simulate_for([employee_id], horizon)[employee_id]
+def _report_from_sim(employee: dict, sim: dict, year: int) -> dict:
+    """Leave Ledger report (the sheet layout: Cr / Debit / Adjusted in Payslip / Leave Approved, TOTAL, CLOSING) from
+    one employee's ledger-engine result."""
     prior = [e for e in sim["events"] if e["date"].year < year and e["kind"] != "leave_uncovered"]
     opening_balance = prior[-1]["balance"] if prior else 0.0
     rows = []
@@ -218,8 +213,12 @@ def _engine_report(employee: dict, employee_id: str, year: int) -> dict:
             row["description"] = f"Adjusted in Payslip (Paid Leave {ev['date'].isoformat()})"
             row["adjusted_in_payslip"] = 1
             row["leave_approved"] = 1
+        elif kind == "leave_half":
+            row["description"] = f"Adjusted in Payslip (Half Day {ev['date'].isoformat()})"
+            row["adjusted_in_payslip"] = 0.5
+            row["leave_approved"] = 0.5
         elif kind == "leave_uncovered":
-            pass
+            row["description"] = f"Leave applied {ev['date'].isoformat()}: not covered by balance, counted absent"
         elif amt >= 0:
             row["cr"] = amt
         else:
@@ -232,11 +231,49 @@ def _engine_report(employee: dict, employee_id: str, year: int) -> dict:
     closing_balance = round(opening_balance + total_cr - total_debit - max(total_adjusted, total_approved), 2)
     return {
         "employee_code": employee["employee_code"],
-        "employee_name": f"{employee['first_name']} {employee.get('last_name', '')}".strip(),
+        "employee_name": f"{employee['first_name']} {employee.get('last_name') or ''}".strip(),
         "leave_type": "paid", "year": year, "opening_balance": round(opening_balance, 2), "rows": rows,
         "total_cr": total_cr, "total_debit": total_debit, "total_adjusted_in_payslip": total_adjusted,
         "total_leave_approved": total_approved, "closing_balance": closing_balance,
     }
+
+
+def _engine_report(employee: dict, employee_id: str, year: int) -> dict:
+    """One person's report straight from the ledger engine (pl_engine)."""
+    horizon = min(date(year, 12, 31), datetime.now(timezone.utc).date())  # never project future credits/leave
+    sim = pl_engine.simulate_for([employee_id], horizon)[employee_id]
+    return _report_from_sim(employee, sim, year)
+
+
+@router.get("/report-all")
+def leave_ledger_report_all(
+    year: int = Query(...),
+    status: str = Query(default="active"),  # active | inactive | both
+    user: dict = Depends(require_permission("leave.manage", "payroll.view")),
+):
+    """Everyone's ledger in the sheet layout (one bulk engine run), for the Leave Ledger report and its Excel."""
+    if not pl_engine.engine_active():
+        raise HTTPException(status_code=409, detail="The ledger engine is not switched on yet")
+    emps = fetch_all_paged(
+        "hr_employees", "id,employee_code,first_name,last_name,location,is_active,role", ("id",),
+        lambda q: q if status == "both" else q.eq("is_active", status == "active"),
+    )
+    emps = [e for e in emps if e.get("role") == "employee"]
+    horizon = min(date(year, 12, 31), datetime.now(timezone.utc).date())
+    sims = pl_engine.simulate_for([e["id"] for e in emps], horizon)
+    out = []
+    for e in sorted(emps, key=lambda x: (x["first_name"] or "").lower()):
+        sim = sims.get(e["id"])
+        if not sim:
+            continue
+        rep = _report_from_sim(e, sim, year)
+        if not rep["rows"] and not rep["opening_balance"]:
+            continue  # nothing on the ledger that year
+        rep["employee_id"] = e["id"]
+        rep["location"] = e.get("location")
+        rep["is_active"] = e.get("is_active")
+        out.append(rep)
+    return {"year": year, "reports": out}
 
 
 @router.get("/report/{employee_id}")
