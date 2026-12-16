@@ -370,6 +370,19 @@ SHORT_DAY_HALF_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 SHORT_DAY_HALF_DAY_BELOW_HOURS = 6.0
 # The shortened-Saturday threshold below applies from the cycle being processed (23 Nov 2026); paid cycles never change.
 SHORT_SATURDAY_FIX_EFFECTIVE = date(2026, 11, 23)
+SHORT_SATURDAY_HOURS = 5.0  # Saturday is 10:00-3:00 for staff who are not OT-eligible, whatever their weekday slot
+
+
+def _short_day_threshold(d: date, day_standard: float, ot_eligible: bool) -> float:
+    """Hours below which a worked day is only a half day. 6h normally; a Saturday for non-OT staff is a 5h day
+    (10-3), so 5h on the clock there is a full day (Rushikesh Chande 5 Dec 2026, then everyone on other slots).
+    Never above the day's own standard hours (a 5h shortened-Saturday slot). Paid cycles keep the old 6h rule."""
+    if d < SHORT_SATURDAY_FIX_EFFECTIVE:
+        return SHORT_DAY_HALF_DAY_BELOW_HOURS
+    threshold = SHORT_DAY_HALF_DAY_BELOW_HOURS
+    if d.weekday() == 5 and not ot_eligible:
+        threshold = min(threshold, SHORT_SATURDAY_HOURS)
+    return min(threshold, day_standard)
 DISPUTE_FULL_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 
 
@@ -1274,7 +1287,7 @@ def compute_daily_attendance(
         if (d >= SHORT_DAY_HALF_DAY_EFFECTIVE and d < today and row["status"] == "present"
                 # A shortened Saturday shift (5h for non-OT staff on 10:00-6:30) is a full day at 5h, not at 6h
                 # (Rushikesh Chande, 5 Dec 2026: 5h56m on a 5h Saturday was wrongly a half day).
-                and 0 < hours_worked < (min(SHORT_DAY_HALF_DAY_BELOW_HOURS, day_standard) if d >= SHORT_SATURDAY_FIX_EFFECTIVE else SHORT_DAY_HALF_DAY_BELOW_HOURS)
+                and 0 < hours_worked < _short_day_threshold(d, day_standard, ot_eligible)
                 and d.weekday() != weekly_off_day
                 # An "open till 4pm" day (Choti Diwali, HR 14 Dec 2026) still gets the short-day half day, except
                 # at the all-staff stores (Pedder Road) where the day is paid in full to whoever worked it.
