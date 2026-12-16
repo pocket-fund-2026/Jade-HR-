@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, FileText, X } from "lucide-react";
+import { ArrowLeft, Check, Download, FileText, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import StampBadge from "../../components/StampBadge.jsx";
@@ -168,7 +168,12 @@ function InvoiceDetail({ id, onBack, onChanged }) {
             ? <iframe title="Invoice" src={inv.attachment_url} className="w-full h-[78vh] bg-white rounded-sm" />
             : <img src={inv.attachment_url} alt="Invoice" className="max-w-full mx-auto rounded-sm" />)
             : <p className="text-sm text-ink/60 p-6">The attachment could not be loaded.</p>}
-          {inv.attachment_url && <a href={inv.attachment_url} target="_blank" rel="noreferrer" className="block text-center text-xs text-jade-700 underline mt-2">Open in a new tab</a>}
+          {inv.attachment_url && (
+            <div className="flex items-center justify-center gap-4 mt-2">
+              <a href={inv.attachment_url} target="_blank" rel="noreferrer" className="text-xs text-jade-700 underline">Open in a new tab</a>
+              {inv.download_url && <a href={inv.download_url} download className="inline-flex items-center gap-1.5 bg-ledger-800 text-manila px-3 py-1.5 rounded-sm text-xs font-semibold"><Download size={13} /> Download invoice</a>}
+            </div>
+          )}
         </div>
       </div>
     </div>

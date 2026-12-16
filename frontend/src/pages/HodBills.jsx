@@ -33,6 +33,7 @@ function Bill({ b, onDone }) {
       <p className="font-nums text-lg text-ink">{money(b.amount)}</p>
       {b.bill_details && <p className="text-sm text-ink/80 whitespace-pre-wrap">{b.bill_details}</p>}
       {b.attachment_url && <a href={b.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-jade-700 underline"><FileText size={13} /> Open the bill</a>}
+      {b.download_url && <a href={b.download_url} download className="inline-flex items-center gap-1.5 text-xs text-jade-700 underline ml-3">Download</a>}
       {b.can_decide && (
         <div className="space-y-2 border-t border-ink/10 pt-3">
           <textarea aria-label="Note or reason" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (required to reject; the vendor is emailed it)" className={inputCls} />
@@ -70,6 +71,7 @@ function SignoffBill({ b, onDone }) {
       <p className="font-nums text-lg text-ink">{money(b.amount)}</p>
       {b.bill_details && <p className="text-sm text-ink/80 whitespace-pre-wrap">{b.bill_details}</p>}
       {b.attachment_url && <a href={b.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-jade-700 underline"><FileText size={13} /> Open the bill</a>}
+      {b.download_url && <a href={b.download_url} download className="inline-flex items-center gap-1.5 text-xs text-jade-700 underline ml-3">Download</a>}
       {!b.signed_off && !b.can_decide && <p className="text-xs text-ink/70">You approved this bill at an earlier step, so someone else has to give the final sign-off.</p>}
       {b.can_decide && (
         <div className="space-y-2 border-t border-ink/10 pt-3">

@@ -180,6 +180,19 @@ def _signed_url(path: str | None) -> str | None:
         return None
 
 
+def _download_url(path: str | None, inv: dict) -> str | None:
+    """Same file, but the browser saves it (named after the bill) instead of showing it."""
+    if not path:
+        return None
+    ext = path.rsplit(".", 1)[-1] if "." in path else "pdf"
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Bill-{inv.get('reference_no', '')}-{inv.get('vendor_name', '')}-{inv.get('invoice_number', '')}").strip("_")[:90]
+    try:
+        resp = supabase.storage.from_(BUCKET).create_signed_url(path, 3600, {"download": f"{stem}.{ext}"})
+        return resp.get("signedURL") or resp.get("signed_url")
+    except Exception:
+        return None
+
+
 # ── Public: vendor submission ───────────────────────────────────────────────
 
 
@@ -649,7 +662,8 @@ def hod_queue(user: dict = Depends(get_current_user)):
     rows = (q.not_.in_("status", ["verification_rejected", "pending_verification"]).order("submitted_at", desc=True).limit(200).execute().data or [])
     rows = [r for r in rows if r.get("hod_id")]   # bills that do not go through a HOD have no HOD queue entry
     for r in rows:
-        r["status_label"], r["attachment_url"] = _label(r), _signed_url(r.pop("attachment_path"))
+        r["status_label"], r["attachment_url"], r["download_url"] = _label(r), _signed_url(r["attachment_path"]), _download_url(r["attachment_path"], r)
+        r.pop("attachment_path")
         r["can_decide"] = r["status"] == "verified"
         r.pop("hod_id")
     return rows
@@ -745,7 +759,7 @@ def signoff_queue(user: dict = Depends(get_current_user)):
         out.append({"id": r["id"], "reference_no": r["reference_no"], "vendor_name": r["vendor_name"], "invoice_number": r["invoice_number"], "amount": r["amount"],
                     "invoice_date": r.get("invoice_date"), "bill_details": r.get("bill_details"), "submitted_at": r["submitted_at"], "hod_name": names.get(r["hod_id"], ""),
                     "hod_approved_at": r.get("hod_approved_at"), "approved_at": r.get("approved_at"), "signed_off": bool(r.get("final_signoff_at")),
-                    "signed_off_at": r.get("final_signoff_at"), "attachment_url": _signed_url(r.get("attachment_path")),
+                    "signed_off_at": r.get("final_signoff_at"), "attachment_url": _signed_url(r.get("attachment_path")), "download_url": _download_url(r.get("attachment_path"), r),
                     "can_decide": not r.get("final_signoff_at") and (_all_stages(user) or user["id"] not in (r.get("hod_decided_by"), r.get("approved_by")))})
     return {"is_final_approver": True, "rows": out}
 
@@ -770,7 +784,7 @@ def get_invoice(invoice_id: str, user: dict = Depends(require_permission("invoic
         raise HTTPException(status_code=404, detail="Invoice not found")
     events = supabase.table("hr_invoice_events").select("*").eq("invoice_id", invoice_id).order("created_at").execute().data or []
     inv.pop("final_token", None)
-    return {**inv, "attachment_url": _signed_url(inv["attachment_path"]), "events": events, "status_label": _label(inv),
+    return {**inv, "attachment_url": _signed_url(inv["attachment_path"]), "download_url": _download_url(inv["attachment_path"], inv), "events": events, "status_label": _label(inv),
             "hod_name": _hod_names([inv]).get(inv.get("hod_id"), ""), "approved_on": _fully_approved_at(inv), "days_to_approval": _days_to_approval(inv)}
 
 
