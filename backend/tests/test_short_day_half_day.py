@@ -34,10 +34,11 @@ def test_worked_weekly_off_not_downgraded():
     assert _day(_run(date(2026, 11, 8), 15, 0), "2026-11-08")["status"] == "present"
 
 
-def test_choti_diwali_open_till_4pm_short_day_is_half_day_outside_pedder():
+def test_choti_diwali_open_till_4pm_is_full_day_for_everyone_who_worked():
+    """7 Nov 2026 was a company-policy half day (store open till 4pm): whoever worked it is paid a full day at every store."""
     d = date(2026, 11, 7)
     hol = {d: {"description": "(Choti Diwali)", "day_type": "open_till_4pm"}}
-    assert _day(_run(d, 15, 57, holidays=hol), "2026-11-07")["status"] == "half_day"
+    assert _day(_run(d, 15, 57, holidays=hol), "2026-11-07")["status"] == "present"
     assert _day(_run(d, 15, 57, holidays=hol, holiday_all_staff=True), "2026-11-07")["status"] == "present"
 
 

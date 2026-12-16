@@ -1289,9 +1289,10 @@ def compute_daily_attendance(
                 # (Rushikesh Chande, 5 Dec 2026: 5h56m on a 5h Saturday was wrongly a half day).
                 and 0 < hours_worked < _short_day_threshold(d, day_standard, ot_eligible)
                 and d.weekday() != weekly_off_day
-                # An "open till 4pm" day (Choti Diwali, HR 14 Dec 2026) still gets the short-day half day, except
-                # at the all-staff stores (Pedder Road) where the day is paid in full to whoever worked it.
-                and (d not in holidays or (holidays[d].get("day_type") == "open_till_4pm" and not holiday_all_staff))):
+                # An "open till 4pm" day (Choti Diwali, 7 Nov 2026) is a company-policy half day: the store is only
+                # open till 4pm, so whoever worked it is paid a FULL day at every store (HR, 16 Dec 2026; this
+                # replaces the 14 Dec rule that still half-dayed it outside Pedder Road).
+                and d not in holidays):
             row.update({
                 "status": "half_day", "late": False, "late_half_day_tier": False,
                 "after_noon": False, "short_hours_half_day": True, "ot_hours": 0.0,

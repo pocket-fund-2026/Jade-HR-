@@ -46,6 +46,10 @@ VIRTUAL_CREDITS_FROM = date(2026, 12, 1)
 # earlier than the first cycle this engine runs (23 Nov 2026 - 22 Dec 2026), so paid cycles never change.
 # Before 2026-12-09 they got nothing at all unless confirmed on/after 1 Dec, which left them on 0 forever.
 NON_LEDGER_CREDITS_FROM = date(2026, 11, 23)
+# People who joined from this date and are not in HR's ledger sheet are credited from their JOINING date (HR,
+# 16 Dec 2026), so their ledger shows every month since joining. Earlier joiners who are missing from the sheet keep
+# the NON_LEDGER_CREDITS_FROM start until HR supplies a real opening balance (crediting years back gave 94 days).
+JOINING_BACKCREDIT_FROM = date(2026, 1, 1)
 LEFT_STATUSES = {"exited", "inactive", "resigned", "terminated", "absconded"}
 CREDIT_DAY = 10
 MONTHLY_CREDIT = 2.0
@@ -160,7 +164,8 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
         first = False
         # Not in HR's imported sheet: accrue per policy from confirmation, but never into a cycle that was
         # already paid before this engine ran (HR's sheet was the authority up to then).
-        back_dated = not has_ledger and cd < NON_LEDGER_CREDITS_FROM
+        back_dated = (not has_ledger and cd < NON_LEDGER_CREDITS_FROM
+                      and not (doj is not None and doj >= JOINING_BACKCREDIT_FROM))
         if not back_dated and cd <= horizon and (exit_date is None or cd <= exit_date):
             out.append({"date": cd, "order": 0, "kind": "auto_credit", "amount": amount, "desc": "Auto Credit"})
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
