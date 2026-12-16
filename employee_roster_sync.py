@@ -378,6 +378,8 @@ def reconcile(csv_text: str, token: str, new_only: bool = False):
     for code, (master, location, pw_prefix) in tracked.items():
         if master["Status"] != "Working" or code in existing_codes:
             continue
+        if str(code).isdigit() and len(str(code)) <= 4:
+            continue  # device test enrolment, not an employee
         parts = _roster_name(code, master["EmployeeName"]).strip().split(" ", 1)
         first, last = parts[0], (parts[1] if len(parts) > 1 else "")
         body = {

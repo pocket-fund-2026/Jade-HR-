@@ -21,6 +21,10 @@ def _auto_provision_employees(rows: list[dict]) -> int:
     auto-provisioned or not)."""
     location_by_code = {}
     for row in rows:
+        # Real codes are 5 digits (14xxx/21xxx/22xxx) or a console login name. 1-4 digit codes (1005, 1234, 2001...) are
+        # device test enrolments: never turn them into employees (removed 2026-12-16, they kept coming back).
+        if str(row["employee_code"]).isdigit() and len(str(row["employee_code"])) <= 4:
+            continue
         location_by_code.setdefault(row["employee_code"], row["device_location"])
     if not location_by_code:
         return 0
