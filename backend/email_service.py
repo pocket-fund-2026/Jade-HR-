@@ -219,34 +219,50 @@ def _held_for_summary(to: str, kind: str) -> bool:
             and to.strip().lower() == HR_NOTIFY_EMAIL.strip().lower())
 
 
-def render_held_summary(rows: list[dict], date_label: str, link: str = "https://jade-hr.vercel.app/admin/email-log") -> tuple[str, str]:
-    """(subject, body) for the daily HR summary built from hr_email_log rows with status "held". Event kinds list one line
-    per event (identical subjects are folded into "x3"); snapshot kinds (digests, reminders) show only the newest subject,
-    since each one replaces the last. Capped so the summary stays short."""
-    by_heading: dict[str, dict] = {}
+def render_held_summary(rows: list[dict], date_label: str, link: str = "https://jade-hr.vercel.app/admin/email-log",
+                        name: str = "Nimit") -> tuple[str, str]:
+    """(subject, body) for the daily HR summary built from hr_email_log rows with status "held".
+    Event kinds (a leave request, a new joiner...) are listed one line each, identical lines folded into "x3".
+    Snapshot kinds (digests, reminders) each replace the last, so they appear once under "Where things stand",
+    newest only. Each list is capped so the email stays a two-minute read."""
+    events: dict[str, dict] = {}
+    snapshots: dict[str, str] = {}
     for r in sorted(rows, key=lambda x: x.get("created_at") or ""):
         heading, mode = HELD_FOR_SUMMARY.get(r["kind"], (r["kind"], "list"))
-        g = by_heading.setdefault(heading, {"mode": mode, "subjects": {}, "n": 0})
-        g["n"] += 1
         if mode == "latest":
-            g["subjects"] = {r["subject"]: 1}     # newest wins
-        else:
-            g["subjects"][r["subject"]] = g["subjects"].get(r["subject"], 0) + 1
+            snapshots[heading] = r["subject"]
+            continue
+        g = events.setdefault(heading, {"n": 0, "subjects": {}})
+        g["n"] += 1
+        g["subjects"][r["subject"]] = g["subjects"].get(r["subject"], 0) + 1
+
+    n_events = sum(g["n"] for g in events.values())
     lines = [
-        f"Routine HR updates since the last summary ({len(rows)} message{'s' if len(rows) != 1 else ''} held back).",
-        "Anything that needs your action is still emailed to you straight away.",
+        f"Hi {name},",
+        "",
+        "Here is everything routine from JADE HR today, in one place. Nothing below is urgent. "
+        "Anything that does (a sign-off, an e-signature, an access revocation, a bill to review) still reaches you "
+        "as its own email, straight away.",
         "",
     ]
-    for heading, g in by_heading.items():
-        lines.append(f"{heading} ({g['n']}):" if g["mode"] == "list" else f"{heading}:")
+    for heading, g in events.items():
+        lines.append(f"{heading} ({g['n']})")
         items = list(g["subjects"].items())
-        for subj, n in items[:12]:
-            lines.append(f"  • {subj}" + (f" (x{n})" if n > 1 else ""))
-        if len(items) > 12:
-            lines.append(f"  • …and {len(items) - 12} more — see the Email Log")
+        for subj, n in items[:10]:
+            lines.append(f"  • {subj}" + (f"  (x{n})" if n > 1 else ""))
+        if len(items) > 10:
+            lines.append(f"  • and {len(items) - 10} more, all in the Email Log")
         lines.append("")
-    lines.append(f"Everything is in the Email Log: {link}")
-    return f"HR summary — {date_label} ({len(rows)} routine update{'s' if len(rows) != 1 else ''})", "\n".join(lines)
+    if snapshots:
+        lines.append("Where things stand")
+        for heading, subj in snapshots.items():
+            lines.append(f"  • {heading}: {subj}")
+        lines.append("")
+    lines += [f"Full list of messages: {link}", "", "Tina, JADE HR"]
+
+    total = n_events + len(snapshots)
+    subject = f"HR summary, {date_label}: {total} routine update{'s' if total != 1 else ''}"
+    return subject, "\n".join(lines)
 
 
 def send_email_detailed(

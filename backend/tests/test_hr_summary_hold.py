@@ -49,6 +49,7 @@ def test_summary_folds_events_and_keeps_only_newest_snapshot():
         {"kind": "hr_actions", "subject": "HR: 103 items need a person today", "created_at": "5"},
     ]
     subject, body = es.render_held_summary(rows, "16 Dec 2026")
-    assert "5 routine updates" in subject
+    assert subject == "HR summary, 16 Dec 2026: 4 routine updates"
+    assert body.startswith("Hi Nimit,") and "Where things stand" in body
     assert "Leave request from A (d1) (x2)" in body and "Leave request from B (d2)" in body
     assert "103 items" in body and "90 items" not in body
