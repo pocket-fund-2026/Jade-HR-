@@ -886,6 +886,16 @@ class LoanRequestCreate(BaseModel):
     pdc_details: str = ""
 
 
+class LoanTermsUpdate(BaseModel):
+    """Edit one employee's running loan. emi omitted -> worked out from the terms."""
+    loan_principal: float = 0
+    loan_interest_rate: float = 0  # % per year, reducing balance
+    loan_tenure_months: int = 0
+    loan_start_date: Optional[str] = None
+    loan_note: str = ""
+    emi: Optional[float] = None
+
+
 class LoanResolve(BaseModel):
     action: str  # approve | reject
     admin_note: str = ""

@@ -31,6 +31,18 @@ from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from backend.initial_passwords import initial_employee_password
 
+# HR-approved exact names (code -> full name). SmartOffice spellings differ, so
+# the sync must never overwrite these (sheet supplied 2026-12-16).
+_NAME_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "employee_name_overrides.json")
+try:
+    NAME_OVERRIDES = json.load(open(_NAME_FILE, encoding="utf-8"))
+except (OSError, ValueError):
+    NAME_OVERRIDES = {}
+
+
+def _roster_name(code, smartoffice_name):
+    return NAME_OVERRIDES.get(str(code)) or smartoffice_name
+
 # ── CONFIG ────────────────────────────────────────────────────────────────
 
 SMARTOFFICE_BASE = os.environ.get("SMARTOFFICE_BASE", "http://122.179.138.219:92")
@@ -328,7 +340,7 @@ def reconcile(csv_text: str, token: str, new_only: bool = False):
             continue
         master, location, _ = entry
         was_auto_provisioned = emp.get("last_name") == AUTO_PROVISIONED_LAST_NAME
-        parts = master["EmployeeName"].strip().split(" ", 1)
+        parts = _roster_name(code, master["EmployeeName"]).strip().split(" ", 1)
         first, last = parts[0], (parts[1] if len(parts) > 1 else "")
         is_working = master["Status"] == "Working"
         body = {
@@ -366,7 +378,7 @@ def reconcile(csv_text: str, token: str, new_only: bool = False):
     for code, (master, location, pw_prefix) in tracked.items():
         if master["Status"] != "Working" or code in existing_codes:
             continue
-        parts = master["EmployeeName"].strip().split(" ", 1)
+        parts = _roster_name(code, master["EmployeeName"]).strip().split(" ", 1)
         first, last = parts[0], (parts[1] if len(parts) > 1 else "")
         body = {
             "employee_code": code, "first_name": first, "last_name": last,

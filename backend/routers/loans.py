@@ -6,7 +6,7 @@ import email_service
 from auth import get_current_user, require_permission, ensure_applications_open
 from database import drop_inactive, maybe_single_data, supabase
 from workflow_log import record_step
-from models import LoanRequestCreate, LoanResolve
+from models import LoanRequestCreate, LoanResolve, LoanTermsUpdate
 
 router = APIRouter(tags=["loans"])
 
@@ -95,3 +95,61 @@ def resolve_loan_request(request_id: str, body: LoanResolve, user: dict = Depend
     )
 
     return {"ok": True}
+
+
+# --- Running loans (editable) -------------------------------------------------
+# The standing monthly deduction (standing_loan_emi) is what payroll takes; the
+# loan_* columns hold the terms behind it, including the interest rate.
+
+LOAN_COLS = "id,employee_code,first_name,last_name,location,department,is_active,standing_loan_emi,loan_principal,loan_interest_rate,loan_tenure_months,loan_start_date,loan_note"
+
+
+def compute_emi(principal: float, annual_rate_pct: float, months: int) -> float:
+    """Reducing-balance EMI. 0% interest = straight principal / months."""
+    if principal <= 0 or months <= 0:
+        return 0.0
+    r = annual_rate_pct / 12 / 100
+    if r == 0:
+        return round(principal / months, 2)
+    f = (1 + r) ** months
+    return round(principal * r * f / (f - 1), 2)
+
+
+@router.get("/api/loans/active")
+def active_loans(user: dict = Depends(require_permission("loans.manage"))):
+    rows = supabase.table("hr_employees").select(LOAN_COLS).eq("is_active", True).execute().data
+    out = [r for r in rows if (r.get("standing_loan_emi") or 0) > 0 or (r.get("loan_principal") or 0) > 0]
+    return sorted(out, key=lambda r: (r.get("first_name") or "").lower())
+
+
+@router.get("/api/loans/employees")
+def loan_employee_picker(user: dict = Depends(require_permission("loans.manage"))):
+    rows = supabase.table("hr_employees").select("id,employee_code,first_name,last_name,location").eq("is_active", True).execute().data
+    return sorted(rows, key=lambda r: (r.get("first_name") or "").lower())
+
+
+@router.put("/api/loans/employee/{employee_id}")
+def update_loan_terms(employee_id: str, body: LoanTermsUpdate, user: dict = Depends(require_permission("loans.manage"))):
+    if body.loan_principal < 0 or body.loan_tenure_months < 0 or (body.emi is not None and body.emi < 0):
+        raise HTTPException(status_code=400, detail="Amounts and months cannot be negative")
+    if not 0 <= body.loan_interest_rate <= 100:
+        raise HTTPException(status_code=400, detail="Interest rate must be between 0 and 100 (% per year)")
+    existing = supabase.table("hr_employees").select(LOAN_COLS).eq("id", employee_id).maybe_single().execute()
+    before = maybe_single_data(existing)
+    if not before:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    emi = body.emi if body.emi is not None else compute_emi(body.loan_principal, body.loan_interest_rate, body.loan_tenure_months)
+    update = {
+        "loan_principal": body.loan_principal,
+        "loan_interest_rate": body.loan_interest_rate,
+        "loan_tenure_months": body.loan_tenure_months,
+        "loan_start_date": body.loan_start_date or None,
+        "loan_note": body.loan_note,
+        "standing_loan_emi": emi,
+    }
+    supabase.table("hr_employees").update(update).eq("id", employee_id).execute()
+    record_step(
+        "loan", employee_id, "edit_terms", user, employee_id=employee_id,
+        basis={"before": {k: before.get(k) for k in update}, "after": update},
+    )
+    return {"ok": True, "emi": emi}

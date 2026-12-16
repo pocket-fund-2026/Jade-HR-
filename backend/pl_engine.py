@@ -181,7 +181,10 @@ def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, 
         if d > horizon:
             continue
         pending.append({"date": d, "order": 0, "kind": classify(r), "amount": float(r["amount"]), "desc": clean_desc(r.get("remarks"))})
-    pending += virtual_credits(info, has_ledger, horizon)
+    # Once a month's credit has been written to the ledger as a real row (Leave Ledger list shows it), the
+    # calculated credit for that same date is dropped so nobody is credited twice.
+    stored_credit_dates = {p["date"] for p in pending if p["kind"] == "auto_credit" and p["date"] >= VIRTUAL_CREDITS_FROM}
+    pending += [c for c in virtual_credits(info, has_ledger, horizon) if c["date"] not in stored_credit_dates]
     for year in range(EXPIRY_FROM_YEAR, horizon.year + 1):
         if date(year, 1, 1) <= horizon:
             pending.append({"date": date(year, 1, 1), "order": -1, "kind": "expiry_check", "amount": 0.0, "desc": ""})
