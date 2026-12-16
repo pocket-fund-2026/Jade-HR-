@@ -104,5 +104,22 @@ class Mail(unittest.TestCase):
         self.assertIn("never run", m[0])
 
 
+    def test_no_bill_approvers_alerts_once_and_recovers(self):
+        s, m, _ = o.decide({"seen": True, "alert_ts": 0}, probes(approvers={"count": 0, "office_has_column": True}), 100_000, True, BF, HL)
+        self.assertTrue(any("NO bill approvers" in x for x in m))
+        s, m, _ = o.decide(s, probes(approvers={"count": 0, "office_has_column": True}), 200_000, True, BF, HL)
+        self.assertEqual(m, [])                                                    # not again
+        s, m, _ = o.decide(s, probes(approvers={"count": 7, "office_has_column": True}), 300_000, True, BF, HL)
+        self.assertTrue(any("back" in x for x in m))
+
+    def test_office_missing_invoice_hod_column_alerts_once(self):
+        s, m, _ = o.decide({"seen": True, "alert_ts": 0}, probes(approvers={"count": 7, "office_has_column": False}), 100_000, True, BF, HL)
+        self.assertTrue(any("invoice_hod" in x and "office" in x for x in m))
+        s, m, _ = o.decide(s, probes(approvers={"count": 7, "office_has_column": False}), 200_000, True, BF, HL)
+        self.assertEqual(m, [])
+        s, m, _ = o.decide(s, probes(approvers={"count": None, "office_has_column": None}), 300_000, True, BF, HL)   # unknown says nothing
+        self.assertEqual(m, [])
+
+
 if __name__ == "__main__":
     unittest.main()

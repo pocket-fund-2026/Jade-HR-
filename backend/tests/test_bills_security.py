@@ -263,3 +263,27 @@ def test_only_the_all_stage_logins_manage_approvers_and_changes_take_effect(env,
     assert e.value.status_code == 400
     invoices.remove_approver("k1", boss)
     assert "k1" not in invoices._hod_ids()
+    with pytest.raises(HTTPException) as e:                                 # Hema is the last one left: she cannot be removed
+        invoices.remove_approver("h1", boss)
+    assert e.value.status_code == 409 and "h1" in invoices._hod_ids()
+
+
+def test_vendor_form_survives_a_database_without_the_invoice_hod_column(env, monkeypatch):
+    """After a failback the office DB may not have sql/112 yet: fall back to the head-office HOD rule instead of breaking the form."""
+    db, _ = env
+    db.tables["hr_employees"][0]["location"] = "Madhu Estate, Mumbai"
+    db.tables["hr_employees"][1]["location"] = "Madhu Estate, Mumbai"
+    db.tables["hr_employee_profile"][0]["head_of_department"] = True      # Hema is a flagged head, Not Head is not
+    real_table = db.table
+
+    class NoColumn:
+        def __init__(self, q): self.q = q
+        def select(self, cols, *a, **k):
+            if "invoice_hod" in cols:
+                raise RuntimeError('column hr_employees.invoice_hod does not exist')
+            return self.q.select(cols, *a, **k)
+        def __getattr__(self, n): return getattr(self.q, n)
+
+    monkeypatch.setattr(db, "table", lambda name: NoColumn(real_table(name)) if name == "hr_employees" else real_table(name))
+    assert invoices._hod_ids() == {"h1"}
+    assert [h["id"] for h in invoices.list_hods()] == ["h1"]

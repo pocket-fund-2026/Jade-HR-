@@ -327,8 +327,23 @@ def _hod_ids() -> set[str]:
     Head-office HODs for now (HR meeting, 16 Dec 2026); store managers are added there later. The final approver (Nehal) is never
     a HOD, so the chain keeps two different people."""
     final = _final_approver_email().strip().lower()
-    emps = supabase.table("hr_employees").select("id,email,is_active,invoice_hod").execute().data or []
+    try:
+        emps = supabase.table("hr_employees").select("id,email,is_active,invoice_hod").execute().data or []
+    except Exception as e:
+        # The database in use does not have sql/112 yet (e.g. the office server after a failback). Do not take the vendor form down:
+        # fall back to the head-office HODs picked by the HRMS rule that seeded the list, and say so in the log.
+        log.error("hr_employees.invoice_hod is unavailable (%s): using the head-office HOD rule until sql/112 is applied", repr(e)[:200])
+        return _fallback_hq_hod_ids(final)
     return {e["id"] for e in emps if e.get("invoice_hod") and e.get("is_active") and (e.get("email") or "").strip().lower() != final}
+
+
+def _fallback_hq_hod_ids(final_email: str) -> set[str]:
+    """The seed rule from sql/112: head-of-department flag or somebody's reporting manager, head office only, never the final approver."""
+    profs = supabase.table("hr_employee_profile").select("employee_id,head_of_department,reporting_to_id").execute().data or []
+    ids = {p["employee_id"] for p in profs if p.get("head_of_department")} | {p["reporting_to_id"] for p in profs if p.get("reporting_to_id")}
+    emps = supabase.table("hr_employees").select("id,email,is_active,location").execute().data or []
+    return {e["id"] for e in emps if e["id"] in ids and e.get("is_active") and e.get("location") == "Madhu Estate, Mumbai"
+            and (e.get("email") or "").strip().lower() != final_email}
 
 
 def _find_hod(hod_id: str | None) -> dict:
@@ -770,6 +785,8 @@ def remove_approver(employee_id: str, user: dict = Depends(_manage_approvers)):
     emp = maybe_single_data(supabase.table("hr_employees").select("id,first_name,last_name,email").eq("id", employee_id).maybe_single().execute())
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
+    if emp["id"] in _hod_ids() and len(_hod_ids()) <= 1:
+        raise HTTPException(status_code=409, detail="This is the last bill approver. Add another department head first, or vendors would have nobody to pick.")
     open_bills = (supabase.table("hr_invoices").select("id").eq("hod_id", employee_id).in_("status", ["pending_verification", "verified"]).execute().data or [])
     supabase.table("hr_employees").update({"invoice_hod": False}).eq("id", employee_id).execute()
     _log_approver_change(user, emp, "removed")

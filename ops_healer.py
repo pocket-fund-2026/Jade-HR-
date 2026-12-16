@@ -94,6 +94,26 @@ def probe_bridge():
     return {"logged_out": "Logged out" in last}
 
 
+def probe_approvers(env):
+    """Vendor bills need at least one department head on the Bill approvers list (hr_employees.invoice_hod), and the office database must
+    carry the column too or a failback would break the vendor form. Counts what a vendor sees on the form, whichever database is
+    writing. Never raises."""
+    out = {"count": None, "office_has_column": None}
+    try:
+        out["count"] = len(json.loads(urllib.request.urlopen("https://jade-hr.vercel.app/api/invoices/hods", timeout=20).read()))
+    except Exception:
+        pass
+    try:
+        h = {"apikey": env["HR_DB_KEY"], "Authorization": "Bearer " + env["HR_DB_KEY"]}
+        urllib.request.urlopen(urllib.request.Request(env["HR_DB_URL"] + "/rest/v1/hr_employees?select=invoice_hod&limit=1", headers=h), timeout=15).read()
+        out["office_has_column"] = True
+    except urllib.error.HTTPError as e:
+        out["office_has_column"] = False if e.code in (400, 404) else None     # 400 = column does not exist; other codes say nothing
+    except Exception:
+        pass
+    return out
+
+
 def probe_bills():
     """HR bills API alive (401 without a login is healthy), bridge key accepted, photoshoot bills stuck unsent > 1 h."""
     out = {"api": True, "bridge": True, "stuck": 0}
@@ -271,6 +291,23 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance, heal=heal_ngi
         msgs.append("HR email sending is working again.")
         s["mail_alerted"] = False
 
+    # 9. Bill approvers: vendors must always have a department head to pick, and the office DB must carry the column for a failback
+    ap = p.get("approvers") or {}
+    if ap.get("count") == 0 and not s.get("approvers_empty_alerted"):
+        msgs.append("There are NO bill approvers: the vendor invoice form has no department head to pick, so vendors cannot submit bills. "
+                    "Add at least one under Invoices > Bill approvers (Nehal, Nimit or jadehr can).")
+        s["approvers_empty_alerted"] = True
+    elif (ap.get("count") or 0) > 0 and s.get("approvers_empty_alerted"):
+        msgs.append("Bill approvers are back: vendors can pick a department head again.")
+        s["approvers_empty_alerted"] = False
+    if ap.get("office_has_column") is False and not s.get("approvers_office_alerted"):
+        msgs.append("The office database is missing the column hr_employees.invoice_hod (sql/112_invoice_hod_access.sql). Run it on the office server before any failback. "
+                    "Until then the app falls back to the head-office HOD rule, so the Bill approvers list is ignored there.")
+        s["approvers_office_alerted"] = True
+    elif ap.get("office_has_column") is True and s.get("approvers_office_alerted"):
+        msgs.append("The office database now has hr_employees.invoice_hod.")
+        s["approvers_office_alerted"] = False
+
     # 7. Supabase is the writer and a counter had lagged: say so once (the fix itself already ran)
     if p.get("seqs"):
         msgs.append(f"Fixed {p['seqs']} stale reference counter(s) on Supabase (invoices / onboarding forms would have failed with a duplicate reference).")
@@ -290,7 +327,8 @@ def main():
     auth = probe_authority(env)
     seqs = align_sequences(env, dry) if auth.get("active") == "supabase" else 0
     p = {"seqs": seqs, "so": probe_smartoffice(), "office": probe_office_db(env), "auth": auth,
-         "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills(), "mail": probe_mail(env), "integrity": probe_integrity()}
+         "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills(), "mail": probe_mail(env), "integrity": probe_integrity(),
+         "approvers": probe_approvers(env)}
     try:
         state = json.load(open(STATE))
     except (OSError, ValueError):
