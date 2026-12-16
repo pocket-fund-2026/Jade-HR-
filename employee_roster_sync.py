@@ -375,6 +375,14 @@ def reconcile(csv_text: str, token: str, new_only: bool = False):
                     onboarding_linked += 1
 
     existing_codes = set(existing_by_code.keys())
+    # /api/employees hides inactive staff. A person SmartOffice still lists as "Working" but who is already an
+    # inactive record here must NOT be re-created (that returns 409 and used to abort the whole sync). Reactivating
+    # someone is an HR decision, never done by this job.
+    try:
+        _, all_emps = _api(token, "GET", "/api/employees?include_inactive=true")
+        existing_codes |= {e["employee_code"] for e in all_emps}
+    except Exception as e:
+        print(f"  WARN: could not list inactive employees ({e}); relying on 409 handling", file=sys.stderr)
     for code, (master, location, pw_prefix) in tracked.items():
         if master["Status"] != "Working" or code in existing_codes:
             continue
@@ -395,7 +403,13 @@ def reconcile(csv_text: str, token: str, new_only: bool = False):
         doj = master.get("DOJ", "")
         if doj and doj not in ("1900-01-01", "3000-01-01", ""):
             body["date_of_joining"] = doj
-        status, _ = _api(token, "POST", "/api/employees", body)
+        try:
+            status, _ = _api(token, "POST", "/api/employees", body)
+        except urllib.error.HTTPError as e:
+            if e.code == 409:  # code or name already on file: skip this person, keep syncing the rest
+                print(f"  SKIP create {code}: {e.read().decode()[:120]}", file=sys.stderr)
+                continue
+            raise
         if status == 200:
             created += 1
             sub_id = _match_onboarding_submission(

@@ -36,7 +36,7 @@ def _every(start_h, end_h, step_min):
 
 JOBS = {
     "attendance_sync": dict(
-        cmd=[PY, f"{ROOT}/biometric_sync.py"], slots=["23:00", "04:00", "04:30", "05:00", "05:30", "06:00", "07:00"],
+        cmd=[PY, f"{ROOT}/biometric_sync.py"], slots=["23:00", "04:00", "04:30", "05:00", "05:30", "06:00", "07:00", "10:45"],
         window_min=180, gate=None, idempotent=True, max_attempts=90, timeout_s=240, retry_min=2, alert_missed=False,
         success_re=r"Sync complete|Nothing to push\.", log=f"{LOG}/jade-hr-biometric-sync.log",
         emits="attendance_synced", parse=[r"inserted=(?P<inserted>\d+)\s+skipped=(?P<skipped>\d+)\s+total=(?P<total>\d+)(?:\s+auto_provisioned=(?P<auto_provisioned>\d+))?"]),

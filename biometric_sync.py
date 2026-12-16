@@ -35,9 +35,9 @@ from datetime import date, datetime, timedelta
 SMARTOFFICE_URL = os.environ.get(
     "SMARTOFFICE_URL", "http://122.179.138.219:92/api/v2/WebAPI/GetDeviceLogs"
 )
-# Shared account key (same one jade-tts uses for Kolkata) — Madhu Estate's
-# own key never worked, see module docstring.
-SMARTOFFICE_API_KEY = os.environ.get("SMARTOFFICE_API_KEY", "120612082520")
+# Account key lives in /etc/jade-hr-sync.env (SMARTOFFICE_API_KEY), never in the repo.
+# The old shared key (120612...) was rotated by SmartOffice on/before 2026-12-16.
+SMARTOFFICE_API_KEY = os.environ.get("SMARTOFFICE_API_KEY", "")
 # Keep in sync with backend/config.py's SERIAL_TO_LOCATION.
 # Kolkata's device serial (CK5O223960664) was removed 2026-07-11 — its team
 # was removed from jade-hr and must never be re-synced (the ingest endpoint
@@ -72,6 +72,14 @@ def _get_token() -> str:
     )
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.loads(resp.read())["access_token"]
+
+
+def _active_codes(token: str) -> set:
+    """Employee codes of everyone currently active in the jade-hr console (inactive staff are hidden by default)."""
+    req = urllib.request.Request(f"{JADE_HR_URL}/api/employees", headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        emps = json.loads(resp.read())
+    return {str(e["employee_code"]).strip() for e in emps if e.get("is_active", True)}
 
 
 # ── FETCH ─────────────────────────────────────────────────────────────────
@@ -138,6 +146,9 @@ def main():
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] JADE HR biometric sync starting")
     print(f"  Date range: {from_dt} -> {to_dt}")
 
+    if not SMARTOFFICE_API_KEY:
+        print("ERROR: SMARTOFFICE_API_KEY not set (see /etc/jade-hr-sync.env)", file=sys.stderr)
+        sys.exit(1)
     if not JADE_HR_USER or not JADE_HR_PASS:
         print("ERROR: JADE_HR_USER / JADE_HR_PASS not set (see /etc/jade-hr-sync.env)", file=sys.stderr)
         sys.exit(1)
@@ -163,15 +174,33 @@ def main():
         print("Nothing to push.")
         return
 
-    for serial, count in Counter(r.get("SerialNumber", "unknown") for r in records).items():
-        print(f"    Device {serial}: {count} punches")
-
     print("Authenticating with jade-hr ...")
     try:
         token = _get_token()
     except Exception as e:
         print(f"ERROR logging into jade-hr: {e}", file=sys.stderr)
         sys.exit(1)
+
+    # Only live employees: punches for anyone not currently active in the console (deactivated, left,
+    # absconded, or never created) are dropped here and never auto-provisioned. Fails closed: if the
+    # active list cannot be read we stop rather than push everything.
+    try:
+        active = _active_codes(token)
+    except Exception as e:
+        print(f"ERROR reading active employees from jade-hr: {e}", file=sys.stderr)
+        sys.exit(1)
+    if not active:
+        print("ERROR: jade-hr returned no active employees; refusing to push", file=sys.stderr)
+        sys.exit(1)
+    before = len(records)
+    records = [r for r in records if str(r.get("EmployeeCode", "")).strip() in active]
+    print(f"  Active-employee filter: kept {len(records)} of {before} (dropped {before - len(records)} for inactive/unknown codes)")
+    if not records:
+        print("Nothing to push.")
+        return
+
+    for serial, count in Counter(r.get("SerialNumber", "unknown") for r in records).items():
+        print(f"    Device {serial}: {count} punches")
 
     print(f"Pushing {len(records)} records to jade-hr ...")
     try:
