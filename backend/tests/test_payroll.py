@@ -1349,3 +1349,20 @@ def test_paid_cycles_before_effective_date_keep_old_ot_rule():
     assert payroll._ot_hours(d, _punch(d, 9, 0), _punch(d, 18, 0), 9.0, S) == 0.0   # old rule: no credit for leaving early
     assert payroll._ot_hours(d, _punch(d, 10, 30), _punch(d, 20, 30), 9.0, S) == 1.0  # old rule nets late start against evening
     assert payroll._ot_hours(date(2026, 10, 23), _punch(date(2026, 10, 23), 10, 30), _punch(date(2026, 10, 23), 20, 30), 9.0, S) == 1.5
+
+
+# ── 7 Nov 2026 (Choti Diwali) — LOCKED by HR, 16 Dec 2026 ─────────────────────────────────────────
+# The store was open till 4pm: a company-policy half day. Whoever worked it is paid a FULL day at EVERY store with the
+# entry, however short the clock hours (4h, 5h, 5h56m). Do not re-introduce the 6h short-day half day on this date
+# (it used to hit Ahmedabad / Delhi but not Pedder Road). If this test fails, the change needs HR's sign-off first.
+import pytest
+
+
+@pytest.mark.parametrize("location", ["Pedder Road, Mumbai", "Ahmedabad", "Mehrauli (Ambawatta), Delhi", "Emporio, Delhi"])
+@pytest.mark.parametrize("out_hour,out_min", [(14, 0), (15, 57), (16, 30)])
+def test_7_nov_choti_diwali_worked_is_full_day_everywhere(location, out_hour, out_min):
+    hol = _hol("2026-11-07", "open_till_4pm", "(Choti Diwali)")
+    worked = [datetime(2026, 11, 7, 10, 0, tzinfo=IST), datetime(2026, 11, 7, out_hour, out_min, tzinfo=IST)]
+    row = _store_rows(worked, hol, location=location)["2026-11-07"]
+    assert row["status"] == "present", f"{location}: 7 Nov must stay a full day for anyone who worked it"
+    assert not row.get("short_hours_half_day")
