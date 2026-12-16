@@ -87,6 +87,11 @@ JOBS = {
         after={"topic": "attendance_synced", "within_min": 360},
         parse=[r"hr-actions: (?P<total>\d+) items on [\d-]+, emailed=(?P<emailed>\w+)"],
         enabled=MAIL_ENABLED),
+    # One summary email to HR of the routine mail email_service held back (user request 2026-12-16). 12:00 UTC = 17:30 IST.
+    "hr_summary": dict(
+        cmd=[PY, f"{ROOT}/hr_summary_notify.py"], slots=["12:00"], window_min=360, gate=None, idempotent=False,
+        max_attempts=4, timeout_s=120, retry_min=10, success_re=r"hr-summary: ", log=f"{LOG}/jade-hr-hr-summary.log",
+        parse=[r"hr-summary: (?P<held>\d+) held, emailed=(?P<emailed>\w+)"], enabled=MAIL_ENABLED),
     # Read-only watchers (moved here from stand-alone cron files). They only read the console and alert Kabir; no HR rules involved.
     # Notices a new deploy and compares every CTC with the last snapshot; alerts on any drop.
     "deploy_salary_watch": dict(

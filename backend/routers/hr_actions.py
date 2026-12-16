@@ -179,3 +179,22 @@ def hr_actions_digest(dry_run: bool = Query(default=False), user: dict = Depends
             email_service.HR_NOTIFY_EMAIL, f"HR: {data['total']} item{'s' if data['total'] != 1 else ''} need a person today",
             render(data), kind="hr_actions")
     return {**data, "dry_run": dry_run, "emailed": bool(emailed), "escalated": escalated}
+
+
+@router.post("/summary")
+def hr_summary(dry_run: bool = Query(default=False), user: dict = Depends(require_accounts)):
+    """One daily email to HR with every routine message email_service held back (status "held" in hr_email_log).
+    Sends nothing when nothing was held. Rows are marked "summarised" only after the summary is accepted for sending."""
+    since = (datetime.now(IST) - timedelta(days=3)).isoformat()
+    rows = (supabase.table("hr_email_log").select("id,kind,subject,created_at").eq("status", "held")
+            .eq("to_email", email_service.HR_NOTIFY_EMAIL).gte("created_at", since).order("created_at").limit(2000).execute().data) or []
+    if not rows:
+        return {"held": 0, "emailed": False, "dry_run": dry_run}
+    subject, body = email_service.render_held_summary(rows, datetime.now(IST).strftime("%d %b %Y"))
+    if dry_run:
+        return {"held": len(rows), "emailed": False, "dry_run": True, "subject": subject, "body": body}
+    ok, err = email_service.send_email_detailed(email_service.HR_NOTIFY_EMAIL, subject, body, kind="hr_summary")
+    if ok:
+        for i in range(0, len(rows), 100):
+            supabase.table("hr_email_log").update({"status": "summarised"}).in_("id", [r["id"] for r in rows[i:i + 100]]).execute()
+    return {"held": len(rows), "emailed": bool(ok), "error": err, "dry_run": False}

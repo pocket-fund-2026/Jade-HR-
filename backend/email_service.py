@@ -42,6 +42,33 @@ EMAIL_FROM = os.environ.get("EMAIL_FROM", "tina@jadecouture.com")
 # no one currently holds the hr console role in production; override via env
 # once/if that changes.
 HR_NOTIFY_EMAIL = os.environ.get("HR_NOTIFY_EMAIL", "nimit.b@jadecouture.com")
+# Routine mail to the HR inbox is HELD and rolled into one daily summary (user request 16 Dec 2026: Nimit was getting
+# ~190 emails a fortnight). Only kinds listed here are held, and only when addressed to HR_NOTIFY_EMAIL; anything that
+# needs his action (exit sign-off, e-signature, access revocation, bills to review, sign-in links, salary holds, letters)
+# and every kind not listed still goes out immediately. Set HR_SUMMARY_ENABLED=0 to send everything straight away again.
+HR_SUMMARY_ENABLED = os.environ.get("HR_SUMMARY_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+# kind -> (heading, "list" = one line per event | "latest" = a rolling snapshot, only the newest is worth reading)
+HELD_FOR_SUMMARY: dict[str, tuple[str, str]] = {
+    "leave_submitted": ("Leave requests submitted", "list"),
+    "absence_submitted": ("Work absence requests", "list"),
+    "loan_submitted": ("Loan requests", "list"),
+    "onboarding_submitted": ("Onboarding forms submitted", "list"),
+    "new_joiner": ("New joiners to set up", "list"),
+    "exit_initiated": ("Exits started", "list"),
+    "dept_head_change": ("Department head changes", "list"),
+    "dispute_for_approval": ("Attendance disputes sent for approval", "list"),
+    "aip_notice_hr": ("Attendance improvement plans started", "list"),
+    "aip_notice_manager": ("Attendance improvement plans started", "list"),
+    "aip_notice": ("Attendance improvement plans started", "list"),
+    "leave_approval_notice": ("Leave approvals", "list"),
+    "leave_escalation": ("Leave waiting on an approver", "latest"),
+    "leave_reminder": ("Leave reminders", "latest"),
+    "leave_reminder_hr": ("Pending leave", "latest"),
+    "hr_actions": ("HR action list", "latest"),
+    "clocks_digest": ("Probation / notice / AIP clocks", "latest"),
+    "aip": ("Attendance improvement plans", "latest"),
+    "late_digest": ("Late arrivals", "latest"),
+}
 # Optional: outsourced IT contact copied on leaver emails. Unset = HR only.
 IT_NOTIFY_EMAIL = os.environ.get("IT_NOTIFY_EMAIL", "")
 # Accounts-side recipient for salary-hold alerts — Rushikesh Chande
@@ -187,6 +214,41 @@ def bad_address_reason(addr: str) -> str | None:
     return None
 
 
+def _held_for_summary(to: str, kind: str) -> bool:
+    return (HR_SUMMARY_ENABLED and kind in HELD_FOR_SUMMARY and not HR_MAIL_TEST_ONLY
+            and to.strip().lower() == HR_NOTIFY_EMAIL.strip().lower())
+
+
+def render_held_summary(rows: list[dict], date_label: str, link: str = "https://jade-hr.vercel.app/admin/email-log") -> tuple[str, str]:
+    """(subject, body) for the daily HR summary built from hr_email_log rows with status "held". Event kinds list one line
+    per event (identical subjects are folded into "x3"); snapshot kinds (digests, reminders) show only the newest subject,
+    since each one replaces the last. Capped so the summary stays short."""
+    by_heading: dict[str, dict] = {}
+    for r in sorted(rows, key=lambda x: x.get("created_at") or ""):
+        heading, mode = HELD_FOR_SUMMARY.get(r["kind"], (r["kind"], "list"))
+        g = by_heading.setdefault(heading, {"mode": mode, "subjects": {}, "n": 0})
+        g["n"] += 1
+        if mode == "latest":
+            g["subjects"] = {r["subject"]: 1}     # newest wins
+        else:
+            g["subjects"][r["subject"]] = g["subjects"].get(r["subject"], 0) + 1
+    lines = [
+        f"Routine HR updates since the last summary ({len(rows)} message{'s' if len(rows) != 1 else ''} held back).",
+        "Anything that needs your action is still emailed to you straight away.",
+        "",
+    ]
+    for heading, g in by_heading.items():
+        lines.append(f"{heading} ({g['n']}):" if g["mode"] == "list" else f"{heading}:")
+        items = list(g["subjects"].items())
+        for subj, n in items[:12]:
+            lines.append(f"  • {subj}" + (f" (x{n})" if n > 1 else ""))
+        if len(items) > 12:
+            lines.append(f"  • …and {len(items) - 12} more — see the Email Log")
+        lines.append("")
+    lines.append(f"Everything is in the Email Log: {link}")
+    return f"HR summary — {date_label} ({len(rows)} routine update{'s' if len(rows) != 1 else ''})", "\n".join(lines)
+
+
 def send_email_detailed(
     to: str, subject: str, body: str, *, kind: str = "general", html: str | None = None,
     cc: list[str] | None = None, reply_to: str | None = None, letter_id: str | None = None,
@@ -210,6 +272,10 @@ def send_email_detailed(
         log_attempt(kind, to, subject, "skipped", bad, cc=cc, letter_id=letter_id)
         return False, bad
     cc = [c.strip() for c in cc if not bad_address_reason(c)]
+    if _held_for_summary(to, kind):
+        # Not sent now: it appears in the next daily HR summary. Counts as handled so callers do not retry or alert.
+        log_attempt(kind, to, subject, "held", cc=cc, letter_id=letter_id)
+        return True, None
     if not is_configured():
         logger.info("Email not configured — skipping send to %s: %s", to, subject)
         log_attempt(kind, to, subject, "skipped", "not_configured", cc=cc, letter_id=letter_id)
