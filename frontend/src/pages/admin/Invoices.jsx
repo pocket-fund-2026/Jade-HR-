@@ -18,8 +18,12 @@ const LABEL = {
 const money = (n) => `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const inputCls = "w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500";
 
+// Same list as INVOICE_ALL_STAGES_CODES in backend/routers/invoices.py: these logins give every approval on every bill.
+const ALL_STAGES_CODES = ["jadehr", "nehal", "14456"];
+
 function InvoiceDetail({ id, onBack, onChanged }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const allStages = ALL_STAGES_CODES.includes(String(user?.employee_code || "").toLowerCase());
   const [inv, setInv] = useState(null);
   const [note, setNote] = useState("");
   const [payRef, setPayRef] = useState("");
@@ -33,7 +37,11 @@ function InvoiceDetail({ id, onBack, onChanged }) {
 
   const act = async (path, body = { note }, params) => {
     setBusy(true); setError("");
-    try { await api.post(`/api/invoices/${id}/${path}`, body, { params }); setNote(""); await load(); onChanged(); }
+    try {
+      // hod/... and signoff-queue are routes of their own, not /{id}/action
+      const url = path.startsWith("hod/") ? `/api/invoices/hod/${id}/${path.slice(4)}` : path === "signoff" ? `/api/invoices/signoff-queue/${id}` : `/api/invoices/${id}/${path}`;
+      await api.post(url, body, { params }); setNote(""); await load(); onChanged();
+    }
     catch (err) { setError(err.response?.data?.detail || "That did not go through"); }
     finally { setBusy(false); }
   };
@@ -98,7 +106,16 @@ function InvoiceDetail({ id, onBack, onChanged }) {
                 {inv.status !== "verification_rejected" && <button disabled={busy} onClick={() => act("verify", { note }, { passed: false })} className="flex items-center gap-1.5 border border-rust-500 text-rust-500 px-3 py-1.5 rounded-sm text-xs font-semibold"><X size={13} /> Reject verification</button>}
               </div>
             )}
-            {inv.status === "verified" && inv.hod_id && <p className="text-xs text-ink/70">Waiting for the HOD ({inv.hod_name || "—"}) to approve first.</p>}
+            {inv.status === "verified" && inv.hod_id && !allStages && <p className="text-xs text-ink/70">Waiting for the HOD ({inv.hod_name || "—"}) to approve first.</p>}
+            {inv.status === "verified" && inv.hod_id && allStages && (
+              <div className="space-y-2">
+                <p className="text-xs text-ink/70">Waiting for the HOD ({inv.hod_name || "—"}). You can give the HOD decision yourself.</p>
+                <div className="flex gap-2 justify-between">
+                  <button disabled={busy} onClick={() => act("hod/approve")} className="flex items-center gap-1.5 bg-ledger-800 text-manila px-3 py-1.5 rounded-sm text-xs font-semibold"><Check size={13} /> Approve as HOD</button>
+                  <button disabled={busy} onClick={() => act("hod/reject")} className="flex items-center gap-1.5 border border-rust-500 text-rust-500 px-3 py-1.5 rounded-sm text-xs font-semibold"><X size={13} /> Reject as HOD</button>
+                </div>
+              </div>
+            )}
             {["pending_verification", "verified"].includes(inv.status) && inv.hod_id && can("invoices.approve") && (
               <div className="space-y-2 border-t border-ink/10 pt-3">
                 <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Wrong department head? Send it to another one</span>
@@ -116,8 +133,17 @@ function InvoiceDetail({ id, onBack, onChanged }) {
                 <button disabled={busy} onClick={() => act("reject")} className="flex items-center gap-1.5 border border-rust-500 text-rust-500 px-3 py-1.5 rounded-sm text-xs font-semibold"><X size={13} /> Reject invoice</button>
               </div>
             )}
-            {["pending_verification", "verification_rejected", "verified", "hod_approved"].includes(inv.status) && <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Note or reason</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note / reason (required to reject; the vendor is emailed it)" className={inputCls} /></label>}
-            {inv.status === "approved" && inv.hod_id && !inv.final_signoff_at && <p className="text-xs text-ink/70">Waiting for the final sign-off (emailed link). Payment can be marked after it.</p>}
+            {["pending_verification", "verification_rejected", "verified", "hod_approved", ...(allStages ? ["approved"] : [])].includes(inv.status) && <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Note or reason</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note / reason (required to reject; the vendor is emailed it)" className={inputCls} /></label>}
+            {inv.status === "approved" && inv.hod_id && !inv.final_signoff_at && !allStages && <p className="text-xs text-ink/70">Waiting for the final sign-off (emailed link). Payment can be marked after it.</p>}
+            {inv.status === "approved" && inv.hod_id && !inv.final_signoff_at && allStages && (
+              <div className="space-y-2">
+                <p className="text-xs text-ink/70">Waiting for the final sign-off. You can give it yourself.</p>
+                <div className="flex gap-2 justify-between">
+                  <button disabled={busy} onClick={() => act("signoff", { approve: true, note })} className="flex items-center gap-1.5 bg-ledger-800 text-manila px-3 py-1.5 rounded-sm text-xs font-semibold"><Check size={13} /> Give final sign-off</button>
+                  <button disabled={busy} onClick={() => act("signoff", { approve: false, note })} className="flex items-center gap-1.5 border border-rust-500 text-rust-500 px-3 py-1.5 rounded-sm text-xs font-semibold"><X size={13} /> Refuse sign-off</button>
+                </div>
+              </div>
+            )}
             {inv.status === "approved" && can("invoices.pay") && (!inv.hod_id || inv.final_signoff_at) && (
               <div className="flex gap-2">
                 <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Payment reference (UTR)</span><input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UTR / transaction ID" className={inputCls} required={!!inv.hod_id} /></label>
