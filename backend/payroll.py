@@ -368,6 +368,8 @@ CLOSED_HOLIDAY_LEAVE_FREE_FROM = date(2026, 10, 23)
 # the same cycle as the other attendance fixes (23 Oct 2026).
 SHORT_DAY_HALF_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 SHORT_DAY_HALF_DAY_BELOW_HOURS = 6.0
+# The shortened-Saturday threshold below applies from the cycle being processed (23 Nov 2026); paid cycles never change.
+SHORT_SATURDAY_FIX_EFFECTIVE = date(2026, 11, 23)
 DISPUTE_FULL_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 
 
@@ -1270,7 +1272,9 @@ def compute_daily_attendance(
         # day is a half day (½ paid), never a full Present. A worked weekly off / holiday is
         # left alone (it earns Comp-Off on its own units), and so is today (still in progress).
         if (d >= SHORT_DAY_HALF_DAY_EFFECTIVE and d < today and row["status"] == "present"
-                and 0 < hours_worked < SHORT_DAY_HALF_DAY_BELOW_HOURS
+                # A shortened Saturday shift (5h for non-OT staff on 10:00-6:30) is a full day at 5h, not at 6h
+                # (Rushikesh Chande, 5 Dec 2026: 5h56m on a 5h Saturday was wrongly a half day).
+                and 0 < hours_worked < (min(SHORT_DAY_HALF_DAY_BELOW_HOURS, day_standard) if d >= SHORT_SATURDAY_FIX_EFFECTIVE else SHORT_DAY_HALF_DAY_BELOW_HOURS)
                 and d.weekday() != weekly_off_day
                 # An "open till 4pm" day (Choti Diwali, HR 14 Dec 2026) still gets the short-day half day, except
                 # at the all-staff stores (Pedder Road) where the day is paid in full to whoever worked it.
