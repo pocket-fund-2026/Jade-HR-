@@ -11,6 +11,7 @@ const LOCATIONS = [
   "Mehrauli (Ambawatta), Delhi",
   "Emporio, Delhi",
   "Ahmedabad",
+  "Kolkata",
 ];
 
 const EMPTY_FORM = {

@@ -18,6 +18,7 @@ from auth import require_permission
 from database import maybe_single_data, supabase
 from invoice_check import extract_fields, extract_text, verify
 from auth import get_current_user
+from workflow_log import record_step
 from models import EmployeeBillSubmit, FinalSignoff, InvoiceDecision, InvoicePay, InvoiceSubmit, OnboardingUpload, PhotoshootBill, RerouteHod
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
@@ -147,7 +148,7 @@ def _ref_from(text: str) -> int:
 
 
 def _vendor_update(inv: dict, subject: str, line: str) -> None:
-    """A short progress email to the vendor (vendor bills only; employees follow My bills)."""
+    """A short progress email to the vendor (vendor bills only; employees follow My reimbursements)."""
     if _is_employee_bill(inv) or ((inv.get("extracted") or {}).get("submitter") or {}).get("kind") == "photoshoot_bill":
         return
     ref, email = inv.get("reference_no"), inv.get("vendor_email") or ""
@@ -322,13 +323,12 @@ def submit_invoice(body: InvoiceSubmit):
 
 
 def _hod_ids() -> set[str]:
-    """Who can approve a vendor bill as department head, read from the HRMS: anyone flagged head-of-department, plus anyone who is
-    another active employee's reporting manager. The final approver (Nehal) is never a HOD, so the chain keeps two different people."""
-    profs = supabase.table("hr_employee_profile").select("employee_id,head_of_department,reporting_to_id").execute().data or []
-    ids = {p["employee_id"] for p in profs if p.get("head_of_department")} | {p["reporting_to_id"] for p in profs if p.get("reporting_to_id")}
+    """Who can approve a vendor bill as department head: the named list kept on Invoices > Bill approvers (hr_employees.invoice_hod).
+    Head-office HODs for now (HR meeting, 16 Dec 2026); store managers are added there later. The final approver (Nehal) is never
+    a HOD, so the chain keeps two different people."""
     final = _final_approver_email().strip().lower()
-    emps = supabase.table("hr_employees").select("id,email,is_active").execute().data or []
-    return {e["id"] for e in emps if e["id"] in ids and e.get("is_active") and (e.get("email") or "").strip().lower() != final}
+    emps = supabase.table("hr_employees").select("id,email,is_active,invoice_hod").execute().data or []
+    return {e["id"] for e in emps if e.get("invoice_hod") and e.get("is_active") and (e.get("email") or "").strip().lower() != final}
 
 
 def _find_hod(hod_id: str | None) -> dict:
@@ -461,7 +461,7 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
     bn = _bill_no(inv)
     _mail(emp_email, f"Bill received ({bn})",
           [f"Hello {user.get('first_name', '')},", "", f"HR has received your bill from {merchant} for {body.amount:,.2f}.",
-           f"Your bill number is {bn}. You can follow it under My bills; you will get an email when HR decides."])
+           f"Your bill number is {bn}. You can follow it under My reimbursements; you will get an email when HR decides."])
     _mail(ACCOUNTING_EMAIL, f"Employee bill to review: {emp_name}, {body.amount:,.2f} ({bn})",
           [f"{emp_name} submitted a bill from {merchant} ({category}) for {body.amount:,.2f}.",
            f"Auto-check: {outcome['result']}" + (f". Flagged: {flagged}" if flagged else ""), "Review it under Invoices in the HR console."])
@@ -716,6 +716,71 @@ def hod_reject(invoice_id: str, body: InvoiceDecision, user: dict = Depends(get_
     _mail(inv["vendor_email"], f"Invoice {inv['invoice_number']} was not approved ({_bill_no(inv)})",
           [f"Hello {inv['vendor_name']},", "", f"Invoice {inv['invoice_number']} was not approved.", f"Reason: {body.note.strip()}"])
     return {"status": out["status"], "status_label": _label(out)}
+
+
+# ── Bill approvers: who may be picked as department head (managed by the all-stages logins) ─────────
+
+def _manage_approvers(user: dict = Depends(get_current_user)) -> dict:
+    if not _all_stages(user):
+        raise HTTPException(status_code=403, detail="Only Nehal, Nimit and the jadehr account manage the bill approvers.")
+    return user
+
+
+def _approver_row(e: dict) -> dict:
+    return {"id": e["id"], "name": f"{e.get('first_name', '')} {e.get('last_name') or ''}".strip(), "email": e.get("email") or "",
+            "employee_code": e.get("employee_code"), "department": e.get("department") or "", "location": e.get("location") or ""}
+
+
+@router.get("/approvers")
+def list_approvers(user: dict = Depends(_manage_approvers)):
+    rows = (supabase.table("hr_employees").select("id,first_name,last_name,email,employee_code,department,location,is_active")
+            .eq("invoice_hod", True).eq("is_active", True).order("first_name").execute().data or [])
+    return [_approver_row(e) for e in rows]
+
+
+@router.get("/approvers/search")
+def search_approvers(q: str = Query(default="", max_length=80), user: dict = Depends(_manage_approvers)):
+    """Active employees matching a name, email or code, for the add box (already-added people are marked)."""
+    needle = q.strip().lower()
+    if len(needle) < 2:
+        return []
+    rows = (supabase.table("hr_employees").select("id,first_name,last_name,email,employee_code,department,location,is_active,invoice_hod")
+            .eq("is_active", True).execute().data or [])
+    hits = [e for e in rows if needle in " ".join([e.get("first_name") or "", e.get("last_name") or "", e.get("email") or "", str(e.get("employee_code") or "")]).lower()
+            and not str(e.get("last_name") or "").startswith("(auto-added")]
+    return [{**_approver_row(e), "already": bool(e.get("invoice_hod"))} for e in hits[:15]]
+
+
+@router.post("/approvers/{employee_id}")
+def add_approver(employee_id: str, user: dict = Depends(_manage_approvers)):
+    emp = maybe_single_data(supabase.table("hr_employees").select("id,first_name,last_name,email,is_active").eq("id", employee_id).maybe_single().execute())
+    if not emp or not emp.get("is_active"):
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if not (emp.get("email") or "").strip():
+        raise HTTPException(status_code=400, detail="This person has no email on file, so they could not be notified. Add their email first.")
+    if (emp["email"] or "").strip().lower() == _final_approver_email().strip().lower():
+        raise HTTPException(status_code=400, detail="The final approver cannot also be a department head")
+    supabase.table("hr_employees").update({"invoice_hod": True}).eq("id", employee_id).execute()
+    _log_approver_change(user, emp, "added")
+    return _approver_row(emp)
+
+
+@router.delete("/approvers/{employee_id}")
+def remove_approver(employee_id: str, user: dict = Depends(_manage_approvers)):
+    emp = maybe_single_data(supabase.table("hr_employees").select("id,first_name,last_name,email").eq("id", employee_id).maybe_single().execute())
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    open_bills = (supabase.table("hr_invoices").select("id").eq("hod_id", employee_id).in_("status", ["pending_verification", "verified"]).execute().data or [])
+    supabase.table("hr_employees").update({"invoice_hod": False}).eq("id", employee_id).execute()
+    _log_approver_change(user, emp, "removed")
+    return {"ok": True, "open_bills_still_with_them": len(open_bills)}
+
+
+def _log_approver_change(user: dict, emp: dict, what: str) -> None:
+    try:
+        record_step("invoice_approver", emp["id"], what, user, employee_id=emp["id"], basis={"name": f"{emp.get('first_name', '')} {emp.get('last_name') or ''}".strip()}, note="")
+    except Exception:
+        pass  # the audit trail must never block the change itself
 
 
 # ── Final sign-off by emailed link (Nehal sir). The unguessable token is the credential. ────────────

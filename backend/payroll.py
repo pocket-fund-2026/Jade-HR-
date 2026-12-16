@@ -348,6 +348,12 @@ def _leave_row_with_punches(base: dict, punches: list[datetime]) -> dict:
     return {**base, "first_in": real[0].isoformat(), "last_out": real[-1].isoformat() if len(real) > 1 else None, "punched_on_leave": True}
 
 
+def diwali_all_staff_applies(employee_location: str | None) -> bool:
+    """Kolkata follows its own holiday calendar (HR meeting, 16 Dec 2026): 6 and 7 Nov are holidays there and 9 and 10 Nov
+    follow the biometric like any working day, so the company-wide 9/10 Nov paid holiday does not apply to Kolkata staff."""
+    return "kolkata" not in (employee_location or "").lower()
+
+
 def holiday_applies_to_all_staff(employee_location: str | None) -> bool:
     loc = (employee_location or "").lower()
     return any(name in loc for name in HOLIDAY_ALL_STAFF_LOCATIONS)
@@ -899,6 +905,7 @@ def compute_daily_attendance(
     ot_eligible: bool = True,
     wfh_days: dict[date, dict] | None = None,
     holiday_all_staff: bool = False,
+    diwali_all_staff: bool = True,
 ) -> list[dict]:
     """One row per day in the pay period (23rd of prior month - 22nd of this month),
     or per day in `date_range` (start, end) when given — an arbitrary span
@@ -937,6 +944,7 @@ def compute_daily_attendance(
     simpler and applies uniformly whether the day came from a raw punch span
     or an admin override.
     """
+    diwali_days = DIWALI_ALL_STAFF_HOLIDAYS if diwali_all_staff else {}
     overrides = overrides or {}
     leaves = leaves or {}
     holidays = holidays or {}
@@ -975,13 +983,13 @@ def compute_daily_attendance(
             continue
 
         reg_row = (overrides.get(d) or {}).get("register") or {}
-        if (d in DIWALI_ALL_STAFF_HOLIDAYS and d <= today and str(reg_row.get("shift_code") or "").upper() == "A"
+        if (d in diwali_days and d <= today and str(reg_row.get("shift_code") or "").upper() == "A"
                 and not any(p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF for p in by_day.get(d, []))):
             # The loaded register marks Diwali as Absent: Diwali is a paid holiday for everyone, so show it as one.
             # (Other register codes such as PL, and manual corrections, are left exactly as entered.)
             rows.append({
                 "date": d.isoformat(), "first_in": None, "last_out": None, "hours_worked": 0.0, "ot_hours": 0.0,
-                "status": "holiday", "late": False, "holiday_description": DIWALI_ALL_STAFF_HOLIDAYS[d],
+                "status": "holiday", "late": False, "holiday_description": diwali_days[d],
             })
             d += timedelta(days=1)
             continue
@@ -1024,7 +1032,7 @@ def compute_daily_attendance(
             d += timedelta(days=1)
             continue
 
-        if d in DIWALI_ALL_STAFF_HOLIDAYS and d <= today and not is_register_day:
+        if d in diwali_days and d <= today and not is_register_day:
             real_punches = [p for p in by_day.get(d, []) if p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF]
             if len(real_punches) < 2:
                 # No punch, or a lone punch (cannot show a worked day, and the single-punch rule would turn it into
@@ -1032,7 +1040,7 @@ def compute_daily_attendance(
                 rows.append({
                     "date": d.isoformat(), "first_in": real_punches[0].isoformat() if real_punches else None, "last_out": None,
                     "hours_worked": 0.0, "ot_hours": 0.0,
-                    "status": "holiday", "late": False, "holiday_description": DIWALI_ALL_STAFF_HOLIDAYS[d],
+                    "status": "holiday", "late": False, "holiday_description": diwali_days[d],
                 })
                 d += timedelta(days=1)
                 continue
@@ -1064,7 +1072,7 @@ def compute_daily_attendance(
         # reason; only an admin override (above) can supersede it.
         # Leave booked on the all-staff Diwali holidays is not leave: the day is already a paid
         # holiday (no punches, handled above) or a worked day (punches), so it never shows as leave.
-        on_diwali = (d in DIWALI_ALL_STAFF_HOLIDAYS or (
+        on_diwali = (d in diwali_days or (
             (is_corporate or holiday_all_staff) and holidays.get(d, {}).get("day_type") in ("closed", "day_off")
             and d >= CLOSED_HOLIDAY_LEAVE_FREE_FROM
         )) and not is_register_day
@@ -1637,7 +1645,7 @@ def compute_attendance_for_range(
         start.year, start.month, punch_times, standard_hours, overrides, leaves, weekly_off_day,
         holidays=holidays_for_employee, is_corporate=is_corporate, time_slot=time_slot,
         date_range=(start, end), ot_eligible=_is_ot_eligible(employee), wfh_days=wfh_days,
-        holiday_all_staff=holiday_applies_to_all_staff(employee.get("location")),
+        holiday_all_staff=holiday_applies_to_all_staff(employee.get("location")), diwali_all_staff=diwali_all_staff_applies(employee.get("location")),
     )
     if is_corporate:
         # Same "is this day late" answer as the payslip under Policy v3 (band
@@ -1676,7 +1684,7 @@ def compute_monthly_summary(
         year, month, punch_times, standard_hours, overrides, leaves, weekly_off_day,
         holidays=holidays_for_employee, is_corporate=is_corporate, time_slot=time_slot,
         calendar_month=calendar_month, ot_eligible=_is_ot_eligible(employee),
-        wfh_days=wfh_days, holiday_all_staff=holiday_applies_to_all_staff(employee.get("location")),
+        wfh_days=wfh_days, holiday_all_staff=holiday_applies_to_all_staff(employee.get("location")), diwali_all_staff=diwali_all_staff_applies(employee.get("location")),
     )
 
     _, period_end_for_v3 = pay_period_bounds(year, month, calendar_month)

@@ -38,6 +38,14 @@ def _sanitize(employee: dict, can_view_salary: bool) -> dict:
 LITE_FIELDS = "id,employee_code,first_name,last_name,is_active,department,designation,location,role,employee_category,is_intern,avatar_path"
 
 
+@router.get("/email-suggestions")
+def email_suggestions(user: dict = Depends(require_permission("employees.view"))):
+    """Active employees' name, code and email, for the console's email-field auto-suggest (typing a letter lists matches)."""
+    rows = (supabase.table("hr_employees").select("employee_code,first_name,last_name,email").eq("is_active", True).order("first_name").execute().data or [])
+    return [{"name": f"{r.get('first_name', '')} {r.get('last_name') or ''}".strip(), "code": r.get("employee_code"), "email": r["email"].strip()}
+            for r in rows if (r.get("email") or "").strip() and not str(r.get("last_name") or "").startswith("(auto-added")]
+
+
 @router.get("")
 def list_employees(lite: bool = False, include_inactive: bool = False, user: dict = Depends(require_permission("employees.view"))):
     # Most callers of this endpoint just need it for an id->name lookup

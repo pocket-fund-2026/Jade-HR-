@@ -93,7 +93,7 @@ DEFAULT_LOCATIONS = [
     {"value": "Madhu Estate, Mumbai", "is_hq": True, "sort_order": 1,
      "address": "Jade Lifestyles India, Madhu Estate, 2nd Floor B wing, Pandurang Budhkar Marg, Lower Parel, Mumbai 400013"},
     *[{"value": v, "is_hq": False, "sort_order": i, "address": ""} for i, v in enumerate(
-        ["Pedder Road, Mumbai", "Mehrauli (Ambawatta), Delhi", "Emporio, Delhi", "Ahmedabad"], start=2)],
+        ["Pedder Road, Mumbai", "Mehrauli (Ambawatta), Delhi", "Emporio, Delhi", "Ahmedabad", "Kolkata"], start=2)],
 ]
 
 

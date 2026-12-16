@@ -141,6 +141,7 @@ const LumpsumReport = lazyWithReload(() => import("./pages/admin/reports/Lumpsum
 const AttendanceReport = lazyWithReload(() => import("./pages/admin/reports/AttendanceReport.jsx"));
 const TeamAccess = lazyWithReload(() => import("./pages/admin/TeamAccess.jsx"));
 const InvoicesAdmin = lazyWithReload(() => import("./pages/admin/Invoices.jsx"));
+const BillApprovers = lazyWithReload(() => import("./pages/admin/BillApprovers.jsx"));
 const OnboardingReview = lazyWithReload(() => import("./pages/admin/Onboarding.jsx"));
 const WorkAbsence = lazyWithReload(() => import("./pages/admin/WorkAbsence.jsx"));
 const Exit = lazyWithReload(() => import("./pages/admin/Exit.jsx"));
@@ -361,6 +362,7 @@ export default function App() {
             <Route path="policy-acknowledgements" element={<RequirePermission anyOf={["policy.acknowledgements.view"]}><PolicyAcknowledgements /></RequirePermission>} />
             <Route path="team-access" element={<RequirePermission anyOf={["permissions.manage", "roles.manage"]}><TeamAccess /></RequirePermission>} />
             <Route path="invoices" element={<RequirePermission anyOf={["invoices.view", "invoices.reconcile"]}><InvoicesAdmin /></RequirePermission>} />
+            <Route path="bill-approvers" element={<BillApprovers />} />
             <Route path="onboarding" element={<RequirePermission anyOf={["onboarding.manage"]}><OnboardingReview /></RequirePermission>} />
             <Route path="hr-tasks" element={<RequireHrRole><HrTasks /></RequireHrRole>} />
             <Route path="hr-tasks/report" element={<RequireHrRole><HrTasksReport /></RequireHrRole>} />

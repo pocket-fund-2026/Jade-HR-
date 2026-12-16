@@ -138,8 +138,8 @@ def test_html_in_vendor_fields_is_escaped_in_emails(env, monkeypatch):
 
 def _two_departments(db):
     db.tables["hr_employees"] += [
-        {"id": "p1", "first_name": "Pia", "last_name": "Rao", "email": "p@example.com", "is_active": True, "department": "Production"},
-        {"id": "d2", "first_name": "Dev", "last_name": "Sen", "email": "d@example.com", "is_active": True, "department": "Design"}]   # a 2nd HOD in the SAME department as Hema
+        {"id": "p1", "first_name": "Pia", "last_name": "Rao", "email": "p@example.com", "is_active": True, "department": "Production", "invoice_hod": True},
+        {"id": "d2", "first_name": "Dev", "last_name": "Sen", "email": "d@example.com", "is_active": True, "department": "Design", "invoice_hod": True}]   # a 2nd HOD in the SAME department as Hema
     db.tables["hr_employee_profile"] += [{"employee_id": "p1", "head_of_department": True}, {"employee_id": "d2", "head_of_department": True}]
 
 
@@ -219,31 +219,47 @@ def test_hod_dropdown_tells_same_department_hods_apart(env):
     db, _ = env
     db.tables["hr_employees"][0]["location"] = "Pedder Road, Mumbai"
     db.tables["hr_employees"][1]["location"] = "Ahmedabad"
-    db.tables["hr_employee_profile"][1]["head_of_department"] = True
+    db.tables["hr_employees"][1]["invoice_hod"] = True
     out = invoices.list_hods()
     assert {h["location"] for h in out} == {"Pedder Road, Mumbai", "Ahmedabad"}
     assert all({"id", "name", "department", "location"} == set(h) for h in out)
 
 
-# ── HODs come from the HRMS reporting lines ─────────────────────────────────────────────────────
+# ── HODs are the named bill approvers (Invoices > Bill approvers) ──────────────────────────────────
 
-def test_hods_are_the_flagged_heads_plus_reporting_managers_but_never_the_final_approver(env, monkeypatch):
+def test_hods_are_the_named_bill_approvers_never_the_final_approver_or_inactive_people(env, monkeypatch):
     db, _ = env
     db.tables["hr_employees"] += [
-        {"id": "r1", "first_name": "Rita", "last_name": "Mgr", "email": "rita@example.com", "is_active": True, "department": "Sampling"},
-        {"id": "w1", "first_name": "Wes", "last_name": "Worker", "email": "wes@example.com", "is_active": True, "department": "Sampling"},
-        {"id": "n1", "first_name": "Nehal", "last_name": "Shah", "email": "nehal@example.com", "is_active": True, "department": ""},
-        {"id": "g1", "first_name": "Gone", "last_name": "Boss", "email": "gone@example.com", "is_active": False, "department": "Sampling"}]
-    db.tables["hr_employee_profile"] += [
-        {"employee_id": "w1", "reporting_to_id": "r1"}, {"employee_id": "r1", "reporting_to_id": "n1"}, {"employee_id": "x2", "reporting_to_id": "g1"}]
+        {"id": "r1", "first_name": "Rita", "last_name": "Mgr", "email": "rita@example.com", "is_active": True, "department": "Sampling"},  # a reporting manager is NOT enough any more
+        {"id": "n1", "first_name": "Nehal", "last_name": "Shah", "email": "nehal@example.com", "is_active": True, "department": "", "invoice_hod": True},
+        {"id": "g1", "first_name": "Gone", "last_name": "Boss", "email": "gone@example.com", "is_active": False, "department": "Sampling", "invoice_hod": True}]
+    db.tables["hr_employee_profile"] += [{"employee_id": "x2", "reporting_to_id": "r1"}]
     monkeypatch.setattr(invoices, "_final_approver_email", lambda: "nehal@example.com")
     ids = invoices._hod_ids()
-    assert "r1" in ids                                   # has someone reporting to them in the HRMS
-    assert "w1" not in ids                               # nobody reports to them
-    assert "n1" not in ids                               # the final approver is never a HOD, even with reportees
-    assert "g1" not in ids                               # inactive
-    assert {"h1"} <= ids                                 # the existing flagged HOD still counts
+    assert ids == {"h1"}                                 # only the flagged, active, non-final-approver person
     assert {h["id"] for h in invoices.list_hods()} == ids
     with pytest.raises(HTTPException):
-        invoices._find_hod("w1")
-    assert invoices._find_hod("r1")["id"] == "r1"
+        invoices._find_hod("r1")
+
+
+def test_only_the_all_stage_logins_manage_approvers_and_changes_take_effect(env, monkeypatch):
+    db, _ = env
+    monkeypatch.setattr(invoices, "record_step", lambda *a, **k: None)
+    db.tables["hr_employees"] += [{"id": "k1", "first_name": "Karishma", "last_name": "Mehta", "email": "karishma@example.com", "is_active": True, "department": "Retail", "location": "Pedder Road, Mumbai", "employee_code": "14111"},
+                                  {"id": "noem", "first_name": "No", "last_name": "Email", "email": "", "is_active": True}]
+    boss = {"id": "b1", "employee_code": "nehal"}
+    with pytest.raises(HTTPException) as e:
+        invoices._manage_approvers({"id": "u1", "employee_code": "14999"})
+    assert e.value.status_code == 403
+    assert invoices._manage_approvers(boss) is boss
+    assert invoices.search_approvers("karish", boss)[0]["already"] is False
+    assert invoices.search_approvers("k", boss) == []                       # too short to search
+    assert "k1" not in invoices._hod_ids()
+    invoices.add_approver("k1", boss)
+    assert "k1" in invoices._hod_ids() and {a["id"] for a in invoices.list_approvers(boss)} == {"h1", "k1"}
+    assert invoices.search_approvers("karishma@example", boss)[0]["already"] is True      # search by email works
+    with pytest.raises(HTTPException) as e:
+        invoices.add_approver("noem", boss)
+    assert e.value.status_code == 400
+    invoices.remove_approver("k1", boss)
+    assert "k1" not in invoices._hod_ids()

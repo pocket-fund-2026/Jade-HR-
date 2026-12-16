@@ -12,6 +12,7 @@ import ConfirmationNoticeModal from "../../components/ConfirmationNoticeModal.js
 import PendingSignaturesModal from "../../components/PendingSignaturesModal.jsx";
 import NotificationBell, { NotificationToasts } from "../../components/NotificationCenter.jsx";
 import { ConfirmProvider } from "../../components/ConfirmDialog.jsx";
+import SearchableSelects from "../../components/SearchableSelects.jsx";
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
 import useTeamPending from "../../lib/useTeamPending.js";
@@ -55,6 +56,7 @@ const navItems = [
 
   // Documents & Compliance
   { to: "/admin/invoices", label: "Invoices", icon: ReceiptText, permission: ["invoices.view", "invoices.reconcile"], group: "Payroll & Finance" },
+  { to: "/admin/bill-approvers", label: "Bill approvers", icon: ShieldCheck, billAdmin: true, group: "Payroll & Finance" },
   { to: "/admin/letters", label: "Letters", icon: FileText, permission: ["letters.generate", "letters.manage"], sectionBreak: true, group: "Documents" },
   { to: "/admin/data-readiness", label: "Data readiness", icon: Gauge, permission: "data_readiness.view", group: "Documents" },
   { to: "/admin/email-log", label: "Email log", icon: Mail, permission: "email_log.view", group: "Documents" },
@@ -82,8 +84,8 @@ const navItems = [
   { to: "/admin/my-leave", label: "My leave", icon: CalendarPlus, group: "My account & team" },
   { to: "/admin/my-absence", label: "My work absence", icon: Briefcase, group: "My account & team" },
   { to: "/admin/my-payslip", label: "My payslip", icon: Receipt, group: "My account & team" },
-  { to: "/admin/my-bills", label: "My bills", icon: ReceiptText, group: "My account & team" },
-  { to: "/admin/bill-approvals", label: "Bills to approve", icon: ReceiptText, group: "My account & team", requiresHead: true },
+  { to: "/admin/my-bills", label: "My reimbursements", icon: ReceiptText, group: "My account & team" },
+  { to: "/admin/bill-approvals", label: "Bills to approve", icon: ReceiptText, group: "My account & team", billApprover: true },
   { to: "/admin/help", label: "Help", icon: HelpCircle, group: "My account & team" },
 
   // Console administration
@@ -100,7 +102,7 @@ const navItems = [
 // (which otherwise has no entry in the left panel at all, just a card on
 // the Reports hub) — searched by the sidebar box below.
 const SECTION_INDEX = [
-  ...navItems.map((n) => ({ to: n.to, label: n.label, permission: n.permission, hrOnly: n.hrOnly, requiresApprover: n.requiresApprover, requiresHead: n.requiresHead, nimitOnly: n.nimitOnly })),
+  ...navItems.map((n) => ({ to: n.to, label: n.label, permission: n.permission, hrOnly: n.hrOnly, requiresApprover: n.requiresApprover, requiresHead: n.requiresHead, nimitOnly: n.nimitOnly, billApprover: n.billApprover, billAdmin: n.billAdmin })),
   ...REPORT_CATEGORIES.flatMap((cat) =>
     cat.items.map((item) => ({ to: item.to, label: item.label, permission: item.permission, group: cat.title })),
   ),
@@ -147,11 +149,13 @@ function SidebarSearch({ user, can, onNavigate }) {
 
   const q = query.trim().toLowerCase();
   const sectionMatches = q
-    ? SECTION_INDEX.filter(({ label, permission, hrOnly, requiresApprover, requiresHead, nimitOnly }) => {
+    ? SECTION_INDEX.filter(({ label, permission, hrOnly, requiresApprover, requiresHead, nimitOnly, billApprover, billAdmin }) => {
         if (hrOnly && !canSeeHrTasks(user)) return false;
         if (nimitOnly && !(user?.employee_code === "14456" || can("requests.view_all"))) return false;
         if (requiresApprover && !user?.is_leave_approver) return false;
         if (requiresHead && !user?.is_dept_head) return false;
+        if (billApprover && !isBillApprover(user)) return false;
+        if (billAdmin && !isBillAdmin(user)) return false;
         if (permission && !can(...[].concat(permission))) return false;
         return label.toLowerCase().includes(q);
       }).slice(0, 8)
@@ -256,12 +260,19 @@ function SidebarSearch({ user, can, onNavigate }) {
   );
 }
 
+// Same list as INVOICE_ALL_STAGES_CODES in backend/routers/invoices.py: these logins manage the bill approvers.
+const isBillAdmin = (user) => ["jadehr", "nehal", "14456"].includes(String(user?.employee_code || "").toLowerCase());
+// "Bills to approve" shows for anyone on the bill-approver list (Invoices > Bill approvers) and the all-stage logins.
+const isBillApprover = (user) => !!user?.invoice_hod || isBillAdmin(user);
+
 function SidebarContent({ user, can, logout, pendingCounts, onNavigate, bell }) {
-  const visibleItems = navItems.filter(({ permission, hrOnly, requiresApprover, requiresHead, nimitOnly }) => {
+  const visibleItems = navItems.filter(({ permission, hrOnly, requiresApprover, requiresHead, nimitOnly, billApprover, billAdmin }) => {
     if (hrOnly) return canSeeHrTasks(user);
     if (nimitOnly && !(user?.employee_code === "14456" || can("requests.view_all"))) return false;
     if (requiresApprover && !user?.is_leave_approver) return false;
     if (requiresHead && !user?.is_dept_head) return false;
+    if (billApprover && !isBillApprover(user)) return false;
+    if (billAdmin && !isBillAdmin(user)) return false;
     return permission ? can(...[].concat(permission)) : true;
   });
   const [showPw, setShowPw] = useState(false);
@@ -565,6 +576,7 @@ export default function AdminLayout() {
 
       <main className="flex-1 px-5 pb-4 pt-20 md:px-12 md:py-8 overflow-y-auto overflow-x-hidden max-w-[1400px]">
         <ConfirmProvider>
+          <SearchableSelects emails />
           <ExitSignoffPrompt user={user} />
           <div key={location.pathname} className="page-transition">
           <Outlet

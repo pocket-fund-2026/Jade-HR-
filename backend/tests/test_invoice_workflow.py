@@ -84,7 +84,7 @@ def env(monkeypatch):
     monkeypatch.setattr(email_service, "send_email_detailed", lambda to, subject, body, **k: sent.append((to, subject, body)) or (True, None))
     monkeypatch.setattr(invoices, "ACCOUNTING_EMAIL", "accounts@example.com")
     monkeypatch.setattr(invoices, "FINAL_APPROVER_EMAIL", "nehal@example.com")
-    db.tables["hr_employees"] = [{"id": "h1", "first_name": "Hema", "last_name": "Desai", "email": "hema@example.com", "is_active": True, "department": "Design"},
+    db.tables["hr_employees"] = [{"id": "h1", "first_name": "Hema", "last_name": "Desai", "email": "hema@example.com", "is_active": True, "department": "Design", "invoice_hod": True},
                                  {"id": "x1", "first_name": "Not", "last_name": "Head", "email": "x@example.com", "is_active": True, "department": "Design"}]
     db.tables["hr_employee_profile"] = [{"employee_id": "h1", "head_of_department": True}, {"employee_id": "x1", "head_of_department": False}]
     return db, sent

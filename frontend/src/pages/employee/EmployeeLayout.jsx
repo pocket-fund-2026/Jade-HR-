@@ -1,3 +1,4 @@
+import SearchableSelects from "../../components/SearchableSelects.jsx";
 import { BookOpen, CalendarClock, GraduationCap, FileText, Gavel, HelpCircle, KeyRound, LayoutDashboard, LogOut, Receipt, UserPlus, Users } from "lucide-react";
 import AskHRLauncher from "../../components/AskHRLauncher.jsx";
 import { useEffect, useState } from "react";
@@ -101,8 +102,8 @@ export default function EmployeeLayout() {
             {trainer && <NavItem to="/employee/training" icon={GraduationCap}>Training</NavItem>}
             {interviewer && <NavItem to="/employee/interview-availability" icon={CalendarClock}>Interviews</NavItem>}
             <NavItem to="/employee/my-payslip" icon={FileText}>My payslip</NavItem>
-            <NavItem to="/employee/my-bills" icon={Receipt}>My bills</NavItem>
-            {user?.is_dept_head && <NavItem to="/employee/bill-approvals" icon={Receipt}>Bills to approve</NavItem>}
+            <NavItem to="/employee/my-bills" icon={Receipt}>My reimbursements</NavItem>
+            {user?.invoice_hod && <NavItem to="/employee/bill-approvals" icon={Receipt}>Bills to approve</NavItem>}
             <NavItem to="/employee/tax-declaration" icon={Receipt}>Tax declaration</NavItem>
             <NavItem to="/employee/my-onboarding" icon={UserPlus}>My onboarding</NavItem>
             <NavItem to="/employee/policy" icon={BookOpen}>Policy</NavItem>
@@ -119,6 +120,7 @@ export default function EmployeeLayout() {
               <Link to="/employee/team-leave" className="font-semibold text-jade-700 hover:underline">Review now</Link>
             </div>
           )}
+          <SearchableSelects />
           <Outlet context={{ pendingTeam, pendingTeamLeave: pendingTeam.leave, refetchPendingCount, refreshTeamLeaveBadge: refetchPendingCount }} />
         </div>
       </main>

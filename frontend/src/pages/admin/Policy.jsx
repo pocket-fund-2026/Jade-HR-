@@ -20,6 +20,7 @@ const LOCATION_OPTIONS = [
   { value: "Mumbai", label: "Mumbai" },
   { value: "Delhi", label: "Delhi" },
   { value: "Ahmedabad", label: "Ahmedabad" },
+  { value: "Kolkata", label: "Kolkata" },
   { value: "HQ", label: "HQ (Madhu Estate only)" },
 ];
 

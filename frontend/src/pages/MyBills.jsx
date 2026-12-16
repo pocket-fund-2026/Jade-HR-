@@ -54,7 +54,7 @@ export default function MyBills() {
     <div className="max-w-2xl">
       <div className="flex items-start justify-between gap-4 mb-6">
         <div>
-          <h2 className="font-display text-2xl text-ink mb-1">My bills</h2>
+          <h2 className="font-display text-2xl text-ink mb-1">My reimbursements</h2>
           <p className="text-sm text-ink/70">Submit a bill for HR to review and approve, then follow it here.</p>
         </div>
         <button type="button" onClick={() => { setOpen(true); setNotice(""); }}

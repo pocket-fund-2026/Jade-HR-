@@ -233,3 +233,15 @@ def test_lone_punch_on_diwali_is_the_paid_holiday_not_absent():
     d = date(2026, 11, 10)
     rows = compute_daily_attendance(2026, 11, [_punch(d, 10, 56)], 8.0, is_corporate=False, weekly_off_day=6, date_range=(d, d))
     assert _day(rows, "2026-11-10")["status"] == "holiday"
+
+
+def test_kolkata_does_not_get_the_company_wide_9_and_10_nov_holiday():
+    """HR meeting 16 Dec 2026: Kolkata has its own calendar (6 and 7 Nov holidays); 9 and 10 Nov follow the biometric."""
+    from payroll import diwali_all_staff_applies
+    assert diwali_all_staff_applies("Madhu Estate, Mumbai") and diwali_all_staff_applies(None)
+    assert not diwali_all_staff_applies("Kolkata") and not diwali_all_staff_applies("Park Street, Kolkata")
+    span = (date(2026, 11, 9), date(2026, 11, 10))
+    everyone = compute_daily_attendance(2026, 11, [], 8.0, is_corporate=False, weekly_off_day=6, date_range=span)
+    assert [r["status"] for r in everyone] == ["holiday", "holiday"]
+    kolkata = compute_daily_attendance(2026, 11, [], 8.0, is_corporate=False, weekly_off_day=6, date_range=span, diwali_all_staff=False)
+    assert [r["status"] for r in kolkata] == ["absent", "absent"]          # no punches: biometric decides, not a blanket holiday
