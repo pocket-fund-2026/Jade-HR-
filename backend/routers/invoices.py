@@ -85,8 +85,20 @@ def _final_approver_email() -> str:
     return ACCOUNTING_EMAIL
 
 
+# Owner decision 2026-12-16: these logins (jadehr, Nehal, Nimit 14456) can do every stage of a vendor bill (HOD, Accounts approval,
+# final sign-off, payment), including several stages of the same bill. Nobody else gets this.
+# That includes bills they submitted themselves (_not_own is skipped for them).
+INVOICE_ALL_STAGES_CODES = {"jadehr", "nehal", "14456"}   # 14456 = Nimit
+
+
+def _all_stages(user: dict) -> bool:
+    return str(user.get("employee_code") or "").lower() in INVOICE_ALL_STAGES_CODES
+
+
 def _is_final_approver(user: dict) -> bool:
     """The logged-in user is the person who gives the final sign-off (matched by email, same rule as the emailed link)."""
+    if _all_stages(user):
+        return True
     mine = (user.get("email") or "").strip().lower()
     return bool(mine) and mine == _final_approver_email().strip().lower()
 
@@ -625,15 +637,17 @@ HOD_COLS = "id,reference_no,vendor_name,invoice_number,amount,invoice_date,bill_
 
 def _hod_load(invoice_id: str, user: dict) -> dict:
     inv = maybe_single_data(supabase.table("hr_invoices").select("*").eq("id", invoice_id).maybe_single().execute())
-    if not inv or inv.get("hod_id") != user["id"]:   # a bill that is not yours does not exist for you
+    if not inv or not inv.get("hod_id") or (inv.get("hod_id") != user["id"] and not _all_stages(user)):   # a bill that is not yours does not exist for you
         raise HTTPException(status_code=404, detail="Bill not found")
     return inv
 
 
 @router.get("/hod/queue")
 def hod_queue(user: dict = Depends(get_current_user)):
-    rows = (supabase.table("hr_invoices").select(HOD_COLS).eq("hod_id", user["id"]).not_.in_("status", ["verification_rejected", "pending_verification"])
-            .order("submitted_at", desc=True).limit(200).execute().data or [])
+    q = supabase.table("hr_invoices").select(HOD_COLS)
+    q = q if _all_stages(user) else q.eq("hod_id", user["id"])
+    rows = (q.not_.in_("status", ["verification_rejected", "pending_verification"]).order("submitted_at", desc=True).limit(200).execute().data or [])
+    rows = [r for r in rows if r.get("hod_id")]   # bills that do not go through a HOD have no HOD queue entry
     for r in rows:
         r["status_label"], r["attachment_url"] = _label(r), _signed_url(r.pop("attachment_path"))
         r["can_decide"] = r["status"] == "verified"
@@ -732,7 +746,7 @@ def signoff_queue(user: dict = Depends(get_current_user)):
                     "invoice_date": r.get("invoice_date"), "bill_details": r.get("bill_details"), "submitted_at": r["submitted_at"], "hod_name": names.get(r["hod_id"], ""),
                     "hod_approved_at": r.get("hod_approved_at"), "approved_at": r.get("approved_at"), "signed_off": bool(r.get("final_signoff_at")),
                     "signed_off_at": r.get("final_signoff_at"), "attachment_url": _signed_url(r.get("attachment_path")),
-                    "can_decide": not r.get("final_signoff_at") and user["id"] not in (r.get("hod_decided_by"), r.get("approved_by"))})
+                    "can_decide": not r.get("final_signoff_at") and (_all_stages(user) or user["id"] not in (r.get("hod_decided_by"), r.get("approved_by")))})
     return {"is_final_approver": True, "rows": out}
 
 
@@ -743,7 +757,7 @@ def signoff_queue_decide(invoice_id: str, body: FinalSignoff, user: dict = Depen
     inv = maybe_single_data(supabase.table("hr_invoices").select("*").eq("id", invoice_id).maybe_single().execute())
     if not inv or not inv.get("hod_id"):
         raise HTTPException(status_code=404, detail="Bill not found")
-    if user["id"] in (inv.get("hod_decided_by"), inv.get("approved_by")):
+    if user["id"] in (inv.get("hod_decided_by"), inv.get("approved_by")) and not _all_stages(user):
         raise HTTPException(status_code=403, detail="You already approved this bill at an earlier step. The final sign-off has to be a different person.")
     who = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip() or "Final approver"
     return _apply_signoff(inv, who, body, user)
@@ -762,6 +776,8 @@ def get_invoice(invoice_id: str, user: dict = Depends(require_permission("invoic
 
 def _not_own(inv: dict, user: dict) -> None:
     """Maker-checker: nobody verifies, approves, rejects or pays a bill they submitted themselves."""
+    if _all_stages(user):   # owner decision 2026-12-16: these two logins give every approval, even on their own bills
+        return
     sub = (inv.get("extracted") or {}).get("submitter") or {}
     mine = sub.get("employee_id") == user["id"] or (sub.get("kind") == "photoshoot_bill" and sub.get("email") and sub["email"] == (user.get("email") or "").strip().lower())
     if mine:
@@ -837,9 +853,9 @@ def reroute_hod(invoice_id: str, body: RerouteHod, user: dict = Depends(require_
 @router.post("/{invoice_id}/approve")
 def approve_invoice(invoice_id: str, body: InvoiceDecision, user: dict = Depends(require_permission("invoices.approve"))):
     inv = _load(invoice_id, {"verified", "hod_approved"}, "approve", user)  # verification always comes first
-    if _chain(inv) and _is_final_approver(user):
+    if _chain(inv) and _is_final_approver(user) and not _all_stages(user):
         raise HTTPException(status_code=403, detail="You give the final sign-off on vendor bills, so someone else has to give the Accounts approval.")
-    if _chain(inv) and inv.get("hod_decided_by") == user["id"]:
+    if _chain(inv) and inv.get("hod_decided_by") == user["id"] and not _all_stages(user):
         raise HTTPException(status_code=403, detail="You approved this bill as the HOD. Accounts approval has to be someone else.")
     approver = f"{user.get('first_name', '')} {user.get('last_name') or ''}".strip()
     if _chain(inv):

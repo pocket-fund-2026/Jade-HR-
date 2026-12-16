@@ -2,7 +2,7 @@
 import pytest
 from fastapi import HTTPException
 
-from models import FinalSignoff, InvoiceDecision
+from models import FinalSignoff, InvoiceDecision, InvoicePay
 from routers import invoices
 from tests.test_invoice_workflow import APPROVER, HOD, env, submit, upload  # noqa: F401
 
@@ -134,3 +134,49 @@ def test_stage_emails_are_never_sent_for_employee_bills(env):
     before = len(sent)
     invoices._vendor_update(inv, "x", "y")
     assert len(sent) == before
+
+
+JADEHR = {"id": "j1", "employee_code": "jadehr", "first_name": "Jade", "last_name": "HR", "email": "jadehr@example.com"}
+NEHAL_ALL = {**NEHAL, "employee_code": "nehal"}
+NIMIT = {"id": "m1", "employee_code": "14456", "first_name": "Nimit", "last_name": "", "email": "nimit@example.com"}
+
+
+@pytest.mark.parametrize("who", [JADEHR, NEHAL_ALL, NIMIT], ids=["jadehr", "nehal", "nimit"])
+def test_jadehr_and_nehal_logins_can_do_every_stage_of_one_bill(env, who):
+    """Owner decision 2026-12-16: only these two logins may do several stages of the same bill, and anyone's HOD stage."""
+    db, _ = env
+    submit(upload())
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    assert len(invoices.hod_queue(who)) == 1                      # sees bills routed to any HOD
+    invoices.hod_approve(inv_id, InvoiceDecision(note="ok"), who)  # HOD stage of a bill routed to Hema
+    invoices.approve_invoice(inv_id, InvoiceDecision(note="ok"), who)   # Accounts approval by the same person
+    q = invoices.signoff_queue(who)
+    assert q["is_final_approver"] and q["rows"][0]["can_decide"]
+    assert invoices.signoff_queue_decide(inv_id, FinalSignoff(approve=True), who) == {"status": "signed_off"}
+    invoices.mark_paid(inv_id, InvoicePay(payment_ref="UTR1"), who)
+    assert db.tables["hr_invoices"][0]["status"] == "paid"
+
+
+def test_all_stage_logins_may_also_approve_a_bill_they_submitted(env):
+    db, _ = env
+    submit(upload())
+    row = db.tables["hr_invoices"][0]
+    row["extracted"] = {**(row.get("extracted") or {}), "submitter": {"kind": "employee_bill", "employee_id": JADEHR["id"]}}
+    invoices._not_own(row, JADEHR)                                   # no error for jadehr
+    with pytest.raises(HTTPException):
+        invoices._not_own(row, {"id": "j1", "employee_code": "14999"})   # anyone else is still blocked
+
+
+def test_everyone_else_keeps_the_separation_of_duties(env):
+    db, _ = env
+    submit(upload())
+    inv_id = db.tables["hr_invoices"][0]["id"]
+    other = {"id": "x1", "employee_code": "14999", "first_name": "Not", "last_name": "Head", "email": "x@example.com"}
+    with pytest.raises(HTTPException) as e:
+        invoices.hod_approve(inv_id, InvoiceDecision(), other)
+    assert e.value.status_code == 404 and invoices.hod_queue(other) == []
+    assert not invoices._is_final_approver(other)
+    invoices.hod_approve(inv_id, InvoiceDecision(), HOD)
+    with pytest.raises(HTTPException) as e:                          # a HOD who decided cannot also give the Accounts approval
+        invoices.approve_invoice(inv_id, InvoiceDecision(), {**HOD, "employee_code": "14998"})
+    assert e.value.status_code == 403
