@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from idempotency import find_recent_duplicate
 from auth import get_current_user, my_report_ids, require_permission, ensure_applications_open
 from database import drop_inactive, maybe_single_data, supabase
+from edit_access import is_edit_log_viewer
 from workflow_log import record_step
 import dispute_policy
 import dispute_hint
@@ -863,13 +864,8 @@ def settle_team_dispute(dispute_id: str, body: DisputeResolve, user: dict = Depe
     return _settle(dispute_id, body, user, "manager", set(my_report_ids(user)))
 
 
-# Direct attendance editing is limited to these logins (user, 16 Dec 2026): Rushikesh, Nimit, the jadehr
-# account and the Nehal account. Dispute approvals still write their own corrections through the dispute flow.
-ATTENDANCE_EDITOR_CODES = {"14570", "14456", "jadehr", "nehal"}
-
-
 def require_attendance_editor(admin: dict = Depends(require_permission("disputes.manage"))):
-    if str(admin.get("employee_code")) not in ATTENDANCE_EDITOR_CODES:
+    if not is_edit_log_viewer(admin):
         raise HTTPException(status_code=403, detail="Only Rushikesh, Nimit, the jadehr account and Nehal can edit attendance.")
     return admin
 
@@ -884,6 +880,8 @@ def upsert_attendance_override(
     to have filed a dispute first."""
     if body.status_override not in ("present", "absent", "half_day"):
         raise HTTPException(status_code=400, detail="status_override must be 'present', 'absent', or 'half_day'")
+    before = (supabase.table("hr_attendance_overrides").select("status_override,first_in,last_out,last_out_date,note")
+              .eq("employee_id", employee_id).eq("date", body.date.isoformat()).limit(1).execute().data or [None])[0]
     override_row = {
         "employee_id": employee_id,
         "date": body.date.isoformat(),
@@ -909,7 +907,10 @@ def upsert_attendance_override(
     record_step(
         "attendance_override", f"{employee_id}:{override_row['date']}", "corrected", admin, employee_id=employee_id,
         basis={"date": override_row["date"], "status_override": body.status_override,
-               "source": body.verification_source},
+               "source": body.verification_source,
+               "before": before or "no earlier correction (biometric data applied)",
+               "after": {"status_override": body.status_override, "first_in": override_row["first_in"],
+                         "last_out": override_row["last_out"], "last_out_date": override_row.get("last_out_date")}},
         note=body.note or "",
     )
     return {"ok": True}
@@ -922,10 +923,12 @@ def delete_attendance_override(
     """Clears a manual correction so the day reverts to biometric/leave data —
     used when HR applies a Comp-Off from the Attendance Sheet (an override
     would otherwise outrank the approved leave)."""
+    before = (supabase.table("hr_attendance_overrides").select("status_override,first_in,last_out,last_out_date,note")
+              .eq("employee_id", employee_id).eq("date", day).limit(1).execute().data or [None])[0]
     supabase.table("hr_attendance_overrides").delete().eq("employee_id", employee_id).eq("date", day).execute()
     record_step(
         "attendance_override", f"{employee_id}:{day}", "cleared", admin, employee_id=employee_id,
-        basis={"date": day}, note="Correction cleared to apply Comp-Off",
+        basis={"date": day, "before": before}, note="Correction cleared to apply Comp-Off",
     )
     return {"ok": True}
 

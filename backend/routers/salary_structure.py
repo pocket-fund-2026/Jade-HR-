@@ -8,6 +8,8 @@ from models import LumpsumSave, SalaryStructureSave
 from payroll import pay_period_bounds
 from statutory import ZERO_ESIC, ZERO_PF, compute_esic, compute_pf, esic_applies, esic_wages, compute_pt, location_to_state
 
+from workflow_log import record_step
+
 router = APIRouter(prefix="/api/employees", tags=["salary-structure"])
 
 # The Lumpsum Report's editable columns — a subset of hr_salary_structure's
@@ -139,6 +141,17 @@ def _validate_effective_date(employee: dict, effective_date: date) -> None:
         raise HTTPException(status_code=400, detail="Effective date must be on or after the Date of Joining")
 
 
+
+_SALARY_LOG_FIELDS = ("basic", "hra", "conveyance", "other_allowance", "monthly_bonus", "retention", "incentive", "effective_date")
+
+
+def _log_salary(action, user, employee_id, old, new, note=""):
+    """Salary edit log (visible only to the edit-log viewers): changed fields as old -> new."""
+    old, new = old or {}, new or {}
+    changed = {k: [old.get(k), new.get(k)] for k in _SALARY_LOG_FIELDS if str(old.get(k)) != str(new.get(k))}
+    record_step("salary_edit", employee_id, action, user, employee_id=employee_id,
+                basis={"changed": changed or "no figure changed", "effective_date": str(new.get("effective_date") or old.get("effective_date"))}, note=note)
+
 @router.get("/{employee_id}/salary-structures")
 def list_salary_structures(employee_id: str, user: dict = Depends(require_permission("salary.view"))):
     _get_employee(employee_id)
@@ -196,6 +209,7 @@ def create_salary_structure(
     inserted = supabase.table("hr_salary_structure").insert(row).execute()
 
     _sync_employee_from_latest(employee_id)
+    _log_salary("structure_added", user, employee_id, None, row)
 
     return inserted.data[0]
 
@@ -226,6 +240,8 @@ def update_salary_structure(
     updates.update(_apply_statutory(updates, _get_compliance_profile(employee_id), state, body.effective_date.month, body.effective_date))
     updates.update(_compute_summary(updates))
 
+    old_row = (supabase.table("hr_salary_structure").select("*").eq("id", structure_id).eq("employee_id", employee_id)
+               .limit(1).execute().data or [None])[0]
     resp = (
         supabase.table("hr_salary_structure")
         .update(updates)
@@ -237,6 +253,7 @@ def update_salary_structure(
         raise HTTPException(status_code=404, detail="Salary structure not found")
 
     _sync_employee_from_latest(employee_id)
+    _log_salary("structure_edited", user, employee_id, old_row, updates)
 
     return resp.data[0]
 
@@ -246,6 +263,8 @@ def delete_salary_structure(
     employee_id: str, structure_id: str, user: dict = Depends(require_permission("salary.edit")),
 ):
     _get_employee(employee_id)
+    old_row = (supabase.table("hr_salary_structure").select("*").eq("id", structure_id).eq("employee_id", employee_id)
+               .limit(1).execute().data or [None])[0]
     resp = (
         supabase.table("hr_salary_structure")
         .delete()
@@ -256,6 +275,7 @@ def delete_salary_structure(
     if not resp.data:
         raise HTTPException(status_code=404, detail="Salary structure not found")
     _sync_employee_from_latest(employee_id)
+    _log_salary("structure_deleted", user, employee_id, old_row, None)
     return {"deleted": structure_id}
 
 

@@ -202,6 +202,59 @@ function CheckRow({ c, onChanged }) {
   );
 }
 
+const EDIT_LOG_VIEWERS = ["14570", "14456", "jadehr", "nehal"];
+const fmtVal = (v) => (v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k.replaceAll("_", " ")} ${x ?? "–"}`).join(", ") : String(v ?? "–"));
+
+// Attendance corrections and salary edits with old -> new values. Only Rushikesh, Nimit, jadehr and Nehal can load it
+// (the server refuses everyone else; this page section is just hidden for them).
+function EditLog() {
+  const [kind, setKind] = useState("all");
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    setRows(null);
+    api.get("/api/data-readiness/edit-log", { params: { kind } }).then(({ data }) => setRows(data.events)).catch(() => setRows([]));
+  }, [kind]);
+  return (
+    <section className="mb-8">
+      <div className="flex items-center justify-between gap-4 mb-2">
+        <h3 className="font-display text-lg text-ink">Attendance and salary edit log</h3>
+        <select aria-label="Filter edit log" value={kind} onChange={(e) => setKind(e.target.value)} className="rounded-sm border border-ink/15 bg-paper px-2 py-1 text-sm text-ink">
+          <option value="all">Attendance and salary</option><option value="attendance">Attendance only</option><option value="salary">Salary only</option>
+        </select>
+      </div>
+      <p className="text-xs text-ink/60 mb-2">Every attendance correction and salary change: who made it, when, and the old and new values. Visible only to Rushikesh, Nimit, the jadehr account and Nehal.</p>
+      <div className="bg-paper rounded-sm shadow-card overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-[11px] text-ink/60"><th className="p-3">When</th><th className="p-3">Type</th><th className="p-3">Employee</th><th className="p-3">Changed by</th><th className="p-3">Change</th></tr></thead>
+          <tbody>
+            {!rows && <tr><td className="p-3 text-ink/60" colSpan={5}>Loading...</td></tr>}
+            {rows && rows.length === 0 && <tr><td className="p-3 text-ink/60" colSpan={5}>No edits recorded yet. They appear here as soon as someone changes attendance or salary.</td></tr>}
+            {rows?.map((e) => {
+              const b = e.basis || {};
+              return (
+                <tr key={e.id} className="border-t border-ink/10 align-top">
+                  <td className="p-3 whitespace-nowrap">{new Date(e.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</td>
+                  <td className="p-3">{e.workflow_label}<span className="block text-xs text-ink/60">{e.action.replaceAll("_", " ")}</span></td>
+                  <td className="p-3">{e.employee_name || "—"}</td>
+                  <td className="p-3">{e.actor_name || e.actor_role}</td>
+                  <td className="p-3 text-xs text-ink/80">
+                    {b.changed && typeof b.changed === "object" ? Object.entries(b.changed).map(([k, v]) => <span key={k} className="block">{k.replaceAll("_", " ")}: {fmtVal(v[0])} → <b>{fmtVal(v[1])}</b></span>) : null}
+                    {typeof b.changed === "string" && <span className="block">{b.changed}</span>}
+                    {b.date && <span className="block">Day {b.date}</span>}
+                    {b.before !== undefined && <span className="block">Before: {fmtVal(b.before)}</span>}
+                    {b.after && <span className="block">After: <b>{fmtVal(b.after)}</b></span>}
+                    {e.note && <span className="block text-ink/60">“{e.note}”</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function WorkflowLog() {
   const [log, setLog] = useState(null);
   const [workflow, setWorkflow] = useState("");
@@ -492,6 +545,7 @@ export default function DataReadiness() {
         </div>
       </details>
 
+      {EDIT_LOG_VIEWERS.includes(String(user?.employee_code)) && <EditLog />}
       <WorkflowLog />
     </div>
   );

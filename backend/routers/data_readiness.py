@@ -15,6 +15,7 @@ from config import IST
 from database import supabase
 from payroll import pay_period_bounds
 from paging import ContextThreadPoolExecutor
+from edit_access import RESTRICTED_LOG_WORKFLOWS, is_edit_log_viewer, require_edit_log_viewer
 from workflow_log import WORKFLOWS, record_step
 
 router = APIRouter(prefix="/api/data-readiness", tags=["data-readiness"])
@@ -60,11 +61,18 @@ def workflow_log(workflow: str | None = None, employee_id: str | None = None, li
     """Recent steps from the shared workflow log, newest first, with the actor's
     and the employee's names resolved so the page needs no second lookup."""
     q = supabase.table("hr_workflow_events").select("*").order("created_at", desc=True).limit(max(1, min(limit, 500)))
+    viewer = is_edit_log_viewer(user)
     if workflow:
+        if workflow in RESTRICTED_LOG_WORKFLOWS and not viewer:
+            raise HTTPException(status_code=403, detail="This log is restricted.")
         q = q.eq("workflow", workflow)
+    elif not viewer:
+        # Attendance and salary edits carry before/after values: only the edit-log viewers see them here.
+        q = q.not_.in_("workflow", list(RESTRICTED_LOG_WORKFLOWS))
     if employee_id:
         q = q.eq("employee_id", employee_id)
     rows = q.execute().data or []
+    workflows = {k: v for k, v in WORKFLOWS.items() if viewer or k not in RESTRICTED_LOG_WORKFLOWS}
     ids = {r[k] for r in rows for k in ("actor_id", "employee_id") if r.get(k)}
     names = {}
     if ids:
@@ -74,7 +82,30 @@ def workflow_log(workflow: str | None = None, employee_id: str | None = None, li
         r["actor_name"] = names.get(r.get("actor_id"), "")
         r["employee_name"] = names.get(r.get("employee_id"), "")
         r["workflow_label"] = WORKFLOWS.get(r["workflow"], r["workflow"])
-    return {"workflows": WORKFLOWS, "events": rows}
+    return {"workflows": workflows, "events": rows}
+
+
+@router.get("/edit-log")
+def edit_log(kind: str = "all", employee_id: str | None = None, limit: int = 200,
+             user: dict = Depends(require_edit_log_viewer)):
+    """Attendance corrections and salary edits: who changed what, when, old -> new.
+    Rushikesh, Nimit, the jadehr account and Nehal only."""
+    kinds = {"attendance": ["attendance_override"], "salary": ["salary_edit"]}.get(kind, list(RESTRICTED_LOG_WORKFLOWS))
+    q = (supabase.table("hr_workflow_events").select("*").in_("workflow", kinds)
+         .order("created_at", desc=True).limit(max(1, min(limit, 500))))
+    if employee_id:
+        q = q.eq("employee_id", employee_id)
+    rows = q.execute().data or []
+    ids = {r[k] for r in rows for k in ("actor_id", "employee_id") if r.get(k)}
+    names = {}
+    if ids:
+        for e in supabase.table("hr_employees").select("id,first_name,last_name,employee_code").in_("id", list(ids)).execute().data or []:
+            names[e["id"]] = f"{e['first_name']} {e.get('last_name') or ''}".strip() + f" ({e['employee_code']})"
+    for r in rows:
+        r["actor_name"] = names.get(r.get("actor_id"), "")
+        r["employee_name"] = names.get(r.get("employee_id"), "")
+        r["workflow_label"] = WORKFLOWS.get(r["workflow"], r["workflow"])
+    return {"events": rows}
 
 
 @router.get("")

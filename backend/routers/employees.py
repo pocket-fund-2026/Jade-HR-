@@ -202,7 +202,7 @@ def bulk_import_salary(body: SalaryImportRequest, user: dict = Depends(require_p
 
     codes = [r.employee_code for r in body.rows]
     existing = (
-        supabase.table("hr_employees").select("id,employee_code,date_of_joining,location")
+        supabase.table("hr_employees").select("id,employee_code,date_of_joining,location,basic,hra,conveyance,other_allowance,incentive")
         .in_("employee_code", codes).execute().data
     )
     by_code = {e["employee_code"]: e for e in existing}
@@ -220,6 +220,7 @@ def bulk_import_salary(body: SalaryImportRequest, user: dict = Depends(require_p
             structs.setdefault(st["employee_id"], []).append(st)
 
     updated, not_found, to_insert, writes = [], [], [], []
+    salary_log = []
     today = _date.today()
     for row in body.rows:
         emp = by_code.get(row.employee_code)
@@ -233,6 +234,7 @@ def bulk_import_salary(body: SalaryImportRequest, user: dict = Depends(require_p
             "other_allowance": row.other_allowance, "incentive": row.incentive,
         }).eq("id", emp["id"]).execute())
         updated.append(row.employee_code)
+        salary_log.append((emp, row))
 
         eff = body.effective_date or today.replace(day=1)
         doj = emp.get("date_of_joining")
@@ -268,6 +270,13 @@ def bulk_import_salary(body: SalaryImportRequest, user: dict = Depends(require_p
     with ThreadPoolExecutor(max_workers=8) as pool:
         for fut in [pool.submit(w) for w in writes]:
             fut.result()
+
+    from workflow_log import record_step as _rs
+    for emp, row in salary_log:
+        changed = {f: [emp.get(f), getattr(row, f)] for f in ("basic", "hra", "conveyance", "other_allowance", "incentive")
+                   if str(emp.get(f)) != str(getattr(row, f)) and float(emp.get(f) or 0) != float(getattr(row, f) or 0)}
+        if changed:
+            _rs("salary_edit", emp["id"], "bulk_salary_import", user, employee_id=emp["id"], basis={"changed": changed})
 
     return {"updated": len(updated), "not_found": not_found, "structures_written": len(updated)}
 
@@ -798,10 +807,19 @@ def update_employee(employee_id: str, body: EmployeeUpdate, notify_joiner: bool 
         prior_data = maybe_single_data(prior)
         prior_date_of_joining = prior_data.get("date_of_joining") if prior_data else None
 
+    salary_before = None
+    if any(f in updates for f in SALARY_FIELDS):
+        salary_before = (supabase.table("hr_employees").select(",".join(SALARY_FIELDS)).eq("id", employee_id).limit(1).execute().data or [None])[0]
     resp = supabase.table("hr_employees").update(updates).eq("id", employee_id).execute()
     if not resp.data:
         raise HTTPException(status_code=404, detail="Employee not found")
     updated_employee = resp.data[0]
+    if salary_before is not None:
+        changed = {f: [salary_before.get(f), updated_employee.get(f)] for f in SALARY_FIELDS
+                   if f in updates and str(salary_before.get(f)) != str(updated_employee.get(f))}
+        if changed:
+            from workflow_log import record_step as _rs
+            _rs("salary_edit", employee_id, "pay_fields_edited", user, employee_id=employee_id, basis={"changed": changed})
     if (
         notify_joiner
         and "date_of_joining" in updates
