@@ -260,8 +260,9 @@ const SUMMARY_COLS = [
 ];
 
 export default function AttendanceReport() {
-  const { can } = useAuth();
-  const canEdit = can("disputes.manage");
+  const { can, user: authUser } = useAuth();
+  // Only Rushikesh, Nimit, the jadehr account and Nehal may edit attendance (server enforces the same list).
+  const canEdit = can("disputes.manage") && ["14570", "14456", "jadehr", "nehal"].includes(String(authUser?.employee_code));
   const [year, month, setPeriod] = usePayMonth();
   const [mode, setMode] = useState("month"); // "month" | "range"
   const [rangeFrom, setRangeFrom] = useState("");

@@ -863,9 +863,20 @@ def settle_team_dispute(dispute_id: str, body: DisputeResolve, user: dict = Depe
     return _settle(dispute_id, body, user, "manager", set(my_report_ids(user)))
 
 
+# Direct attendance editing is limited to these logins (user, 16 Dec 2026): Rushikesh, Nimit, the jadehr
+# account and the Nehal account. Dispute approvals still write their own corrections through the dispute flow.
+ATTENDANCE_EDITOR_CODES = {"14570", "14456", "jadehr", "nehal"}
+
+
+def require_attendance_editor(admin: dict = Depends(require_permission("disputes.manage"))):
+    if str(admin.get("employee_code")) not in ATTENDANCE_EDITOR_CODES:
+        raise HTTPException(status_code=403, detail="Only Rushikesh, Nimit, the jadehr account and Nehal can edit attendance.")
+    return admin
+
+
 @router.put("/attendance-overrides/{employee_id}")
 def upsert_attendance_override(
-    employee_id: str, body: AttendanceOverrideUpsert, admin: dict = Depends(require_permission("disputes.manage"))
+    employee_id: str, body: AttendanceOverrideUpsert, admin: dict = Depends(require_attendance_editor)
 ):
     """Direct attendance correction from the Attendance Report grid — same
     hr_attendance_overrides row a dispute approval writes (_apply_override in
@@ -906,7 +917,7 @@ def upsert_attendance_override(
 
 @router.delete("/attendance-overrides/{employee_id}/{day}")
 def delete_attendance_override(
-    employee_id: str, day: str, admin: dict = Depends(require_permission("disputes.manage"))
+    employee_id: str, day: str, admin: dict = Depends(require_attendance_editor)
 ):
     """Clears a manual correction so the day reverts to biometric/leave data —
     used when HR applies a Comp-Off from the Attendance Sheet (an override
@@ -921,7 +932,7 @@ def delete_attendance_override(
 
 @router.post("/attendance-overrides/bulk-import")
 def bulk_import_attendance(
-    body: AttendanceImportRequest, admin: dict = Depends(require_permission("disputes.manage"))
+    body: AttendanceImportRequest, admin: dict = Depends(require_attendance_editor)
 ):
     """Mass-correct/backfill many employees' daily attendance at once — e.g.
     for a unit/date range not covered by biometric sync, or a bulk
