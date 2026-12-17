@@ -46,3 +46,34 @@ def test_closed_holiday_work_not_downgraded():
     d = date(2026, 11, 9)
     hol = {d: {"description": "Diwali", "day_type": "closed"}}
     assert _day(_run(d, 15, 0, holidays=hol), "2026-11-09")["status"] != "half_day"
+
+
+def _sat(d, in_h, in_m, out_h, out_m, **kw):
+    return compute_daily_attendance(2026, d.month, [_p(d, in_h, in_m), _p(d, out_h, out_m)], 8.0, weekly_off_day=6,
+                                    date_range=(d, d), ot_eligible=False, **kw)
+
+
+def test_saturday_5h_is_full_day_for_non_ot_staff_from_23_oct():
+    """Vikas Rane 24 Oct 2026: 9:46-15:08 (5h22m) on a 10-3 Saturday is a full day, in every cycle from 23 Oct."""
+    for d, h in ((date(2026, 10, 24), 15), (date(2026, 10, 31), 15), (date(2026, 11, 7), 15), (date(2026, 11, 14), 15),
+                 (date(2026, 11, 21), 15), (date(2026, 11, 28), 15)):
+        r = _day(_sat(d, 9, 46, h, 8), d.isoformat())
+        assert r["status"] == "present" and not r.get("short_hours_half_day"), d
+
+
+def test_saturday_under_5h_is_still_half_day():
+    d = date(2026, 10, 24)
+    r = _day(_sat(d, 10, 0, 14, 40), d.isoformat())
+    assert r["status"] == "half_day" and r["short_hours_half_day"]
+
+
+def test_saturday_before_23_oct_untouched():
+    d = date(2026, 10, 17)
+    assert _day(_sat(d, 10, 0, 14, 0), d.isoformat())["status"] == "present"  # no short-day rule before 23 Oct
+
+
+def test_saturday_ot_eligible_keeps_6h_rule():
+    d = date(2026, 10, 24)
+    r = _day(compute_daily_attendance(2026, 10, [_p(d, 9, 46), _p(d, 15, 8)], 8.0, weekly_off_day=6,
+                                      date_range=(d, d), ot_eligible=True), d.isoformat())
+    assert r["status"] == "half_day"

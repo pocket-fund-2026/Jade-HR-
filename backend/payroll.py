@@ -374,8 +374,10 @@ CLOSED_HOLIDAY_LEAVE_FREE_FROM = date(2026, 10, 23)
 # the same cycle as the other attendance fixes (23 Oct 2026).
 SHORT_DAY_HALF_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 SHORT_DAY_HALF_DAY_BELOW_HOURS = 6.0
-# The shortened-Saturday threshold below applies from the cycle being processed (23 Nov 2026); paid cycles never change.
-SHORT_SATURDAY_FIX_EFFECTIVE = date(2026, 11, 23)
+# The shortened-Saturday threshold below applies from the same date as the short-day rule itself (23 Oct 2026), because
+# Saturday has always been 10:00-3:00 for non-OT staff (HR, 17 Dec 2026, Vikas Rane 24 Oct). Before 23 Oct there is no
+# short-day half-day rule at all, so no earlier cycle changes.
+SHORT_SATURDAY_FIX_EFFECTIVE = SHORT_DAY_HALF_DAY_EFFECTIVE
 SHORT_SATURDAY_HOURS = 5.0  # Saturday is 10:00-3:00 for staff who are not OT-eligible, whatever their weekday slot
 
 
