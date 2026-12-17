@@ -48,6 +48,7 @@ JOBS = {
         cmd=[PY, f"{ROOT}/employee_roster_sync.py", "--new-only"], slots=_every(3, 15, 15),
         window_min=14, gate=None, idempotent=True, alert_missed=False, max_attempts=1, timeout_s=300, retry_min=15, success_re=None,
         log=f"{LOG}/jade-hr-roster-sync.log", emits="employees_added", emit_if="created",
+        enabled=False,  # 2026-12-17: roster sync runs once a day (roster_sync 06:30 UTC), not every 15 min
         parse=[r"Updated: (?P<updated>\d+) \(of which deactivated: (?P<deactivated>\d+)\)", r"Created: (?P<created>\d+)"]),
     # Code-only org chart snapshot the agents read (see pipeline/org_snapshot.py). Read-only against the console; no email.
     "org_snapshot": dict(
