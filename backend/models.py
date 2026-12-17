@@ -1067,6 +1067,7 @@ class EmployeeBillSubmit(BaseModel):
     bill_number: str = Field(default="", max_length=60)              # blank is fine (taxi/meal receipts): one is generated
     bill_date: Optional[date] = None
     category: str = Field(default="Other", max_length=40)
+    submission_type: str = Field(default="", max_length=80)         # Zoho Expense Voucher "Type of submission"
     bill_details: str = Field(default="", max_length=2000)
     attachment_path: str = Field(max_length=120)
 

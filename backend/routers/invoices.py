@@ -404,6 +404,9 @@ def track_invoice(reference_no: str = Query(...), email: str = Query(...)):
 # extracted.submitter carries employee_id / kind="employee_bill" / category. HR uses the same
 # verify -> approve -> pay screens as vendor invoices.
 
+# Same five options as the Zoho "Expense Voucher Submission" form's "Type of submission".
+SUBMISSION_TYPES = ["Petty cash expense", "Advance to self / vendor / supplier", "Vendor bill submission for payment",
+                    "For approval only - no immediate payment to be made", "Expense against Happay Card advances"]
 BILL_CATEGORIES = ["Travel", "Meals", "Fuel", "Courier", "Stationery", "Repairs", "Client entertainment", "Photoshoot", "Other"]
 
 
@@ -429,6 +432,8 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
     if body.bill_date and body.bill_date > (datetime.now(timezone.utc) + timedelta(days=1)).date():
         raise HTTPException(status_code=400, detail="The bill date is in the future. Check the date on the bill.")
     category = body.category if body.category in BILL_CATEGORIES else "Other"
+    if body.submission_type and body.submission_type not in SUBMISSION_TYPES:
+        raise HTTPException(status_code=400, detail="Choose the type of submission from the list")
     _claim_attachment(body.attachment_path)
     ext = body.attachment_path.rsplit(".", 1)[-1]
     content_type = {v: k for k, v in ALLOWED_TYPES.items()}[ext]
@@ -458,11 +463,11 @@ def submit_employee_bill(body: EmployeeBillSubmit, user: dict = Depends(get_curr
     extracted = extract_fields(text)
     extracted["submitter"] = {"kind": "employee_bill", "employee_id": user["id"], "employee_code": user.get("employee_code"),
                               "name": emp_name, "email": emp_email, "phone": user.get("phone") or "", "category": category,
-                              "possible_duplicate": bool(dup)}
+                              "submission_type": body.submission_type, "possible_duplicate": bool(dup)}
     row = {
         "vendor_name": merchant, "vendor_email": emp_email or f"{user['id']}@no-email.invalid", "vendor_phone": user.get("phone") or "",
         "invoice_number": number, "amount": body.amount, "invoice_date": body.bill_date.isoformat() if body.bill_date else None,
-        "bill_details": f"[{category}] {body.bill_details.strip()}".strip(), "attachment_path": body.attachment_path,
+        "bill_details": f"[{category}{' · ' + body.submission_type if body.submission_type else ''}] {body.bill_details.strip()}".strip(), "attachment_path": body.attachment_path,
         "attachment_type": content_type, "extracted": extracted, "status": status, "verification_source": "auto",
         "verification_checks": outcome["checks"], "verification_note": flagged,
     }
@@ -503,6 +508,11 @@ def my_bills(user: dict = Depends(get_current_user)):
 @router.get("/categories")
 def bill_categories(user: dict = Depends(get_current_user)):
     return BILL_CATEGORIES
+
+
+@router.get("/submission-types")
+def bill_submission_types(user: dict = Depends(get_current_user)):
+    return SUBMISSION_TYPES
 
 
 # ── Accounting side ─────────────────────────────────────────────────────────

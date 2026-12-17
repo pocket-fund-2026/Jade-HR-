@@ -12,13 +12,14 @@ import { prepareUpload } from "../lib/upload.js";
 // review and approval (same Invoices screens as vendor bills); the employee follows status here and by email.
 const labelCls = "block text-xs font-semibold text-ink/70 mb-1.5";
 const inputCls = "w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500 focus:border-jade-500";
-const EMPTY = { merchant: "", amount: "", bill_number: "", bill_date: "", category: "Travel", bill_details: "" };
+const EMPTY = { merchant: "", amount: "", bill_number: "", bill_date: "", category: "Travel", submission_type: "Petty cash expense", bill_details: "" };
 const money = (n) => `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const BADGE = { pending_verification: "pending", verified: "pending", approved: "approved", paid: "approved", rejected: "rejected", verification_rejected: "rejected" };
 
 export default function MyBills() {
   const [bills, setBills] = useState([]);
   const [cats, setCats] = useState(["Other"]);
+  const [subTypes, setSubTypes] = useState(["Petty cash expense"]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
@@ -32,7 +33,7 @@ export default function MyBills() {
     setLoading(true);
     api.get("/api/invoices/mine").then((r) => setBills(r.data)).finally(() => setLoading(false));
   };
-  useEffect(() => { load(); api.get("/api/invoices/categories").then((r) => setCats(r.data)).catch(() => {}); }, []);
+  useEffect(() => { load(); api.get("/api/invoices/categories").then((r) => setCats(r.data)).catch(() => {}); api.get("/api/invoices/submission-types").then((r) => setSubTypes(r.data)).catch(() => {}); }, []);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -70,6 +71,7 @@ export default function MyBills() {
             <div><label htmlFor="mb_merchant" className={labelCls}>Bill from (shop / vendor) *</label><input id="mb_merchant" value={form.merchant} onChange={set("merchant")} className={inputCls} required /></div>
             <div><label htmlFor="mb_amount" className={labelCls}>Amount (₹, incl. tax) *</label><input id="mb_amount" type="number" step="0.01" min="0.01" value={form.amount} onChange={set("amount")} className={inputCls} required /></div>
             <div><label htmlFor="mb_category" className={labelCls}>Category *</label><select id="mb_category" value={form.category} onChange={set("category")} className={inputCls}>{cats.map((c) => <option key={c}>{c}</option>)}</select></div>
+            <div className="sm:col-span-2"><label htmlFor="mb_subtype" className={labelCls}>Type of submission *</label><select id="mb_subtype" value={form.submission_type} onChange={set("submission_type")} className={inputCls}>{subTypes.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div><label htmlFor="mb_date" className={labelCls}>Bill date</label><input id="mb_date" type="date" value={form.bill_date} onChange={set("bill_date")} className={inputCls} /></div>
             <div className="sm:col-span-2"><label htmlFor="mb_number" className={labelCls}>Bill / invoice number (leave blank if the receipt has none)</label><input id="mb_number" value={form.bill_number} onChange={set("bill_number")} className={inputCls} /></div>
           </div>
