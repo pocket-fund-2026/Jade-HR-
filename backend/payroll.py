@@ -863,10 +863,18 @@ def _apply_weekly_off_earning_rule(rows: list[dict]) -> None:
         week_rows = [by_date[wd] for wd in week_days if wd in by_date]
         if not week_rows or any(r["status"] == "future" for r in week_rows):
             continue
-        if all(r["status"] == "leave" and r.get("leave_type") in _PAID_LEAVE_LIKE_TYPES for r in week_rows):
+        # Paid Leave and company holidays never break the week (2026-11-15 Kailash Deepak: Diwali 9-10 Nov + PL 11-14
+        # Nov left the Sunday forfeited; 2026-11-22 Nuha Dhorajiwala / Vijay Shankar: 4 PL + 2 worked days). A week with
+        # no unexplained absence (every day present / WFH / holiday / approved PL) earns the off. Pure PL + holiday weeks
+        # read as Paid Leave, like the all-PL case; a week that also has worked days stays a normal paid weekoff.
+        pl_like = [r["status"] == "leave" and r.get("leave_type") in _PAID_LEAVE_LIKE_TYPES for r in week_rows]
+        accounted = [pl or r["status"] in ("present", "wfh", "holiday") for r, pl in zip(week_rows, pl_like)]
+        if all(pl_like) or (all(accounted) and any(pl_like) and not any(r["status"] in ("present", "wfh") for r in week_rows)):
             row["status"] = "leave"
             row["leave_type"] = "paid"
             row["late"] = False
+        elif all(accounted) and any(pl_like):
+            continue
         elif sum(1 for r in week_rows if r["status"] in ("present", "wfh", "holiday")) >= 3:
             # A company holiday (Diwali, a closed day) is a day the company gave off, so it
             # counts as attended towards earning the week's off. Without this, a week

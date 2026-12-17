@@ -1314,8 +1314,7 @@ def _pl_coverage_warning(leave_request: dict) -> str | None:
 @router.put("/leave-requests/{request_id}/withdraw")
 def withdraw_approved_leave(request_id: str, body: LeaveResolve, user: dict = Depends(require_permission("leave.manage"))):
     """HR takes back an APPROVED leave (applied by mistake, wrong date, wrong type) without a developer. It becomes
-    'rejected' with the reason, the Paid Leave ledger and attendance recompute from it, and the step is logged. Comp-Off
-    is not withdrawn here (its balance was consumed). If the pay cycle has already closed, the response says so: the
+    'rejected' with the reason, the Paid Leave ledger and attendance recompute from it, and the step is logged. A withdrawn Comp-Off leave puts its credit back. If the pay cycle has already closed, the response says so: the
     difference is settled as an arrear by Accounts."""
     reason = (body.admin_note or "").strip()
     if len(reason) < 5:
@@ -1325,14 +1324,25 @@ def withdraw_approved_leave(request_id: str, body: LeaveResolve, user: dict = De
         raise HTTPException(status_code=404, detail="Leave request not found")
     if leave_request["status"] != "approved":
         raise HTTPException(status_code=409, detail="Only an approved leave can be withdrawn")
-    if leave_request["leave_type"] == "comp_off":
-        raise HTTPException(status_code=400, detail="Comp-Off leave cannot be withdrawn here: its balance was already used")
     done = supabase.table("hr_leave_requests").update({
         "status": "rejected", "admin_note": f"Withdrawn by HR: {reason}", "resolved_by": user["id"],
         "resolved_at": datetime.now(timezone.utc).isoformat(),
     }).eq("id", request_id).eq("status", "approved").execute()
     if not done.data:
         raise HTTPException(status_code=409, detail="Leave request was changed by someone else; reload and retry")
+    restored = 0
+    if leave_request["leave_type"] == "comp_off":
+        # The employee worked the day after all (Laki Gupta, 1 Dec 2026): the Comp-Off credit it consumed goes back to
+        # their balance with its original earned/expiry dates. An already-expired credit is marked expired, not revived.
+        used = (supabase.table("hr_comp_off_ledger").select("id,expiry_date")
+                .eq("used_in_leave_request_id", request_id).execute().data) or []
+        today_iso = datetime.now(IST).date().isoformat()
+        for row in used:
+            supabase.table("hr_comp_off_ledger").update({
+                "status": "available" if row["expiry_date"] >= today_iso else "expired",
+                "used_in_leave_request_id": None,
+            }).eq("id", row["id"]).execute()
+            restored += 1
     record_step(
         "leave", request_id, "withdraw", user, employee_id=leave_request["employee_id"],
         basis={"leave_type": leave_request["leave_type"], "start": leave_request["start_date"], "end": leave_request["end_date"]},
@@ -1340,7 +1350,7 @@ def withdraw_approved_leave(request_id: str, body: LeaveResolve, user: dict = De
     )
     from arrears_calc import pay_period_for_date, period_bounds
     closed = period_bounds(*pay_period_for_date(date.fromisoformat(leave_request["start_date"])))[1] < date.today()
-    return {"ok": True, "closed_cycle": closed,
+    return {"ok": True, "closed_cycle": closed, "comp_off_restored": restored,
             "note": "That pay cycle has already closed: if salary was paid on the old leave, Accounts settles the difference as an arrear." if closed else None}
 
 

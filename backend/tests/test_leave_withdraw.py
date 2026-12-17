@@ -43,10 +43,19 @@ def test_reason_required_and_only_approved(monkeypatch):
     assert e.value.status_code == 409
 
 
-def test_comp_off_not_withdrawable(monkeypatch):
-    with pytest.raises(HTTPException) as e:
-        run(mk(typ="comp_off"), monkeypatch)
-    assert e.value.status_code == 400
+def test_comp_off_withdraw_restores_the_credit(monkeypatch):
+    db = mk(typ="comp_off")
+    db.tables["hr_comp_off_ledger"] = [
+        {"id": "C1", "employee_id": "e1", "units": 1.0, "status": "used", "used_in_leave_request_id": "L1",
+         "expiry_date": (date.today() + timedelta(days=30)).isoformat()},
+        {"id": "C2", "employee_id": "e1", "units": 1.0, "status": "used", "used_in_leave_request_id": "OTHER",
+         "expiry_date": (date.today() + timedelta(days=30)).isoformat()},
+    ]
+    out = run(db, monkeypatch)
+    c1, c2 = db.tables["hr_comp_off_ledger"]
+    assert out["comp_off_restored"] == 1
+    assert c1["status"] == "available" and c1["used_in_leave_request_id"] is None
+    assert c2["status"] == "used" and c2["used_in_leave_request_id"] == "OTHER"
 
 
 def test_closed_cycle_is_reported(monkeypatch):
