@@ -1,6 +1,7 @@
 import { Receipt } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { BillGuideModal } from "../components/BillGuide.jsx";
 import EmptyState from "../components/EmptyState.jsx";
 import StampBadge from "../components/StampBadge.jsx";
 import api from "../lib/api.js";
@@ -27,6 +28,7 @@ export default function MyBills() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [guide, setGuide] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const load = () => {
@@ -57,12 +59,14 @@ export default function MyBills() {
         <div>
           <h2 className="font-display text-2xl text-ink mb-1">My reimbursements</h2>
           <p className="text-sm text-ink/70">Submit a bill for HR to review and approve, then follow it here.</p>
+          <button type="button" onClick={() => setGuide(true)} className="text-xs text-jade-700 underline mt-1">How bill submission works</button>
         </div>
         <button type="button" onClick={() => { setOpen(true); setNotice(""); }}
           className="flex items-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-jade-700 transition-colors shrink-0">
           <Receipt size={14} /> Submit a bill
         </button>
       </div>
+      {guide && <BillGuideModal onClose={() => setGuide(false)} onDone={() => setGuide(false)} />}
       {notice && <p className="text-sm text-jade-700 border-l-2 border-jade-500 pl-2.5 py-0.5 mb-4">{notice}</p>}
 
       {open && (

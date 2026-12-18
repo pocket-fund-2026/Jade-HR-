@@ -5,6 +5,7 @@ import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
 
+import { BillGuideModal } from "../../components/BillGuide.jsx";
 import EmptyState from "../../components/EmptyState.jsx";
 const STATUSES = [
   ["", "All"], ["pending_verification", "To verify"], ["verified", "With HOD"], ["hod_approved", "To approve"], ["approved", "To pay"],
@@ -303,6 +304,7 @@ function Reconciliation() {
 }
 
 export default function Invoices() {
+  const [guide, setGuide] = useState(false);
   const { can } = useAuth();
   const [view, setView] = useState("list"); // list | reconcile
   const [status, setStatus] = useState("");
@@ -333,12 +335,14 @@ export default function Invoices() {
 
   return (
     <div>
+      {guide && <BillGuideModal onClose={() => setGuide(false)} onDone={() => setGuide(false)} />}
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="font-display text-2xl text-ink">Invoices</h2>
           <p className="text-xs text-ink/70 mt-0.5">Vendor invoices: verified automatically, then approved and paid.</p>
         </div>
         <div className="flex items-center gap-4">
+          <button onClick={() => setGuide(true)} className="text-xs text-jade-700 underline">How bill submission works</button>
           {can("invoices.reconcile") && <button onClick={() => setView("reconcile")} className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-ledger-700">Reconcile with bank</button>}
           <a href="/invoices/submit" target="_blank" rel="noreferrer" className="text-xs text-jade-600 underline">Open vendor submission link ↗</a>
         </div>

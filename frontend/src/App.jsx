@@ -7,6 +7,7 @@ import api from "./lib/api.js";
 import MatrixLoader from "./components/MatrixLoader.jsx";
 import CelebrationPopup from "./components/CelebrationPopup.jsx";
 import TrainingPopup from "./components/TrainingPopup.jsx";
+import BillGuidePopup from "./components/BillGuide.jsx";
 import SafeBoundary from "./components/SafeBoundary.jsx";
 import Login from "./pages/Login.jsx";
 import { ForgotPassword, ResetPassword } from "./pages/PasswordRecovery.jsx";
@@ -229,6 +230,7 @@ function Protected({ roles, children }) {
       {children}
       <SafeBoundary name="celebrations"><CelebrationPopup /></SafeBoundary>
       <SafeBoundary name="training-popup"><TrainingPopup /></SafeBoundary>
+      <SafeBoundary name="bill-guide"><BillGuidePopup /></SafeBoundary>
       <SafeBoundary name="quiz-score"><QuizScorePopup policyAck={policyAck} reloadPolicyAck={reloadPolicyAck} /></SafeBoundary>
     </>
   );
