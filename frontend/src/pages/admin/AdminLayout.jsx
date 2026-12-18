@@ -16,6 +16,7 @@ import SearchableSelects from "../../components/SearchableSelects.jsx";
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
 import useTeamPending from "../../lib/useTeamPending.js";
+import { useAppBadge } from "../../lib/appBadge.js";
 import { canSeeHrTasks } from "../../lib/hrTasksAccess.js";
 import { REPORT_CATEGORIES } from "../../lib/reportsCatalog.js";
 
@@ -446,6 +447,7 @@ export default function AdminLayout() {
     marketVisits: pendingMarketVisits.length, loans: pendingLoans.length,
     careers: pendingCareers.length, accessRevoke: pendingAccessRevoke.length,
   };
+  useAppBadge(Object.values(pendingCounts).reduce((n, v) => n + v, 0) + (pendingTeam.leave || 0) + (pendingTeam.disputes || 0) + (pendingTeam.visits || 0) + (pendingTeam.absence || 0) + (pendingTeam.exits || 0));
   const pendingByType = useMemo(() => ({
     leave: pendingLeave, disputes: pendingDisputes, payslipApprovals: pendingPayslipApprovals,
     onboarding: pendingOnboarding, workAbsence: pendingWorkAbsence, wfh: pendingWfh,

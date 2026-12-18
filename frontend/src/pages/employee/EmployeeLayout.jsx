@@ -11,6 +11,7 @@ import SafeBoundary from "../../components/SafeBoundary.jsx";
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
 import useTeamPending from "../../lib/useTeamPending.js";
+import { useAppBadge } from "../../lib/appBadge.js";
 
 const POLL_MS = 25000;
 const TEAM_PATHS = ["/employee/my-team", "/employee/team-leave", "/employee/team-wfh", "/employee/team-disputes", "/employee/team-market-visits", "/employee/team-absence", "/employee/team-exits"];
@@ -56,6 +57,7 @@ export default function EmployeeLayout() {
   const { pendingTeam, overdueLeave, refetchPendingCount } = useTeamPending(!!user?.is_leave_approver);
 
   const teamTotal = pendingTeam.leave + pendingTeam.disputes + pendingTeam.visits + (pendingTeam.absence || 0) + (pendingTeam.exits || 0);
+  useAppBadge(user?.is_leave_approver ? teamTotal : 0);
   const inTeam = TEAM_PATHS.some((p) => location.pathname.startsWith(p));
 
   return (
