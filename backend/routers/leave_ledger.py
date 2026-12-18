@@ -26,12 +26,14 @@ def all_balances(
         "hr_employees", "id,employee_code,first_name,last_name,location,department,is_active,role", ("id",),
         lambda q: q if status == "both" else q.eq("is_active", status == "active"),
     )
-    emps = [e for e in emps if e.get("role") == "employee"]
     if pl_engine.engine_active():
         sims = pl_engine.simulate_for(None, today)
         balances = {e["id"]: round(float((sims.get(e["id"]) or {}).get("balance", 0.0)), 2) for e in emps}
+        # HR / Accounts staff (e.g. Head - Audit) have leave too; only shared console logins with nothing on the ledger are left out.
+        emps = [e for e in emps if e.get("role") == "employee" or balances.get(e["id"])]
     else:
         full = {e["id"]: e for e in fetch_all_paged("hr_employees", "*", ("id",), lambda q: q)}
+        emps = [e for e in emps if e.get("role") == "employee"]
         balances = {e["id"]: paid_leave_balance_as_of(full[e["id"]], today) for e in emps if e["id"] in full}
     rows = [{
         "id": e["id"], "employee_code": e["employee_code"], "name": f"{e['first_name']} {e.get('last_name') or ''}".strip(),
@@ -258,9 +260,9 @@ def leave_ledger_report_all(
         "hr_employees", "id,employee_code,first_name,last_name,location,is_active,role", ("id",),
         lambda q: q if status == "both" else q.eq("is_active", status == "active"),
     )
-    emps = [e for e in emps if e.get("role") == "employee"]
     horizon = min(date(year, 12, 31), datetime.now(timezone.utc).date())
     sims = pl_engine.simulate_for([e["id"] for e in emps], horizon)
+    # HR / Accounts staff are included when they have anything on the ledger; shared console logins drop out below (empty).
     out = []
     for e in sorted(emps, key=lambda x: (x["first_name"] or "").lower()):
         sim = sims.get(e["id"])
