@@ -950,7 +950,7 @@ function EmployeePayslipBreakdown({ employeeId }) {
       ) : (
         <>
           {authUser?.role === "accounts" && <DeductionOverridePanel employeeId={employeeId} year={year} month={month} summary={summary} onChanged={() => setReload((n) => n + 1)} />}
-          {["14570", "14456", "jadehr", "nehal"].includes(String(authUser?.employee_code)) && <AttendanceEditPanel employeeId={employeeId} summary={summary} onChanged={() => setReload((n) => n + 1)} />}
+          {["14570", "14456", "jadehr", "nehal", "14591", "14271"].includes(String(authUser?.employee_code)) && <AttendanceEditPanel employeeId={employeeId} summary={summary} onChanged={() => setReload((n) => n + 1)} />}
           <PayslipDetail summary={summary} />
         </>
       )}

@@ -1198,18 +1198,44 @@ def _attendance_for_range(employee: dict, from_date: date, to_date: date) -> lis
     return compute_attendance_for_range(employee, from_date, to_date, punches, overrides, leaves, holidays, wfh_days=wfh_days)
 
 
+def _dispute_iso(day: str, t, next_day: bool = False) -> str | None:
+    """'10:08:00' on a date -> ISO with the IST offset, which is what every screen's time formatter reads."""
+    if not t:
+        return None
+    t = str(t)
+    if "T" in t:
+        return t
+    from datetime import date as _d, timedelta as _td
+    dd = _d.fromisoformat(day[:10]) + (_td(days=1) if next_day else _td(0))
+    return f"{dd.isoformat()}T{t[:8]}+05:30"
+
+
+def _hours_between(a_iso: str | None, b_iso: str | None) -> float:
+    if not a_iso or not b_iso:
+        return 0.0
+    from datetime import datetime as _dt
+    h = (_dt.fromisoformat(b_iso) - _dt.fromisoformat(a_iso)).total_seconds() / 3600
+    return round(h, 2) if h > 0 else 0.0
+
+
 def _overlay_late_dispute_days(employee_id: str, daily: list[dict]) -> list[dict]:
     """DISPLAY ONLY. A dispute filed after its pay cycle closed is paid as an arrear and writes no attendance
-    override (the closed cycle stays untouched), so the day kept reading "absent" with no times. For the
-    employee's attendance view, show such an approved day as it was approved. Payroll and the
-    arrear maths never go through here."""
+    override (the closed cycle stays untouched), so the day kept reading "absent" / with the wrong punch and no
+    times. For the attendance view, show such an approved day as it was approved: the approved in/out times
+    (they replace a missing or wrong punch), the hours they give, and Present / Half day as approved.
+    Payroll and the arrear maths never go through here."""
     if not daily:
         return daily
     try:
         from routers.disputes import dispute_goes_to_arrears
-        rows = (supabase.table("hr_attendance_disputes").select("id,date,claimed_in,claimed_out,created_at,reason")
-                .eq("employee_id", employee_id).eq("status", "approved")
-                .gte("date", daily[0]["date"]).lte("date", daily[-1]["date"]).execute().data or [])
+        def _fetch(cols):
+            return (supabase.table("hr_attendance_disputes").select(cols)
+                    .eq("employee_id", employee_id).eq("status", "approved")
+                    .gte("date", daily[0]["date"]).lte("date", daily[-1]["date"]).execute().data or [])
+        try:
+            rows = _fetch("id,date,claimed_in,claimed_out,claimed_out_date,created_at,reason")
+        except Exception:  # claimed_out_date column not on this database yet
+            rows = _fetch("id,date,claimed_in,claimed_out,created_at,reason")
         rows = [r for r in rows if dispute_goes_to_arrears(r)]
         if not rows:
             return daily
@@ -1221,14 +1247,29 @@ def _overlay_late_dispute_days(employee_id: str, daily: list[dict]) -> list[dict
         for d in daily:
             r = by_day.get(str(d["date"])[:10])
             a = act_by.get(r["id"]) if r else None
-            if a and a.get("status_override") in ("present", "half_day", "weekoff") and d.get("status") == "absent":
-                note = ("Approved as a weekly off after the pay cycle closed; no arrear is raised for this, Accounts to check by hand"
-                        if a["status_override"] == "weekoff" else "Approved after the pay cycle closed; paid as an arrear")
-                d = {**d, "status": a["status_override"], "late_dispute_approved": True, "late_dispute_note": note}
-                if a.get("first_in") and not d.get("first_in"):
-                    d["first_in"] = a["first_in"]
-                if a.get("last_out") and not d.get("last_out"):
-                    d["last_out"] = a["last_out"]
+            if r:
+                day = str(d["date"])[:10]
+                so = (a or {}).get("status_override")
+                new = dict(d)
+                fi = _dispute_iso(day, (a or {}).get("first_in") or r.get("claimed_in"))
+                lo_raw = (a or {}).get("last_out") or r.get("claimed_out")
+                nxt = bool(r.get("claimed_out_date")) and str(r["claimed_out_date"])[:10] > day
+                lo = _dispute_iso(day, lo_raw, nxt)
+                if so in ("present", "half_day", "weekoff") and d.get("status") in ("absent", "half_day", "present"):
+                    note = ("Approved as a weekly off after the pay cycle closed; no arrear is raised for this, Accounts to check by hand"
+                            if so == "weekoff" else "Approved after the pay cycle closed; paid as an arrear")
+                    new.update({"status": so, "late_dispute_approved": True, "late_dispute_note": note})
+                if so != "weekoff":
+                    # The approved times win over a missing or wrong punch.
+                    if fi:
+                        new["first_in"] = fi
+                    if lo:
+                        new["last_out"] = lo
+                    if fi and lo:
+                        new["hours_worked"] = _hours_between(fi, lo)
+                        new["late"] = False
+                    new["late_dispute_approved"] = True
+                d = new
             out.append(d)
         return out
     except Exception:

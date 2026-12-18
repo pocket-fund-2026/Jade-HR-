@@ -45,13 +45,37 @@ def _attach_disputes(results: list[dict], start: date, end: date) -> None:
     for r in sorted(rows, key=lambda r: r.get("created_at") or ""):
         by_key[(r["employee_id"], str(r["date"])[:10])] = {
             "status": r["status"], "issue_type": r.get("issue_type"),
-            "claimed_in": r.get("claimed_in"), "claimed_out": r.get("claimed_out"),
+            "claimed_in": r.get("claimed_in"), "claimed_out": r.get("claimed_out"), "created_at": r.get("created_at"),
         }
     for res in results:
         for d in res.get("daily") or []:
             disp = by_key.get((res["employee_id"], d["date"]))
             if disp:
                 d["dispute"] = disp
+                _show_approved_times(d, disp)
+
+
+def _show_approved_times(d: dict, disp: dict) -> None:
+    """DISPLAY ONLY. An approved dispute filed after its pay cycle closed is paid as an arrear and never writes
+    attendance, so the sheet showed the wrong punch or none. Show the approved in/out times and the hours they give.
+    Status, late marks and paid-day counts are untouched (the arrear already pays the day)."""
+    try:
+        if disp.get("status") != "approved":
+            return
+        from routers.disputes import dispute_goes_to_arrears
+        from routers.payroll import _dispute_iso, _hours_between
+        if not dispute_goes_to_arrears({"date": d["date"], "created_at": disp.get("created_at")}):
+            return
+        fi = _dispute_iso(d["date"], disp.get("claimed_in"))
+        lo = _dispute_iso(d["date"], disp.get("claimed_out"))
+        if fi:
+            d["first_in"] = fi
+        if lo:
+            d["last_out"] = lo
+        if fi and lo:
+            d["hours_worked"] = _hours_between(fi, lo)
+    except Exception:
+        logger.exception("could not show approved dispute times")
 
 
 def _attach_manual_remarks(results: list[dict], start: date, end: date) -> None:

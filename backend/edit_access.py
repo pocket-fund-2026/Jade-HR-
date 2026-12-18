@@ -5,7 +5,10 @@ from fastapi import Depends, HTTPException
 
 from auth import get_current_user
 
-ATTENDANCE_EDITOR_CODES = {"14570", "14456", "jadehr", "nehal"}
+# 18 Dec 2026: Laki (14591) and Jagdish (14271), the HR team, get the full day popup back (status, times, PL, Comp-Off).
+ATTENDANCE_EDITOR_CODES = {"14570", "14456", "jadehr", "nehal", "14591", "14271"}
+# The before/after edit log stays with the original four.
+EDIT_LOG_VIEWER_CODES = {"14570", "14456", "jadehr", "nehal"}
 # Workflows only these people may read in the log (they carry before/after values).
 RESTRICTED_LOG_WORKFLOWS = ("attendance_override", "salary_edit")
 
@@ -17,7 +20,7 @@ def is_attendance_editor(user: dict) -> bool:
 
 
 def is_edit_log_viewer(user: dict) -> bool:
-    return str((user or {}).get("employee_code")) in ATTENDANCE_EDITOR_CODES
+    return str((user or {}).get("employee_code")) in EDIT_LOG_VIEWER_CODES
 
 
 def require_edit_log_viewer(user: dict = Depends(get_current_user)) -> dict:
