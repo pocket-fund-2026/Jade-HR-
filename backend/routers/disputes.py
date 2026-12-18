@@ -864,7 +864,8 @@ def settle_team_dispute(dispute_id: str, body: DisputeResolve, user: dict = Depe
     return _settle(dispute_id, body, user, "manager", set(my_report_ids(user)))
 
 
-def require_attendance_editor(admin: dict = Depends(require_permission("disputes.manage"))):
+def require_attendance_editor(admin: dict = Depends(get_current_user)):
+    # The named list is the whole rule; disputes.manage is not also needed (Rushikesh is listed without it).
     if not is_edit_log_viewer(admin):
         raise HTTPException(status_code=403, detail="Only Rushikesh, Nimit, the jadehr account and Nehal can edit attendance.")
     return admin

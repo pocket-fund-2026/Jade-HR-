@@ -11,6 +11,7 @@ from idempotency import find_recent_duplicate
 from auth import get_current_user, my_report_ids, require_permission, user_can, ensure_applications_open
 from database import drop_inactive, maybe_single_data, supabase
 from paging import fetch_all_paged
+from edit_access import is_attendance_editor
 from workflow_log import record_step
 from config import IST
 from models import AbsenceUpload, CompOffGrant, LeaveRequestCreate, LeaveResolve
@@ -530,7 +531,7 @@ def create_leave_request(body: LeaveRequestCreate, user: dict = Depends(get_curr
 
     filed_by_hr = body.employee_id is not None and body.employee_id != user["id"]
     if filed_by_hr:
-        if not user_can(user, "leave.manage"):
+        if not (user_can(user, "leave.manage") or is_attendance_editor(user)):
             raise HTTPException(status_code=403, detail="Not authorized to file a leave request for another employee")
         target_resp = supabase.table("hr_employees").select("*").eq("id", body.employee_id).maybe_single().execute()
         target = maybe_single_data(target_resp)
@@ -1183,7 +1184,7 @@ def my_team_members(user: dict = Depends(get_current_user)):
 
 
 def _is_leave_approver(user: dict, leave_request: dict) -> bool:
-    if user_can(user, "leave.manage"):
+    if user_can(user, "leave.manage") or is_attendance_editor(user):
         return True
     employee_resp = (
         supabase.table("hr_employees").select("leave_approver_id").eq("id", leave_request["employee_id"]).maybe_single().execute()
@@ -1373,8 +1374,15 @@ def list_comp_off_ledger(employee_id: str, user: dict = Depends(require_permissi
     return resp.data
 
 
+def require_comp_off_granter(user: dict = Depends(get_current_user)) -> dict:
+    """Comp-Off permission holders, plus the named attendance editors (the Attendance Sheet popup grants it)."""
+    if not (user_can(user, "employees.manage", "policy.manage", "comp_off.manage") or is_attendance_editor(user)):
+        raise HTTPException(status_code=403, detail="Not authorized to grant Comp-Off")
+    return user
+
+
 @router.post("/comp-off/grant")
-def grant_comp_off(body: CompOffGrant, user: dict = Depends(require_permission("employees.manage", "policy.manage", "comp_off.manage"))):
+def grant_comp_off(body: CompOffGrant, user: dict = Depends(require_comp_off_granter)):
     """HR granting a Comp-Off by hand — for the cases the punch data can't
     see on its own (a holiday worked from home, an HOD-confirmed day, a
     correction). Automatic issuance off the punch data now also exists

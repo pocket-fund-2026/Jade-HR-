@@ -42,7 +42,7 @@ function cellTitle(d) {
 
 function EditCellModal({ employee, day, onClose, onSaved, onReload, canCorrect }) {
   const { can } = useAuth();
-  const canGrantCompOff = can("employees.manage", "policy.manage", "comp_off.manage");
+  const canGrantCompOff = canCorrect || can("employees.manage", "policy.manage", "comp_off.manage");
   const [grantHours, setGrantHours] = useState(day.hours_worked > 0 ? String(Math.round(day.hours_worked * 100) / 100) : "");
   const [grantBusy, setGrantBusy] = useState(false);
   const [grantMsg, setGrantMsg] = useState("");
@@ -161,8 +161,8 @@ function EditCellModal({ employee, day, onClose, onSaved, onReload, canCorrect }
               <option value="present">Present</option>
               <option value="half_day">Half day</option>
               <option value="absent">Absent</option>
-              {can("leave.manage") && <option value="comp_off">Comp-Off (uses their comp-off balance)</option>}
-              {can("leave.manage") && <option value="pl">Adjust with PL (uses their paid-leave balance)</option>}
+              {(canCorrect || can("leave.manage")) && <option value="comp_off">Comp-Off (uses their comp-off balance)</option>}
+              {(canCorrect || can("leave.manage")) && <option value="pl">Adjust with PL (uses their paid-leave balance)</option>}
             </select>
           </div>
           {statusOverride === "present" && (
@@ -262,7 +262,7 @@ const SUMMARY_COLS = [
 export default function AttendanceReport() {
   const { can, user: authUser } = useAuth();
   // Only Rushikesh, Nimit, the jadehr account and Nehal may edit attendance (server enforces the same list).
-  const canEdit = can("disputes.manage") && ["14570", "14456", "jadehr", "nehal"].includes(String(authUser?.employee_code));
+  const canEdit = ["14570", "14456", "jadehr", "nehal"].includes(String(authUser?.employee_code));
   const [year, month, setPeriod] = usePayMonth();
   const [mode, setMode] = useState("month"); // "month" | "range"
   const [rangeFrom, setRangeFrom] = useState("");

@@ -10,6 +10,12 @@ ATTENDANCE_EDITOR_CODES = {"14570", "14456", "jadehr", "nehal"}
 RESTRICTED_LOG_WORKFLOWS = ("attendance_override", "salary_edit")
 
 
+def is_attendance_editor(user: dict) -> bool:
+    """True for the four named logins, whatever role permissions they hold (Rushikesh's disputes/leave
+    permissions are off, yet he is an allowed editor: the Attendance Sheet popup must work for him)."""
+    return str((user or {}).get("employee_code")) in ATTENDANCE_EDITOR_CODES
+
+
 def is_edit_log_viewer(user: dict) -> bool:
     return str((user or {}).get("employee_code")) in ATTENDANCE_EDITOR_CODES
 
