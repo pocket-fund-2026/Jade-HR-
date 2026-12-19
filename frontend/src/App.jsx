@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./lib/auth.jsx";
@@ -16,6 +16,28 @@ import Onboarding from "./pages/Onboarding.jsx";
 import InvoiceSubmit from "./pages/InvoiceSubmit.jsx";
 import InvoiceSignoff from "./pages/InvoiceSignoff.jsx";
 import Setup from "./pages/Setup.jsx";
+import ExitInterviewModal from "./components/ExitInterviewModal.jsx";
+
+// From the last working day, an employee with an open exit cannot use the app
+// until the JADE exit form is submitted. Fails open: if the status call errors,
+// the app renders normally rather than locking anyone out on a network blip.
+function ExitFormGate({ children }) {
+  const [status, setStatus] = useState(null);
+  const load = () => api.get("/api/me/exit-interview").then((r) => setStatus(r.data)).catch(() => setStatus({}));
+  useEffect(() => { load(); }, []);
+  if (status?.mandatory_now) {
+    return (
+      <ExitInterviewModal
+        mandatory
+        existing={status.interview}
+        employeeCode={status.employee_code}
+        lastWorkingDay={status.last_working_day}
+        onSubmitted={load}
+      />
+    );
+  }
+  return children;
+}
 
 // Shown exactly once, ever, per policy version, after a successful login,
 // surfacing the score from their last policy-quiz attempt — separate from
@@ -227,14 +249,14 @@ function Protected({ roles, children }) {
   // themselves, which is the only thing that flips it.
   if (!user.password_changed_by_employee) return <ChangePasswordGate />;
   return (
-    <>
+    <ExitFormGate>
       {children}
       <SafeBoundary name="celebrations"><CelebrationPopup /></SafeBoundary>
       <SafeBoundary name="training-popup"><TrainingPopup /></SafeBoundary>
       <SafeBoundary name="bill-guide"><BillGuidePopup /></SafeBoundary>
       <SafeBoundary name="app-install"><ManagerAppPrompt /></SafeBoundary>
       <SafeBoundary name="quiz-score"><QuizScorePopup policyAck={policyAck} reloadPolicyAck={reloadPolicyAck} /></SafeBoundary>
-    </>
+    </ExitFormGate>
   );
 }
 

@@ -23,6 +23,7 @@ paper form's original 9.
 import hashlib
 import hmac
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -784,6 +785,10 @@ def finalize_exit(exit_id: str, user: dict = Depends(require_permission("exit.ma
     ]
     if not items or any(i["status"] != "completed" for i in items):
         raise HTTPException(status_code=409, detail="Every department must be marked Completed before finalizing")
+    # The leaver's exit form is part of the settlement: it is mandatory, so the
+    # exit cannot be closed until they have submitted it.
+    if not maybe_single_data(supabase.table("hr_exit_interviews").select("id").eq("exit_id", exit_id).maybe_single().execute()):
+        raise HTTPException(status_code=409, detail="The employee has not submitted their exit form yet. It is mandatory and must be in before the exit is finalized.")
 
     now = datetime.now(timezone.utc).isoformat()
     supabase.table("hr_exit_records").update({
@@ -819,6 +824,10 @@ def _upsert_interview(exit_id: str, body: ExitInterviewSubmit, submitted_by: str
     return resp.data[0]
 
 
+def _ist_today() -> str:
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+
+
 def _open_exit_for(employee_id: str) -> dict | None:
     resp = (
         supabase.table("hr_exit_records")
@@ -850,13 +859,18 @@ def my_exit_interview(user: dict = Depends(get_current_user)):
     interview = maybe_single_data(
         supabase.table("hr_exit_interviews").select("*").eq("exit_id", record["id"]).maybe_single().execute()
     )
+    emp = _employee_brief(user["id"])
+    due = _ist_today() >= str(record["last_working_day"])[:10]
     return {
         "has_exit": True,
         "exit_id": record["id"],
         "resignation_date": record["resignation_date"],
         "last_working_day": record["last_working_day"],
+        "employee_code": emp.get("employee_code") or "",
         "submitted": interview is not None,
         "interview": interview,
+        # From the last working day onward the form blocks the app until sent.
+        "mandatory_now": due and interview is None,
     }
 
 
@@ -868,6 +882,8 @@ def submit_my_exit_interview(body: ExitInterviewSubmit, user: dict = Depends(get
             status_code=403,
             detail="The exit interview is only available once HR has started your exit process.",
         )
+    if not body.reason_other.strip():
+        raise HTTPException(status_code=400, detail="Please tell us the single biggest reason for leaving.")
     return _upsert_interview(record["id"], body, user["id"])
 
 

@@ -580,6 +580,8 @@ export default function Dashboard() {
       {showExitInterview && (
         <ExitInterviewModal
           existing={myExit?.interview}
+          employeeCode={myExit?.employee_code}
+          lastWorkingDay={myExit?.last_working_day}
           onClose={() => setShowExitInterview(false)}
           onSubmitted={() => { setShowExitInterview(false); load(); }}
         />

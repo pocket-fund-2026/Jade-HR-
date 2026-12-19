@@ -148,19 +148,21 @@ function InterviewSection({ record }) {
       <p className="text-xs font-semibold text-ink/70 mb-3">Employee exit interview</p>
       {existing ? (
         <div className="space-y-4 text-sm text-ink/80">
-          <p><strong>Reasons for leaving:</strong> {(existing.reasons_for_leaving || []).join(", ") || "—"}{existing.reason_other ? ` (${existing.reason_other})` : ""}</p>
-          <p><strong>Role/performance feedback:</strong> {existing.role_feedback || "—"}</p>
-          <p><strong>Management/team feedback:</strong> {existing.management_feedback || "—"}</p>
-          <p><strong>Work environment feedback:</strong> {existing.work_environment_feedback || "—"}</p>
-          <p><strong>Retention insight:</strong> {existing.retention_insight || "—"}</p>
-          <p><strong>Would rejoin:</strong> {existing.would_rejoin || "—"} &nbsp; <strong>Would recommend:</strong> {existing.would_recommend || "—"}</p>
-          <p><strong>Signed:</strong> {existing.interviewee_signature || "—"}</p>
+          {(existing.reasons_for_leaving || []).length > 0 && (
+            <p><strong>Reasons for leaving (older form):</strong> {existing.reasons_for_leaving.join(", ")}</p>
+          )}
+          <p><strong>Single biggest reason for leaving:</strong> {existing.reason_other || "—"}</p>
+          <p><strong>What they would change about the way the company works, and why:</strong> {existing.retention_insight || "—"}</p>
+          <p><strong>Anything else for management:</strong> {existing.work_environment_feedback || "—"}</p>
+          {(existing.role_feedback || existing.management_feedback) && (
+            <p className="text-xs text-ink/60"><strong>Older form:</strong> role: {existing.role_feedback || "—"}; management: {existing.management_feedback || "—"}</p>
+          )}
           <p className="text-xs text-ink/50">Submitted by the employee on {formatDate(existing.submitted_at)}</p>
         </div>
       ) : (
         <p className="text-sm text-ink/70">
-          Not yet submitted. The employee fills this in from their own dashboard — an "Exit interview" prompt
-          appears there for as long as this exit is in progress.
+          Not yet submitted. The exit form is mandatory: it appears on the employee's dashboard while the exit is in
+          progress and blocks their login from the last working day until it is sent. The exit cannot be finalized without it.
         </p>
       )}
     </div>
