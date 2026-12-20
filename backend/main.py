@@ -73,15 +73,6 @@ async def _log_rejections(request, exc: HTTPException):
 
 @app.exception_handler(APIError)
 async def _db_write_refused(request, exc: APIError):
-    # 55000 = the fenced primary's write lease lapsed during failover. The
-    # database rejected the write, so nothing was saved and resubmitting is safe.
-    if getattr(exc, "code", None) == "55000":
-        logger.warning("%s %s refused during DB failover: %s", request.method, request.url.path, exc.message)
-        return JSONResponse(
-            {"detail": "The system is switching databases for a few seconds. Nothing was saved. Please try again."},
-            status_code=503,
-            headers={"Retry-After": "5"},
-        )
     logger.error("Unhandled database error on %s %s: %s", request.method, request.url.path, exc)
     return JSONResponse({"detail": "Something went wrong saving that. Please try again."}, status_code=500)
 

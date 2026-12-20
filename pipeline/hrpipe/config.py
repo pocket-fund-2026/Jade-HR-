@@ -102,8 +102,8 @@ JOBS = {
     "deploy_salary_watch": dict(
         cmd=[PY, f"{ROOT}/deploy_salary_watch.py"], slots=_every(0, 23, 5), window_min=4, gate=None, idempotent=True, alert_missed=False,
         max_attempts=1, timeout_s=240, retry_min=5, success_re=r"baseline|commit [0-9a-f]+: \d+ drops|no change|health unreadable", log=f"{LOG}/jade-hr-deploy-watch.log", enabled=not MAINTENANCE),
-    # Self-healing agent (code only): probes SmartOffice :92, office DB, HA authority, nginx, WhatsApp bridge; backfills attendance the moment
-    # SmartOffice returns; restarts nginx; one consolidated alert per state change incl. "ready for failback". Never runs failback itself.
+    # Self-healing agent (code only): probes SmartOffice :92, stale punches, the WhatsApp bridge, bills, HR email, bill approvers and the
+    # integrity agent; backfills attendance the moment SmartOffice returns; one consolidated alert per state change. Supabase is the only database.
     "ops_healer": dict(
         cmd=[PY, f"{ROOT}/ops_healer.py"], slots=_every(0, 23, 5), window_min=4, gate=None, idempotent=True, alert_missed=False,
         max_attempts=1, timeout_s=700, retry_min=5, success_re=r"ops_healer: ", log=f"{LOG}/jade-hr-ops-healer.log"),

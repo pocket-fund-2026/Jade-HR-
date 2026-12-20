@@ -1,6 +1,6 @@
 -- Who may approve vendor bills as department head (HR meeting, 16 Dec 2026): restricted to a named list,
 -- starting with the head-office (Madhu Estate, Mumbai) HODs; store managers are added later from the
--- console (Invoices > Bill approvers). Idempotent. Run on the active writer first (select active from hr_ha.control).
+-- console (Invoices > Bill approvers). Idempotent. Run on Supabase.
 alter table hr_employees add column if not exists invoice_hod boolean not null default false;
 
 -- One-time seed from the old rule (head-of-department flag or somebody's reporting manager), HQ only.

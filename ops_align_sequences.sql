@@ -1,6 +1,5 @@
 -- Raise any sequence that lags the rows already in its table (never lowers one). Prints NOTICE aligned=<n>.
--- Needed because replication copies rows from the office to Supabase but not sequence counters: while Supabase is the writer,
--- the next invoice / onboarding reference number would collide with an existing one.
+-- Safety net: if a counter ever lags its table, the next invoice / onboarding reference number would collide with an existing one.
 DO $$
 DECLARE r record; m bigint; lv bigint; called boolean; n int := 0;
 BEGIN

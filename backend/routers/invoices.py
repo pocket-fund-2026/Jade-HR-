@@ -330,7 +330,7 @@ def _hod_ids() -> set[str]:
     try:
         emps = supabase.table("hr_employees").select("id,email,is_active,invoice_hod").execute().data or []
     except Exception as e:
-        # The database in use does not have sql/112 yet (e.g. the office server after a failback). Do not take the vendor form down:
+        # The database does not have sql/112 yet. Do not take the vendor form down:
         # fall back to the head-office HODs picked by the HRMS rule that seeded the list, and say so in the log.
         log.error("hr_employees.invoice_hod is unavailable (%s): using the head-office HOD rule until sql/112 is applied", repr(e)[:200])
         return _fallback_hq_hod_ids(final)

@@ -77,6 +77,7 @@ export default function MyOnboarding() {
     );
   }
 
+  const fromRecord = submission.source === "employee_record";
   const address = [submission.address_line1, submission.address_line2, submission.address_line3, submission.address_line4]
     .filter(Boolean).join("\n");
 
@@ -84,12 +85,15 @@ export default function MyOnboarding() {
     <div>
       <h2 className="font-display text-2xl text-ink mb-1">My onboarding details</h2>
       <p className="text-xs text-ink/70 font-nums mb-6">
-        What you submitted on the joining-formalities form, submitted {new Date(submission.submitted_at).toLocaleDateString()}.
-        If anything here is wrong, let HR know so it can be corrected on your employee record.
+        {fromRecord
+          ? "These are the details HR holds on your employee record. Aadhaar, PAN and account numbers show only the last 4 digits, and your documents are kept by HR."
+          : `What you submitted on the joining-formalities form, submitted ${new Date(submission.submitted_at).toLocaleDateString()}.`}
+        {" "}If anything here is wrong, let HR know so it can be corrected on your employee record.
       </p>
 
       <div className="bg-paper rounded-sm shadow-card p-6 space-y-6">
         <DetailGroup title="Personal">
+          {fromRecord && <DetailField label="Employee code" value={submission.employee_code} />}
           <DetailField label="Full name" value={submission.full_name} />
           <DetailField label="Date of Birth" value={submission.date_of_birth} />
           <DetailField label="Mobile" value={submission.mobile} />
@@ -102,12 +106,27 @@ export default function MyOnboarding() {
           <p className="text-sm text-ink whitespace-pre-line">{address || "—"}</p>
         </div>
 
+        {(() => {
+          const current = fromRecord ? submission.current_address
+            : (submission.current_same_as_permanent ? address : [1, 2, 3, 4].map((n) => submission[`current_address_line${n}`]).filter(Boolean).join("\n"));
+          return current ? (
+            <div>
+              <h4 className="text-xs font-semibold text-ink/70 mb-2">Current address</h4>
+              <p className="text-sm text-ink whitespace-pre-line">{current}</p>
+            </div>
+          ) : null;
+        })()}
+
         <DetailGroup title="Employment">
           <DetailField label="Designation" value={submission.designation} />
           <DetailField label="Department" value={submission.department} />
           <DetailField label="Place of work" value={submission.place_of_work} />
           <DetailField label="Date of joining" value={submission.date_of_joining} />
           <DetailField label="Timings + Days" value={submission.timings_and_days} />
+          {fromRecord && <DetailField label="Company" value={submission.company} />}
+          {fromRecord && <DetailField label="Reporting manager" value={submission.reporting_manager} />}
+          {fromRecord && <DetailField label="Shift hours" value={submission.shift_hours} />}
+          {fromRecord && <DetailField label="Confirmation date" value={submission.confirmation_date} />}
         </DetailGroup>
 
         <DetailGroup title="Bank">
@@ -116,7 +135,7 @@ export default function MyOnboarding() {
           <DetailField label="IFSC" value={submission.bank_ifsc} />
         </DetailGroup>
 
-        <div>
+        {!fromRecord && <div>
           <h4 className="text-xs font-semibold text-ink/70 mb-2">Documents</h4>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-2">
             <DetailField label="Aadhar No" value={submission.aadhar_no} />
@@ -129,7 +148,16 @@ export default function MyOnboarding() {
             <DocLink label="Photo" url={submission.photo_url} />
             <DocLink label="Resume" url={submission.resume_url} />
           </div>
-        </div>
+        </div>}
+        {fromRecord && (
+          <div>
+            <h4 className="text-xs font-semibold text-ink/70 mb-2">Documents</h4>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              <DetailField label="Aadhar No" value={submission.aadhar_no} />
+              <DetailField label="PAN No" value={submission.pan_no} />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

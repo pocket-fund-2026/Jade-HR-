@@ -200,7 +200,7 @@ def bulk_import_salary(body: SalaryImportRequest, user: dict = Depends(require_p
     (hr_salary_structure) for the effective date, so payslips, PF/ESIC/PT and
     the salary reports all pick the new figures up — not just hr_employees.
 
-    Round trips are the cost here (office DB is behind a slow tunnel), so the
+    Round trips are the cost here, so the
     profiles and existing structures are read once for the whole batch and new
     structures are inserted in one call."""
     from datetime import date as _date, datetime as _dt, timezone as _tz
@@ -236,7 +236,7 @@ def bulk_import_salary(body: SalaryImportRequest, user: dict = Depends(require_p
             not_found.append(row.employee_code)
             continue
         # Plain UPDATE per row: a partial-row UPSERT trips NOT NULL checks on
-        # the insert path of ON CONFLICT (500 on the office-server Postgres).
+        # the insert path of ON CONFLICT.
         writes.append(lambda emp=emp, row=row: supabase.table("hr_employees").update({
             "basic": row.basic, "hra": row.hra, "conveyance": row.conveyance,
             "other_allowance": row.other_allowance, "incentive": row.incentive,

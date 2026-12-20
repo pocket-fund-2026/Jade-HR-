@@ -72,7 +72,7 @@ def suspicious_added_lines(wt: str) -> list[str]:
     out = sh(["git", "diff", "-U0"], wt).stdout
     return [l[1:].strip()[:160] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++") and SUSPICIOUS_ADDED.search(l)]
 
-TEST_ENV = {"PYTHONPATH": "", "HR_HA_ENABLED": "false", "SUPABASE_URL": "http://localhost/test",
+TEST_ENV = {"PYTHONPATH": "", "SUPABASE_URL": "http://localhost/test",
             "SUPABASE_SERVICE_KEY": "test-service-key", "JWT_SECRET": "test-jwt-secret"}
 ALLOWED_TOOLS = [
     "Read", "Grep", "Glob", "Edit", "Write",

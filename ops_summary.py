@@ -15,45 +15,13 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipeline"))
 
-MON_LOG = os.environ.get("HA_MON_LOG", "/var/log/hr-ha-monitor.log")
 BIO_LOG = os.environ.get("BIO_LOG", "/var/log/jade-hr-biometric-sync.log")
-STATUS = os.environ.get("HA_MON_STATUS", "/var/lib/hr-ha-monitor/status.json")
 IST = timezone(timedelta(hours=5, minutes=30))
-LABELS = {"smartoffice": "SmartOffice biometric server unreachable", "failover": "HR running on Supabase (office database out)",
-          "office": "Office database / tunnel unreachable", "lag": "Replication lag", "app": "HR app health check failed"}
+LABELS = {"smartoffice": "SmartOffice biometric server unreachable"}
 
 
 def _ts(s):
     return datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-
-
-def kinds_of(msg: str) -> set:
-    k = set()
-    if "FAILED OVER" in msg: k.add("failover")
-    if "Office database unreachable" in msg or "Cannot read Supabase" in msg or "lease is not being renewed" in msg: k.add("office")
-    if "waiting to replicate" in msg: k.add("lag")
-    if "App health check" in msg: k.add("app")
-    return k
-
-
-def monitor_episodes(lines):
-    """-> [{start, end|None, kinds:{kind}}], one episode per kind. An ALERT line lists the problems active right then: a kind
-    that appears opens an episode, a kind missing from a later ALERT closes it, RECOVERED closes all."""
-    eps, open_ = [], {}
-    for ln in lines:
-        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (ALERT|RECOVERED)\s*(.*)", ln)
-        if not m:
-            continue
-        t, what, rest = _ts(m.group(1)), m.group(2), m.group(3)
-        now_kinds = kinds_of(rest) if what == "ALERT" else set()
-        for k in list(open_):
-            if k not in now_kinds:
-                open_.pop(k)["end"] = t
-        for k in now_kinds:
-            if k not in open_:
-                open_[k] = {"start": t, "end": None, "kinds": {k}}
-                eps.append(open_[k])
-    return eps
 
 
 def smartoffice_episodes(lines):
@@ -98,13 +66,13 @@ def dur(mins):
 
 def build(episodes, now, current):
     day, week = summarize(episodes, now, 1), summarize(episodes, now, 7)
-    total_day = sum(v["count"] for k, v in day.items() if k != "lag")
+    total_day = sum(v["count"] for v in day.values())
     lines = [f"JADE HR outage summary, {now.astimezone(IST):%d %b %Y %H:%M} IST", "", "Last 24 hours:"]
-    for k in ("smartoffice", "failover", "office", "app", "lag"):
+    for k in LABELS:
         v = day.get(k)
         lines.append(f"  - {LABELS[k]}: " + (f"{v['count']}x, {dur(v['minutes'])} total, longest {dur(v['longest'])}" + (" (still ongoing)" if v["ongoing"] else "") if v else "none"))
     lines += ["", "Last 7 days:"]
-    for k in ("smartoffice", "failover", "office", "app", "lag"):
+    for k in LABELS:
         v = week.get(k)
         lines.append(f"  - {LABELS[k]}: " + (f"{v['count']}x, {dur(v['minutes'])} total" if v else "none"))
     lines += ["", "Right now: " + current]
@@ -112,22 +80,16 @@ def build(episodes, now, current):
     return subject, "\n".join(lines)
 
 
-def current_state():
-    try:
-        st = json.load(open(STATUS))
-        if st.get("problems"):
-            return "; ".join(p[:140] for p in st["problems"])
-    except (OSError, ValueError):
-        pass
-    return "all checks healthy"
+def current_state(episodes):
+    return "SmartOffice biometric pull is failing right now" if any(e["end"] is None for e in episodes) else "all checks healthy"
 
 
 def main():
     dry = "--dry-run" in sys.argv
     now = datetime.now(timezone.utc)
     read = lambda p: open(p, errors="replace").read().splitlines()[-200000:] if os.path.exists(p) else []  # noqa: E731
-    eps = monitor_episodes(read(MON_LOG)) + smartoffice_episodes(read(BIO_LOG))
-    subject, body = build(eps, now, current_state())
+    eps = smartoffice_episodes(read(BIO_LOG))
+    subject, body = build(eps, now, current_state(eps))
     if dry:
         print(subject + "\n\n" + body)
     else:

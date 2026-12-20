@@ -43,11 +43,8 @@ class _RetryingTransport(httpx.HTTPTransport):
     """Retries safe (read) requests with jittered exponential backoff and fails
     fast through a circuit breaker once the database keeps failing.
 
-    The breaker is per transport instance on purpose: in HA mode the local and
-    Supabase clients each get their own transport, so an outage on one never
-    blocks the other (a shared breaker would defeat the failover). Non-read
-    requests are never replayed, since the first attempt may have committed
-    (see ha.py), but they still count toward the breaker and respect it."""
+    Non-read requests are never replayed, since the first attempt may have
+    committed, but they still count toward the breaker and respect it."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -87,18 +84,10 @@ class _RetryingTransport(httpx.HTTPTransport):
             self.breaker.record_success()
 
 
-if os.environ.get("HR_HA_ENABLED", "false").lower() == "true":
-    from ha import HAProxy
-    supabase = HAProxy(
-        SUPABASE_URL, SUPABASE_SERVICE_KEY,
-        os.environ["HR_HA_STANDBY_URL"], os.environ["HR_HA_STANDBY_KEY"],
-        lambda: _RetryingTransport(retries=1),
-    )
-else:
-    supabase = create_client(
-        SUPABASE_URL, SUPABASE_SERVICE_KEY,
-        options=SyncClientOptions(httpx_client=httpx.Client(transport=_RetryingTransport(retries=1))),
-    )
+supabase = create_client(
+    SUPABASE_URL, SUPABASE_SERVICE_KEY,
+    options=SyncClientOptions(httpx_client=httpx.Client(transport=_RetryingTransport(retries=1))),
+)
 
 
 def maybe_single_data(resp):

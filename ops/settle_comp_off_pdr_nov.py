@@ -56,6 +56,6 @@ for s in skipped: print("  skipped:", s)
 tok = call("/api/auth/login", {"employee_code": os.environ["JADE_HR_USER"], "password": os.environ["JADE_HR_PASS"]})["access_token"]
 dry = "--apply" not in sys.argv
 print("DRY RUN" if dry else "APPLYING (batches of 4; safe to re-run)")
-for i in range(0, len(items), 4):  # each entry costs several round trips to the office database; keep a call under the 60 s limit
+for i in range(0, len(items), 4):  # each entry costs several round trips to the database; keep a call under the 60 s limit
     res = call("/api/comp-off/settle", {"items": items[i:i + 4], "dry_run": dry}, tok)
     for x in res["results"]: print(" ", x["employee_code"], "earned", x["earned"], "taken", x.get("taken"), "->", x["result"])

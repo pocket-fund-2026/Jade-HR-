@@ -30,7 +30,7 @@ def main():
     a = ap.parse_args()
     sys.path.insert(0, a.backend)
     os.environ.setdefault("SUPABASE_URL", "http://localhost/test"); os.environ.setdefault("SUPABASE_SERVICE_KEY", "x")
-    os.environ.setdefault("JWT_SECRET", "x"); os.environ.setdefault("HR_HA_ENABLED", "false")
+    os.environ.setdefault("JWT_SECRET", "x")
     import payroll as pr
     import pl_engine as pe
     url = os.environ["SUPA_DB_URL"]

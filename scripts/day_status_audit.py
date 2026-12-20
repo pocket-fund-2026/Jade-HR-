@@ -18,7 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 os.environ.setdefault("SUPABASE_URL", "http://localhost/test"); os.environ.setdefault("SUPABASE_SERVICE_KEY", "x")
-os.environ.setdefault("JWT_SECRET", "x"); os.environ.setdefault("HR_HA_ENABLED", "false")
+os.environ.setdefault("JWT_SECRET", "x")
 import payroll as pr          # noqa: E402
 import pl_engine as pe        # noqa: E402
 

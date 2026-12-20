@@ -82,7 +82,7 @@ def list_entries(
     user: dict = Depends(require_permission("leave.manage")),
 ):
     # Active/inactive is filtered through an inner join on the employee row. It used to send every matching
-    # employee id in the URL (in_ over ~190 UUIDs), which the office DB's proxy rejects: the default
+    # employee id in the URL (in_ over ~190 UUIDs), which is too long for a request: the default
     # (active) view of the Leave Ledger page failed with a 500 for everyone.
     embed = "hr_employees!hr_leave_ledger_employee_id_fkey" + ("!inner" if status != "both" else "")
     query = supabase.table("hr_leave_ledger").select(

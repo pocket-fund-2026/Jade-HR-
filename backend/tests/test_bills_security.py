@@ -269,7 +269,7 @@ def test_only_the_all_stage_logins_manage_approvers_and_changes_take_effect(env,
 
 
 def test_vendor_form_survives_a_database_without_the_invoice_hod_column(env, monkeypatch):
-    """After a failback the office DB may not have sql/112 yet: fall back to the head-office HOD rule instead of breaking the form."""
+    """If the database does not have sql/112 yet: fall back to the head-office HOD rule instead of breaking the form."""
     db, _ = env
     db.tables["hr_employees"][0]["location"] = "Madhu Estate, Mumbai"
     db.tables["hr_employees"][1]["location"] = "Madhu Estate, Mumbai"

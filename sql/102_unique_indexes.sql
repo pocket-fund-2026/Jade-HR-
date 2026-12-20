@@ -1,4 +1,4 @@
--- 102: database-level guards against double records. Run on the PRIMARY (office server) first, then on Supabase. Applied on Supabase (all three indexes exist).
+-- 102: database-level guards against double records. Applied on Supabase (all three indexes exist).
 -- Each index first checks for existing duplicates and stops with a clear message instead of half-applying.
 -- Checked against the standby on 2026-12-10: no duplicates for any of these three.
 -- NOT added: one-per-day leave/dispute rows. The live data already holds historic duplicates for those

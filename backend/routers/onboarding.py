@@ -413,6 +413,51 @@ def _sanitize_submission(submission: dict, user: dict) -> dict:
     return submission
 
 
+def _mask(value, keep: int = 4) -> str:
+    """Show only the last digits of an ID or account number on the self-view page."""
+    text = str(value or "").strip()
+    return ("•" * max(len(text) - keep, 0) + text[-keep:]) if text else ""
+
+
+def own_record_view(emp: dict, prof: dict, manager_name: str = "") -> dict:
+    """The employee's own details, shaped like an onboarding submission so the same page can show it. Pure (unit-tested).
+    Aadhaar, PAN and the bank account number are masked to the last 4; documents are held by HR; pay is never included."""
+    full_name = f"{emp.get('first_name') or ''} {emp.get('last_name') or ''}".strip()
+    hours = emp.get("standard_hours_per_day")
+    return {
+        "source": "employee_record", "submitted_at": None,
+        "employee_code": emp.get("employee_code") or "", "full_name": full_name,
+        "date_of_birth": prof.get("date_of_birth"), "mobile": emp.get("phone") or "", "emergency_contact_no": prof.get("emergency_contact_no") or "",
+        "email": emp.get("email") or prof.get("personal_email_id") or "",
+        "address_line1": prof.get("permanent_address") or "", "address_line2": "", "address_line3": "", "address_line4": "",
+        "current_address": prof.get("current_address") or "",
+        "designation": emp.get("designation") or "", "department": emp.get("department") or "", "company": prof.get("company") or "",
+        "place_of_work": emp.get("location") or "", "date_of_joining": emp.get("date_of_joining"),
+        "confirmation_date": prof.get("confirmation_date"),
+        "reporting_manager": manager_name or prof.get("reporting_to") or "",
+        "timings_and_days": prof.get("time_slot") or "", "shift_hours": f"{float(hours):g} hours a day" if hours else "",
+        "bank_name": prof.get("bank_name") or "", "bank_account_no": _mask(prof.get("bank_account_no")), "bank_ifsc": prof.get("bank_ifsc") or "",
+        "aadhar_no": _mask(prof.get("aadhar_no")), "pan_no": _mask(prof.get("pan_no")),
+    }
+
+
+def _own_record_view(employee_id: str) -> dict | None:
+    emp = maybe_single_data(supabase.table("hr_employees").select(
+        "employee_code,first_name,last_name,designation,department,location,date_of_joining,phone,email,standard_hours_per_day"
+    ).eq("id", employee_id).maybe_single().execute())
+    if not emp:
+        return None
+    prof = maybe_single_data(supabase.table("hr_employee_profile").select(
+        "date_of_birth,emergency_contact_no,personal_email_id,current_address,permanent_address,company,confirmation_date,time_slot,"
+        "bank_name,bank_account_no,bank_ifsc,aadhar_no,pan_no,reporting_to,reporting_to_id"
+    ).eq("employee_id", employee_id).maybe_single().execute()) or {}
+    manager = ""
+    if prof.get("reporting_to_id"):
+        m = maybe_single_data(supabase.table("hr_employees").select("first_name,last_name").eq("id", prof["reporting_to_id"]).maybe_single().execute())
+        manager = f"{(m or {}).get('first_name') or ''} {(m or {}).get('last_name') or ''}".strip()
+    return own_record_view(emp, prof, manager)
+
+
 @router.get("/my-submission")
 def my_submission(user: dict = Depends(get_current_user)):
     """Self-view for an employee whose onboarding form got auto-resolved (or
@@ -428,6 +473,11 @@ def my_submission(user: dict = Depends(get_current_user)):
     )
     submission = maybe_single_data(resp)
     if not submission:
+        # Almost everyone joined before the online form existed (HR 2026-12-12: "employees are unable to see their own details"),
+        # so show what HR holds on their own record instead of an empty page. Their own data only; never pay.
+        record = _own_record_view(user["id"])
+        if record:
+            return record
         raise HTTPException(status_code=404, detail="No onboarding submission on file")
     return _with_signed_urls(submission, include_salary_slips=True)
 
