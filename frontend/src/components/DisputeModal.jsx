@@ -23,6 +23,7 @@ const REASON_SUGGESTIONS = ["Biometric wasn't working", "Forgot to punch", "Was 
 const MIN_REASON_CHARS = 50;
 const LEAVE_OUTCOMES = [
   { value: "worked", label: "I worked that day", hint: "Leave is not charged and the day shows present. Needs proof, like a punch dispute." },
+  { value: "worked_half", label: "I worked half the day", hint: "That day becomes a Half Day: 0.5 Paid Leave is charged, the rest of your leave stays. Needs proof." },
   { value: "holiday", label: "It was a holiday", hint: "Leave is not charged. HR checks it against the holiday list." },
   { value: "manager_approved", label: "My manager approved my leave", hint: "The leave is recorded and charged to your Leave Ledger once your manager or HR confirms." },
   { value: "comp_off", label: "Use my comp-off for this day", hint: "One comp-off credit is used if you have one and the day is allowed." },

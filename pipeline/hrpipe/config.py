@@ -148,6 +148,11 @@ JOBS = {
         max_attempts=3, timeout_s=900, retry_min=10, success_re=r"dispute-ai: ", log=f"{LOG}/jade-hr-dispute-ai.log",
         parse=[r"dispute-ai: (?P<rejected>\d+) rejected, (?P<kept>\d+) kept for a person, (?P<failed>\d+) failed of (?P<total>\d+) new"],
         enabled=False),  # OFF (user request 2026-11-27): AI auto-rejection paused; set enabled=True to resume
+    # Reads the time shown in photos on pending disputes (advice for the reviewer only, never decides). Uses the claude CLI.
+    "dispute_photo_reader": dict(
+        cmd=[PY, f"{ROOT}/dispute_photo_reader.py"], slots=["04:40", "07:40", "10:40", "13:40"], window_min=120, gate=None, idempotent=True,
+        max_attempts=2, timeout_s=900, retry_min=10, success_re=r"dispute-photos: ", log=f"{LOG}/jade-hr-dispute-photos.log",
+        parse=[r"dispute-photos: (?P<read>\d+) read, (?P<failed>\d+) failed of (?P<total>\d+) new"]),
     # 02:30 IST = 21:00 UTC. Credits late-night comp-off (clock-out 12:30 AM or later) as soon as the night's punches are in.
     "comp_off_night": dict(
         cmd=[PY, f"{ROOT}/comp_off_accrual.py"], slots=["21:00"], window_min=240, gate=None, idempotent=True,

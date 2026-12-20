@@ -21,7 +21,7 @@ def reason_problem(reason: str | None) -> str | None:
     return None
 
 
-LEAVE_OUTCOMES = ("worked", "holiday", "manager_approved", "comp_off")
+LEAVE_OUTCOMES = ("worked", "worked_half", "holiday", "manager_approved", "comp_off")
 
 
 def leave_outcome_problem(issue_type: str, outcome: str | None) -> str | None:
@@ -29,12 +29,12 @@ def leave_outcome_problem(issue_type: str, outcome: str | None) -> str | None:
     if issue_type != "leave":
         return None
     if (outcome or "") not in LEAVE_OUTCOMES:
-        return "Say what you are asking for: I worked that day, it was a holiday, my manager approved the leave, or use my comp-off."
+        return "Say what you are asking for: I worked that day, I worked half the day, it was a holiday, my manager approved the leave, or use my comp-off."
     return None
 
 
 def needs_proof(issue_type: str, leave_outcome: str | None = None) -> bool:
-    return issue_type in PROOF_ISSUE_TYPES or (issue_type == "leave" and leave_outcome == "worked")
+    return issue_type in PROOF_ISSUE_TYPES or (issue_type == "leave" and leave_outcome in ("worked", "worked_half"))
 
 
 def proof_problem(issue_type: str, proof_kind: str | None, *, has_image: bool, has_cctv: bool, has_geotag: bool,

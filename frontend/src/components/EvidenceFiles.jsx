@@ -140,6 +140,11 @@ export function AttachmentLinks({ attachments }) {
           )}
         </a>
       ))}
+      {list.filter((a) => a.ai_check).map((a) => (
+        <p key={`ai-${a.id}`} className={`basis-full text-[11px] ${a.ai_check.status === "differs" ? "text-red-700" : a.ai_check.status === "matches" ? "text-jade-700" : "text-ink/60"}`}>
+          AI read of photo: {a.ai_check.text} <span className="text-ink/40">(a machine reading, check it by eye)</span>
+        </p>
+      ))}
     </div>
   );
 }

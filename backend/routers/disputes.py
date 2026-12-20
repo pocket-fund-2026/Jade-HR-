@@ -14,6 +14,7 @@ import dispute_policy
 import dispute_hint
 import dispute_rules
 import dispute_auto
+import dispute_photo
 import request_timeline
 import os
 from routers.market_visits import attach_movement
@@ -80,7 +81,7 @@ class CctvUploadRequest(BaseModel):
     content_type: str
 
 
-def _attach_files(rows: list[dict], include_cctv: bool) -> None:
+def _attach_files(rows: list[dict], include_cctv: bool, with_ai: bool = False) -> None:
     """Adds `attachments` (with signed links) to each dispute row. CCTV is only ever sent to the console.
     Quietly gives empty lists if sql/101 has not been applied."""
     for r in rows:
@@ -100,6 +101,12 @@ def _attach_files(rows: list[dict], include_cctv: bool) -> None:
         by.setdefault(a["dispute_id"], []).append(a)
     for r in rows:
         r["attachments"] = by.get(r["id"], [])
+        for a in r["attachments"]:
+            read = a.pop("ai_read", None)
+            a.pop("ai_read_at", None)
+            if with_ai and a.get("kind") == "image" and read is not None:     # reviewers only; the employee never sees it
+                a["ai_read"] = read
+                a["ai_check"] = dispute_photo.compare(read, r.get("claimed_in"), r.get("claimed_out"), str(r.get("date")))
 
 
 def _validate_attachment(a: AttachmentIn, user: dict) -> dict:
@@ -611,7 +618,7 @@ def list_disputes(status: str | None = Query(None), admin: dict = Depends(requir
     urls = _signed_urls([r.get("photo_path") for r in resp.data])
     for r in resp.data:
         r["photo_url"] = urls.get(r.get("photo_path"))
-    _attach_files(resp.data, include_cctv=True)
+    _attach_files(resp.data, include_cctv=True, with_ai=True)
     _attach_hints(resp.data)
     _attach_appeal_context(resp.data)
     attach_movement(resp.data)
@@ -622,7 +629,7 @@ def list_disputes(status: str | None = Query(None), admin: dict = Depends(requir
 # A pay cycle runs 23rd to 22nd. A dispute FILED after the 22nd that closes the cycle its day belongs to cannot change
 # that closed month: when it is approved, the extra pay is raised as an arrear (pending, for Accounts to approve) in the
 # pay period that is open now, and the closed month's attendance is left as it was.
-OUTCOMES_WITHOUT_ATTENDANCE_EDIT = ("manager_approved", "comp_off")
+OUTCOMES_WITHOUT_ATTENDANCE_EDIT = ("manager_approved", "comp_off", "worked_half")
 
 
 def _employee_row(employee_id: str) -> dict:
@@ -644,6 +651,12 @@ def _precheck_leave_outcome(dispute: dict) -> None:
         employee = _employee_row(dispute["employee_id"])
         if day not in DIWALI_ALL_STAFF_HOLIDAYS and day not in _comp_off_holidays(employee):
             raise HTTPException(status_code=400, detail=f"{day.isoformat()} is not on the holiday list for this employee, so it cannot be approved as a holiday. Reject it or ask for a different outcome.")
+    elif outcome == "worked_half":
+        cover = _covering_leave(dispute["employee_id"], day)
+        if not cover:
+            raise HTTPException(status_code=400, detail=f"{day.isoformat()} has no approved leave to turn into a half day. Reject it, or ask for a different outcome.")
+        if cover["leave_type"] != "paid":
+            raise HTTPException(status_code=400, detail=f"The leave on {day.isoformat()} is {cover['leave_type']}, not Paid Leave, so it cannot be changed to a half day here. A person needs to handle it.")
     elif outcome == "comp_off":
         from routers.leave import _comp_off_available, _validate_comp_off_dates
         employee = _employee_row(dispute["employee_id"])
@@ -656,6 +669,60 @@ def _leave_already_covers(employee_id: str, day: date_type) -> bool:
     rows = (supabase.table("hr_leave_requests").select("id").eq("employee_id", employee_id).eq("status", "approved")
             .lte("start_date", day.isoformat()).gte("end_date", day.isoformat()).execute().data) or []
     return bool(rows)
+
+
+def _covering_leave(employee_id: str, day: date_type) -> dict | None:
+    rows = (supabase.table("hr_leave_requests").select("*").eq("employee_id", employee_id).eq("status", "approved")
+            .lte("start_date", day.isoformat()).gte("end_date", day.isoformat()).execute().data) or []
+    return rows[0] if rows else None
+
+
+def split_leave_range(start: date_type, end: date_type, day: date_type) -> tuple[tuple | None, tuple | None]:
+    """The parts of an approved leave range [start, end] left before and after `day` once that day is taken out of it."""
+    before = (start, day - timedelta(days=1)) if start < day else None
+    after = (day + timedelta(days=1), end) if end > day else None
+    return before, after
+
+
+def _convert_day_to_half_leave(dispute: dict, day: date_type, actor: dict, who: str, note: str) -> dict:
+    """The employee worked half of a day that was approved as Paid Leave: that day becomes a Half Day leave (0.5 Paid Leave,
+    half worked) and the rest of the original leave stays as it was. New rows are written first and the original is trimmed
+    last, so a failure part-way leaves the original leave intact."""
+    cover = _covering_leave(dispute["employee_id"], day)
+    if not cover or cover["leave_type"] != "paid":
+        raise HTTPException(status_code=409, detail="The approved Paid Leave for this day changed; open the dispute again")
+    start, end = date_type.fromisoformat(str(cover["start_date"])[:10]), date_type.fromisoformat(str(cover["end_date"])[:10])
+    before, after = split_leave_range(start, end, day)
+    stamp = datetime.now(timezone.utc).isoformat()
+    common = {"employee_id": dispute["employee_id"], "status": "approved", "resolved_by": cover.get("resolved_by") or actor["id"],
+              "resolved_at": cover.get("resolved_at") or stamp, "seen_by_employee": True}
+    half_row = {**common, "leave_type": "half_day", "half_day_session": "first", "start_date": day.isoformat(), "end_date": day.isoformat(),
+                "resolved_by": actor["id"], "resolved_at": stamp,
+                "admin_note": f"Recorded from an approved leave dispute ({who}): worked half the day. Was Paid Leave request {cover['id']} ({start} to {end}). {note}",
+                "reason": f"[From dispute] {dispute.get('reason') or ''}"}
+    created = []
+    try:
+        made = supabase.table("hr_leave_requests").insert(half_row).execute().data
+        created.append(made[0]["id"])
+        if before and after:       # the day was in the middle: the original keeps the earlier part, a copy takes the later part
+            tail = {**common, "leave_type": "paid", "start_date": after[0].isoformat(), "end_date": after[1].isoformat(),
+                    "admin_note": f"Split from request {cover['id']} after a half-day dispute", "reason": cover.get("reason") or ""}
+            created.append(supabase.table("hr_leave_requests").insert(tail).execute().data[0]["id"])
+        if before:
+            supabase.table("hr_leave_requests").update({"end_date": before[1].isoformat()}).eq("id", cover["id"]).execute()
+        elif after:
+            supabase.table("hr_leave_requests").update({"start_date": after[0].isoformat()}).eq("id", cover["id"]).execute()
+        else:
+            supabase.table("hr_leave_requests").delete().eq("id", cover["id"]).execute()
+    except Exception:
+        for rid in created:
+            try:
+                supabase.table("hr_leave_requests").delete().eq("id", rid).execute()
+            except Exception:
+                pass
+        raise
+    supabase.table("hr_attendance_disputes").update({"leave_request_id": created[0]}).eq("id", dispute["id"]).execute()
+    return {"leave": "Half Day recorded (0.5 Paid Leave); the rest of the leave is unchanged", "leave_request_id": created[0]}
 
 
 def _apply_leave_outcome(dispute: dict, actor: dict, role: str, note: str) -> dict:
@@ -671,6 +738,8 @@ def _apply_leave_outcome(dispute: dict, actor: dict, role: str, note: str) -> di
         "admin_note": f"Recorded from an approved leave dispute ({who}): {note}",
         "reason": f"[From dispute] {dispute.get('reason') or ''}",
     }
+    if outcome == "worked_half":
+        return _convert_day_to_half_leave(dispute, day, actor, who, note)
     if outcome == "manager_approved":
         if _leave_already_covers(dispute["employee_id"], day):
             return {"leave": "already covered by an approved leave; nothing added"}
@@ -888,6 +957,45 @@ def hr_respond(dispute_id: str, body: HrResponse, admin: dict = Depends(require_
     return {"ok": True, "reopened": body.reopen}
 
 
+@router.get("/disputes/ai-photo-queue")
+def ai_photo_queue(limit: int = Query(20, le=50), admin: dict = Depends(require_permission("disputes.manage"))):
+    """Photos on PENDING disputes that have not been read yet, for dispute_photo_reader.py on the server. Read-only."""
+    try:
+        atts = (supabase.table("hr_dispute_attachments").select("id,dispute_id,path,content_type")
+                .eq("kind", "image").is_("ai_read", "null").order("created_at", desc=True).limit(limit * 3).execute().data) or []
+    except Exception:
+        return []   # sql/116 not applied yet
+    ids = list({a["dispute_id"] for a in atts})
+    if not ids:
+        return []
+    disputes_ = (supabase.table("hr_attendance_disputes").select("id,date,claimed_in,claimed_out,issue_type,status").in_("id", ids).execute().data) or []
+    pending = {d["id"]: d for d in disputes_ if d["status"] == "pending"}
+    atts = [a for a in atts if a["dispute_id"] in pending][:limit]
+    urls = _signed_urls([a["path"] for a in atts])
+    return [{"attachment_id": a["id"], "url": urls.get(a["path"]), "content_type": a.get("content_type"),
+             "date": str(pending[a["dispute_id"]]["date"])[:10], "claimed_in": pending[a["dispute_id"]].get("claimed_in"),
+             "claimed_out": pending[a["dispute_id"]].get("claimed_out")} for a in atts if urls.get(a["path"])]
+
+
+class AiPhotoRead(BaseModel):
+    time: str | None = None
+    date: str | None = None
+    source: str | None = None
+    confidence: float = 0.0
+    note: str = ""
+
+
+@router.post("/disputes/attachments/{attachment_id}/ai-read")
+def ai_photo_read(attachment_id: str, body: AiPhotoRead, admin: dict = Depends(require_permission("disputes.manage"))):
+    """Stores what the AI read from one dispute photo. Advice for the reviewer; changes nothing else."""
+    att = maybe_single_data(supabase.table("hr_dispute_attachments").select("id,kind,dispute_id").eq("id", attachment_id).maybe_single().execute())
+    if not att or att["kind"] != "image":
+        raise HTTPException(status_code=404, detail="Photo not found")
+    read = dispute_photo.clean_read(body.model_dump())
+    supabase.table("hr_dispute_attachments").update({"ai_read": read, "ai_read_at": datetime.now(timezone.utc).isoformat()}).eq("id", attachment_id).execute()
+    return {"ok": True, "read": read}
+
+
 @router.get("/disputes/ai-queue")
 def ai_queue(limit: int = Query(40, le=100), admin: dict = Depends(require_permission("disputes.manage"))):
     """Pending, first-time disputes with what the system already shows for that day, for the
@@ -1025,7 +1133,7 @@ def team_disputes(status: str | None = Query(None), user: dict = Depends(get_cur
     urls = _signed_urls([r.get("photo_path") for r in rows])
     for r in rows:
         r["photo_url"] = urls.get(r.get("photo_path"))
-    _attach_files(rows, include_cctv=False)
+    _attach_files(rows, include_cctv=False, with_ai=True)
     _attach_hints(rows, with_hint=False)
     _attach_appeal_context(rows)
     attach_movement(rows)
