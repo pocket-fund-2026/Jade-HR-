@@ -1074,10 +1074,12 @@ def test_range_attendance_marks_v3_late_like_the_payslip():
     assert all("lop_days" not in r for r in daily)
 
 
-def test_midnight_finish_before_0030_earns_no_comp_off_and_non_corporate_never():
+def test_any_finish_past_midnight_earns_comp_off_for_corporate_and_never_for_non_corporate():
     day1_in = datetime(2026, 1, 5, 10, 0, tzinfo=IST)
     early_out = datetime(2026, 1, 6, 0, 15, tzinfo=IST)
     rows = compute_daily_attendance(2026, 1, [day1_in, early_out], 8, weekly_off_day=6, is_corporate=True)
+    assert "midnight_comp_off" not in next(r for r in rows if r["date"] == "2026-01-05")   # before 20 Dec 2026 the cutoff stays 12:30 AM
+    rows = compute_daily_attendance(2026, 1, [day1_in, early_out], 8, weekly_off_day=6, is_corporate=False)
     assert "midnight_comp_off" not in next(r for r in rows if r["date"] == "2026-01-05")
     late_out = datetime(2026, 1, 6, 1, 10, tzinfo=IST)
     rows = compute_daily_attendance(2026, 1, [day1_in, late_out], 8, weekly_off_day=6, is_corporate=False)
@@ -1366,3 +1368,12 @@ def test_7_nov_choti_diwali_worked_is_full_day_everywhere(location, out_hour, ou
     row = _store_rows(worked, hol, location=location)["2026-11-07"]
     assert row["status"] == "present", f"{location}: 7 Nov must stay a full day for anyone who worked it"
     assert not row.get("short_hours_half_day")
+
+
+def test_from_20_dec_2026_any_finish_past_midnight_earns_comp_off():
+    day_in = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    out = datetime(2026, 12, 22, 0, 15, tzinfo=IST)
+    rows = compute_daily_attendance(2026, 12, [day_in, out], 8, weekly_off_day=6, is_corporate=True, ot_eligible=False)
+    assert next(r for r in rows if r["date"] == "2026-12-21")["midnight_comp_off"] is True
+    rows = compute_daily_attendance(2026, 12, [day_in, out], 8, weekly_off_day=6, is_corporate=True, ot_eligible=True)
+    assert "midnight_comp_off" not in next(r for r in rows if r["date"] == "2026-12-21")   # OT people get OT, not comp-off
