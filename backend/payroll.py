@@ -834,8 +834,18 @@ def _stay_back_extension_for(
     return None
 
 
+# Policy text: "Staying back late (not applicable to OT-eligible depts/designations)". From this date an OT-eligible person
+# gets no later-arrival grace for staying back (they are paid OT for the extra hours instead). Not retroactive.
+OT_NO_STAYBACK_GRACE_FROM: date | None = date(2026, 12, 20)
+
+
+def _stay_back_applies(d: date, ot_eligible: bool) -> bool:
+    return not (OT_NO_STAYBACK_GRACE_FROM and ot_eligible and d >= OT_NO_STAYBACK_GRACE_FROM)
+
+
 def _extended_grace_for(
     d: date, by_day: dict[date, list[datetime]], midnight_tail_dates: set[date], time_slot: str | None = None,
+    ot_eligible: bool = False,
 ) -> time:
     """Late-grace cutoff for day `d`, extended if the PRIOR calendar day's
     shift ran late enough to earn it (stay-back policy above). A prior shift
@@ -843,7 +853,7 @@ def _extended_grace_for(
     past 8:30 PM earns 11:00 AM; otherwise this employee's own shift-derived
     grace (see _late_grace_for — 10:11 AM under v1.1 / 10:20 AM from 22 Sept
     2026 for the standard 10 AM shift, later for a later time_slot)."""
-    extension = _stay_back_extension_for(d, by_day, midnight_tail_dates)
+    extension = _stay_back_extension_for(d, by_day, midnight_tail_dates) if _stay_back_applies(d, ot_eligible) else None
     return extension if extension else _late_grace_for(time_slot, d)
 
 
@@ -1207,7 +1217,7 @@ def compute_daily_attendance(
             "late": d.weekday() != weekly_off_day and (
                 hours_worked < day_standard
                 if time_slot == FLEXIBLE_TIME_SLOT
-                else first_in_local > _extended_grace_for(d, by_day, midnight_tail_dates, time_slot)
+                else first_in_local > _extended_grace_for(d, by_day, midnight_tail_dates, time_slot, ot_eligible)
             ),
             # Always computed, regardless of employee_category — unlike
             # comp_off_eligible below (corporate-only, and about actual
@@ -1299,7 +1309,7 @@ def compute_daily_attendance(
                 row["comp_off_units"] = 0.5 if hours_worked <= 4 else 1.0
             # ── Policy v3 (LIVE from 23 Aug 2026 — see LATE_POLICY_V3_EFFECTIVE)
             # additive fields only; nothing above this reads or is affected by them.
-            extension = _stay_back_extension_for(d, by_day, midnight_tail_dates)
+            extension = _stay_back_extension_for(d, by_day, midnight_tail_dates) if _stay_back_applies(d, ot_eligible) else None
             row["stay_back_grace_until_v3"] = extension.isoformat() if extension else None
             # Keep the overnight finish visible for attendance review; it
             # does not independently earn credit under the revised SOP.

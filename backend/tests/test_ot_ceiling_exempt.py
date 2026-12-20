@@ -1,3 +1,4 @@
+from datetime import timedelta
 """Switching OT on for one person above the Rs 25,000 gross ceiling (2026-12-20)."""
 from datetime import date, datetime, timezone
 
@@ -62,3 +63,19 @@ def test_ot_versus_comp_off_is_on_from_20_dec_2026():
     assert pr.OT_EXCLUDES_COMP_OFF_FROM == date(2026, 12, 20)
     assert pr._comp_off_blocked_by_ot(date(2026, 12, 20), True) and not pr._comp_off_blocked_by_ot(date(2026, 12, 19), True)
     assert not pr._comp_off_blocked_by_ot(date(2026, 12, 25), False)
+
+
+def test_stay_back_grace_not_for_ot_eligible_from_20_dec():
+    import payroll as pr
+    # worked until 11 PM on Mon 21 Dec, arrives 11:30 next morning
+    def late(ot, day):
+        prev = day - timedelta(days=1)
+        ps = [datetime(prev.year, prev.month, prev.day, 10, 0, tzinfo=IST), datetime(prev.year, prev.month, prev.day, 23, 0, tzinfo=IST),
+              datetime(day.year, day.month, day.day, 11, 30, tzinfo=IST), datetime(day.year, day.month, day.day, 19, 0, tzinfo=IST)]
+        ps = [p.astimezone(timezone.utc) for p in ps]
+        r = [x for x in pr.compute_daily_attendance(2026, 12, ps, 8.0, weekly_off_day=6, date_range=(prev, day), ot_eligible=ot, is_corporate=True)
+             if x["date"] == day.isoformat()][0]
+        return r["late"]
+    assert late(True, date(2026, 12, 22)) is True      # OT-eligible: no extension, 11:30 is late
+    assert late(False, date(2026, 12, 22)) is False    # non-OT: 10:30 PM tier gives 12:00 PM grace
+    assert late(True, date(2026, 12, 15)) is False     # before the effective date nothing changes
