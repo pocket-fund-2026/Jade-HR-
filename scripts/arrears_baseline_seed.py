@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Works out paid days + day rate per employee for one pay cycle with a GIVEN copy of the backend code, from SELECT-only data.
 
+NOTE: this script does NOT apply the attendance register layer the live payroll uses for closed cycles, so its absolute paid days differ from production (found 2026-12-20); use only the DIFFERENCE between two backends, never as a baseline itself.
 Used to build the "as paid" baseline for a cycle that closed before the baseline existed: point --backend at a checkout of the code
 that was live when the cycle was paid (e.g. a git worktree of that commit). Reads with psql, writes nothing unless --write, and --write
 never overwrites a row that already exists.
