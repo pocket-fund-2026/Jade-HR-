@@ -21,7 +21,7 @@ These are fixed rules written in Python. The same punches always give the same a
 | Dispute first-pass review (`dispute_ai_review.py`, 4 runs a day) | Claude Haiku | Reads a pending dispute and may REJECT a clearly wrong one. Never approves. | The rejection step is OFF (`DISPUTE_AUTO_REJECT_ENABLED` is not set), so every dispute waits for a person. |
 | Policy assistant (`routers/assistant.py`) | Claude Sonnet | Answers staff questions from the policy page text. No access to pay or attendance changes. | On |
 | Problems agent (`problem_agent/`, every 5 min) | Claude Opus | Reads problems logged by Laki/Nimit, investigates in a copy of the code and proposes a fix. | On |
-| Reading in/out times from dispute photos | none yet | Not built (meeting item). | Not built |
+| Reading the time shown in dispute photos (`dispute_photo_reader.py`, 4 runs a day) | Claude Haiku | Reads the time/date on a photo and shows reviewers whether it matches the claimed time. Advice only; employees never see it. | On |
 
 ## Rule of thumb
 AI reads, explains or suggests. Code decides pay and attendance. A person approves every dispute today.
