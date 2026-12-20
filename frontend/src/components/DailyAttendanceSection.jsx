@@ -189,7 +189,7 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
           <li key={d.date} className="px-4 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <span className="font-nums text-sm text-ink">{formatDate(d.date)}</span>
-              <StampBadge status={d.status}>{d.weekoff_forfeited ? "absent · Sunday" : d.status}</StampBadge>
+              <StampBadge status={d.status}>{d.weekoff_forfeited ? "absent · Sunday" : d.approved_no_balance ? "leave · no balance" : d.status}</StampBadge>
             </div>
             {(d.first_in || d.last_out) && (
               <p className="text-xs text-ink/65 font-nums mt-0.5">
@@ -235,7 +235,7 @@ export default function DailyAttendanceSection({ monthDaily, employeeId, employe
               <td className="px-5 py-2 font-nums">{d.hours_worked ? formatHoursMins(d.hours_worked) : "—"}</td>
               <td className="px-5 py-2 font-nums text-ochre-700">{d.ot_hours ? formatHoursMins(d.ot_hours) : "—"}</td>
               <td className="px-5 py-2">
-                <StampBadge status={d.status}>{d.weekoff_forfeited ? "absent · Sunday" : d.status}</StampBadge>
+                <StampBadge status={d.status}>{d.weekoff_forfeited ? "absent · Sunday" : d.approved_no_balance ? "leave · no balance" : d.status}</StampBadge>
               </td>
               <td className="px-5 py-2">{earnedCell(d)}</td>
               {selfService && <td className="px-5 py-2 no-print">{dayActions(d)}</td>}

@@ -35,6 +35,7 @@ function cellTitle(d) {
     return `${formatTime(d.first_in)} – ${formatTime(d.last_out)}${late}, ${formatHoursMins(d.hours_worked)} worked, ${formatHoursMins(d.ot_hours)} OT${wop}`;
   }
   if (d.status === "holiday") return d.holiday_description || "Holiday";
+  if (d.status === "leave" && d.approved_no_balance) return "Approved leave, no Paid Leave balance (unpaid)";
   if (d.status === "leave") return `${LEAVE_LABELS[d.leave_type] || "Leave"}${d.leave_type === "comp_off" ? " (from a day already worked)" : ""}`;
   if (d.weekoff_forfeited) return `Sunday — weekly off not earned (only ${d.weekoff_days_attended ?? 0} day(s) in office the 6 days before; 3 needed)`;
   return d.status;

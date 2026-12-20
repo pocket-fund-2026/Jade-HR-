@@ -1004,6 +1004,19 @@ def compute_daily_attendance(
     holidays = holidays or {}
     wfh_days = wfh_days or {}
     by_day = group_punches_by_day(punch_times)
+    # Approved leave the ledger could not cover (pl_engine.UNCOVERED_LEAVE): unpaid leave on a day nobody worked, and ignored
+    # (the punches decide, exactly as before) on a day they did work.
+    no_balance_days: set[date] = set()
+    if any(t == "uncovered_paid" for t in leaves.values()):
+        leaves = dict(leaves)
+        for ld, lt in list(leaves.items()):
+            if lt != "uncovered_paid":
+                continue
+            if any(p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF for p in by_day.get(ld, [])):
+                del leaves[ld]
+            else:
+                leaves[ld] = "unpaid"
+                no_balance_days.add(ld)
     midnight_tail_dates = _midnight_crossing_dates(by_day)
     start, end = date_range if date_range else pay_period_bounds(year, month, calendar_month)
     today = datetime.now(IST).date()
@@ -1367,6 +1380,9 @@ def compute_daily_attendance(
         d += timedelta(days=1)
 
     _apply_weekly_off_earning_rule(rows)
+    for r in rows:
+        if r["status"] == "leave" and r.get("leave_type") == "unpaid" and date.fromisoformat(r["date"]) in no_balance_days:
+            r["approved_no_balance"] = True
     rows = [r for r in rows if date.fromisoformat(r["date"]) >= start]
     if not ot_eligible:
         for row in rows:

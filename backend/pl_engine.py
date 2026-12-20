@@ -62,6 +62,7 @@ CAP_RETAIL = 7.0
 HQ_LOCATION = "Madhu Estate, Mumbai"
 # Compassionate leave draws on the same PL balance (2026-12-08, HR): no balance / on probation = absent, pay deducted.
 MERGED_TYPES = ("paid", "casual", "sick", "earned", "compassionate")
+UNCOVERED_LEAVE = "uncovered_paid"   # marker: approved Paid Leave the ledger could not cover
 
 _EPS = 1e-9
 _marker_cache: dict = {"at": 0.0, "value": False, "known": False}
@@ -448,4 +449,7 @@ def strip_uncovered_leave(by_employee: dict[str, dict[date, str]], horizon: date
                 days[d] = "paid"
         for d in sim["uncovered"]:
             if days.get(d) in MERGED_TYPES:
-                del days[d]
+                # Not deleted any more (owner 2026-12-20): kept as a marker so the day reads "approved leave, no balance (unpaid)"
+                # instead of "absent". compute_daily_attendance turns it into unpaid leave when the person did not work that day
+                # and ignores it (day paid from the punches, as before) when they did.
+                days[d] = UNCOVERED_LEAVE

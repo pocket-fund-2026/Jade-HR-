@@ -117,7 +117,7 @@ def test_compassionate_leave_uses_pl_balance_so_no_balance_is_absent():
         pe.strip_uncovered_leave(by_emp, date(2026, 11, 22), ["e"])
     finally:
         pe.simulate_for = orig
-    assert date(2026, 11, 18) not in by_emp["e"]      # compassionate stripped -> absent
+    assert by_emp["e"][date(2026, 11, 18)] == pe.UNCOVERED_LEAVE      # compassionate not covered -> marker (shown as approved leave without pay unless they worked)
     assert by_emp["e"][date(2026, 11, 19)] == "comp_off"  # comp-off has its own balance, untouched
 
 
