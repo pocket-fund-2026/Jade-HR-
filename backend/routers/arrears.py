@@ -247,3 +247,86 @@ def cancel_arrear(arrear_id: str, body: ArrearCancel, user: dict = Depends(requi
         "cancelled_at": datetime.now(timezone.utc).isoformat(), "cancel_reason": body.reason,
     }
     return supabase.table("hr_arrears").update(upd).eq("id", arrear_id).execute().data[0]
+
+
+# ── Automatic arrears for closed cycles ──────────────────────────────────────────────────────────────────────────────────────
+# Owner 2026-12-20: arrears for closed cycles must be automated. The job freezes what a cycle paid (baseline) and then, every night,
+# raises a PENDING arrear for any employee who now has more paid days than were paid. Approval stays with Accounts.
+
+def _cycle_closed(year: int, month: int) -> bool:
+    from datetime import timezone as _tz
+    from arrears_calc import period_bounds as _bounds
+    import dispute_policy
+    today = datetime.now(_tz.utc).astimezone(dispute_policy.IST).date()
+    return _bounds(year, month)[1] < today
+
+
+def _cycle_paid_days(year: int, month: int) -> dict[str, dict]:
+    """employee_id -> {paid_days, day_rate} for the cycle with the code that is live now (the same bulk path as the payroll page)."""
+    from routers import payroll as pr
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        emps_f = pool.submit(lambda: supabase.table("hr_employees").select("*").eq("is_active", True).execute().data)
+        profs_f = pool.submit(pr._fetch_all_compliance_profiles)
+        hol_f = pool.submit(pr._fetch_holidays)
+        employees, profiles, holidays = emps_f.result(), profs_f.result(), hol_f.result()
+    employees = [e for e in pr.drop_left_before_cycle(employees, profiles, year, month) if not str(e.get("employee_code", "")).startswith("99")]
+    summaries = pr._all_summaries_for_month(employees, profiles, holidays, year, month)
+    out = {}
+    for e, s in zip(employees, summaries):
+        if s.get("calc_error"):
+            continue    # never guess a figure for someone whose payroll could not be worked out
+        out[e["id"]] = {"paid_days": float(s.get("paid_days") or 0), "day_rate": day_rate({**e, **profiles.get(e["id"], {})}, year, month)}
+    return out
+
+
+@router.post("/auto/baseline")
+def auto_baseline(year: int, month: int, user: dict = Depends(require_permission("salary.edit"))):
+    """Freeze what a CLOSED cycle paid. Rows that already exist are never changed, so this is safe to call every night."""
+    if not _cycle_closed(year, month):
+        raise HTTPException(status_code=400, detail="That pay cycle is still open; its baseline is taken after it closes")
+    have = {r["employee_id"] for r in (supabase.table("hr_payroll_baseline").select("employee_id").eq("pay_year", year).eq("pay_month", month).execute().data or [])}
+    now = _cycle_paid_days(year, month)
+    rows = [{"employee_id": eid, "pay_year": year, "pay_month": month, "paid_days": round(v["paid_days"], 2), "day_rate": round(v["day_rate"], 4), "source": "cycle_close"}
+            for eid, v in now.items() if eid not in have]
+    for i in range(0, len(rows), 100):
+        supabase.table("hr_payroll_baseline").insert(rows[i:i + 100]).execute()
+    return {"year": year, "month": month, "already_had": len(have), "added": len(rows)}
+
+
+@router.post("/auto/scan")
+def auto_scan(year: int, month: int, dry_run: bool = True, user: dict = Depends(require_permission("salary.edit"))):
+    """Compare a closed cycle with its baseline and raise PENDING arrears for people who are now owed more. dry_run (default) only reports."""
+    import arrears_auto
+    from arrears_calc import pay_period_for_date, ARREAR_NET_PAY_FROM
+    import dispute_policy
+    if not _cycle_closed(year, month):
+        raise HTTPException(status_code=400, detail="That pay cycle is still open; arrears are only raised for closed cycles")
+    base_rows = supabase.table("hr_payroll_baseline").select("employee_id,paid_days,day_rate").eq("pay_year", year).eq("pay_month", month).execute().data or []
+    if not base_rows:
+        raise HTTPException(status_code=409, detail="No baseline for this cycle yet: take it first (POST /api/arrears/auto/baseline)")
+    baseline = {r["employee_id"]: r for r in base_rows}
+    tag = arrears_auto.tag(year, month)
+    already = {}
+    for r in supabase.table("hr_arrears").select("employee_id,arrear_amount,remarks").like("remarks", f"%{tag}%").execute().data or []:
+        already[r["employee_id"]] = already.get(r["employee_id"], 0) + float(r.get("arrear_amount") or 0)
+    current = {eid: v["paid_days"] for eid, v in _cycle_paid_days(year, month).items()}
+    result = arrears_auto.plan(baseline, current, already)
+    today = datetime.now(timezone.utc).astimezone(dispute_policy.IST).date()
+    pay_year, pay_month = max(pay_period_for_date(today), ARREAR_NET_PAY_FROM)
+    from arrears_calc import period_bounds
+    p_from, p_to = period_bounds(year, month)
+    created = 0
+    if not dry_run:
+        for item in result["raise"]:
+            supabase.table("hr_arrears").insert({
+                "employee_id": item["employee_id"], "pay_year": pay_year, "pay_month": pay_month, "effective_date": p_from.isoformat(),
+                "arrear_amount": item["amount"], "tds_amount": 0, "reason": "attendance_correction",
+                "period_from": p_from.isoformat(), "period_to": p_to.isoformat(),
+                "remarks": f"{tag} {item['delta_days']:g} more paid day(s) than were paid for the {p_from.strftime('%d %b')} to {p_to.strftime('%d %b %Y')} cycle, at {item['day_rate']:.2f} per day. Raised automatically; Accounts approves.",
+                "status": "pending", "created_by": user["id"]}).execute()
+            created += 1
+    return {"year": year, "month": month, "dry_run": dry_run, "pay_year": pay_year, "pay_month": pay_month, "created": created,
+            "to_raise": len(result["raise"]), "to_raise_total": round(sum(i["amount"] for i in result["raise"]), 2),
+            "fewer_paid_days_now": result["reduced"], "unchanged": result["unchanged"], "no_baseline": result["no_baseline"],
+            "items": result["raise"]}

@@ -153,6 +153,12 @@ JOBS = {
         cmd=[PY, f"{ROOT}/dispute_photo_reader.py"], slots=["04:40", "07:40", "10:40", "13:40"], window_min=120, gate=None, idempotent=True,
         max_attempts=2, timeout_s=900, retry_min=10, success_re=r"dispute-photos: ", log=f"{LOG}/jade-hr-dispute-photos.log",
         parse=[r"dispute-photos: (?P<read>\d+) read, (?P<failed>\d+) failed of (?P<total>\d+) new"]),
+    # Arrears for CLOSED pay cycles (owner 2026-12-20): freezes what a cycle paid, then raises PENDING arrears for anyone now owed more.
+    # Code only. Accounts approves; nothing is paid or deducted automatically. 02:10 IST.
+    "arrears_auto": dict(
+        cmd=[PY, f"{ROOT}/arrears_auto_job.py"], slots=["20:40"], window_min=240, gate=None, idempotent=True,
+        max_attempts=3, timeout_s=600, retry_min=20, success_re=r"arrears-auto: ", log=f"{LOG}/jade-hr-arrears-auto.log",
+        parse=[r"arrears-auto: (?P<raised>\d+) raised, (?P<baselined>\d+) baselined"]),
     # 02:30 IST = 21:00 UTC. Credits late-night comp-off (clock-out 12:30 AM or later) as soon as the night's punches are in.
     "comp_off_night": dict(
         cmd=[PY, f"{ROOT}/comp_off_accrual.py"], slots=["21:00"], window_min=240, gate=None, idempotent=True,
