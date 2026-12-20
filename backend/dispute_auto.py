@@ -24,3 +24,29 @@ def shadow_decision(dispute: dict, day: dict | None, leave_charged: bool) -> dic
     if not leave_charged:
         return {"would": "needs_person", "reason": "No approved leave covers this day, so there is nothing to give back; a person should check what is being asked"}
     return {"would": "needs_person", "reason": "Leave is charged and the punches do not clearly show a full day"}
+
+
+MIN_TRIAL_CASES = 20     # "could approve" suggestions that must have been decided by a person before anyone considers automating
+
+
+def trial_summary(rows: list[dict]) -> dict:
+    """Compares what the system would have suggested with what a person decided, over settled leave disputes that carry a
+    suggestion (rows: status, shadow_would). Pure function.
+    suggested_approve: it said "approve"; matched = a person approved too; wrong = a person rejected.
+    approved_not_suggested: a person approved something it would have left for a person (its blind spot, not a risk)."""
+    decided = [r for r in rows if r.get("status") in ("approved", "rejected") and r.get("shadow_would")]
+    sug = [r for r in decided if r["shadow_would"] == "approve"]
+    matched = [r for r in sug if r["status"] == "approved"]
+    wrong = [r for r in sug if r["status"] == "rejected"]
+    missed = [r for r in decided if r["shadow_would"] != "approve" and r["status"] == "approved"]
+    approved = sum(1 for r in decided if r["status"] == "approved")
+    ready = len(sug) >= MIN_TRIAL_CASES and not wrong
+    if wrong:
+        verdict = f"Not ready: it suggested approving {len(wrong)} dispute(s) that a person rejected."
+    elif len(sug) < MIN_TRIAL_CASES:
+        verdict = f"Too early: {len(sug)} of {MIN_TRIAL_CASES} \"could approve\" suggestions have been decided by a person so far."
+    else:
+        verdict = f"Every one of its {len(sug)} \"could approve\" suggestions matched what a person decided. Safe to consider, never switched on automatically."
+    return {"decided": len(decided), "suggested_approve": len(sug), "matched": len(matched), "wrong": len(wrong),
+            "approved_not_suggested": len(missed), "approved_total": approved, "ready_to_consider": ready, "verdict": verdict,
+            "min_cases": MIN_TRIAL_CASES}

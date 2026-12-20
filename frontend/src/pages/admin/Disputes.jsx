@@ -1,6 +1,7 @@
 import EmptyState from "../../components/EmptyState.jsx";
 import DisputeDayFacts from "../../components/DisputeDayFacts.jsx";
 import { AddEvidence, AttachmentLinks } from "../../components/EvidenceFiles.jsx";
+import ShadowTrial from "../../components/ShadowTrial.jsx";
 import { Check, CheckCircle2, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
@@ -286,6 +287,8 @@ export default function Disputes() {
           <p className="text-xs text-ink/70 font-nums mt-0.5">Employee-reported missed punches. Pending ones are listed oldest date first.</p>
         </div>
       </div>
+
+      <ShadowTrial />
 
       <SlidingTabs
         tabs={TABS.map((t) => (t.key === "pending" && tab === "pending" && !loading ? { ...t, label: `Pending · ${disputes.length}` } : t))}

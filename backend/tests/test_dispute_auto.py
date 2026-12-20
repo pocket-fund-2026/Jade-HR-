@@ -21,3 +21,22 @@ def test_everything_else_needs_a_person():
     assert shadow_decision(D(), {"worked_hours": 4.0}, True)["would"] == "needs_person"
     assert shadow_decision(D(), {"worked_hours": None}, True)["would"] == "needs_person"
     assert shadow_decision(D(), {"worked_hours": 9.0}, False)["would"] == "needs_person"   # no leave charged: nothing to give back
+
+
+def _row(would, status):
+    return {"shadow_would": would, "status": status}
+
+
+def test_trial_summary_counts_matches_and_misses():
+    from dispute_auto import trial_summary as t
+    s = t([_row("approve", "approved")] * 3 + [_row("approve", "rejected"), _row("needs_person", "approved"), _row("needs_person", "rejected"), {"status": "pending", "shadow_would": "approve"}, {"status": "approved"}])
+    assert (s["decided"], s["suggested_approve"], s["matched"], s["wrong"], s["approved_not_suggested"], s["approved_total"]) == (6, 4, 3, 1, 1, 4)
+    assert not s["ready_to_consider"] and "Not ready" in s["verdict"]
+
+
+def test_trial_needs_enough_clean_cases_before_it_is_ready():
+    from dispute_auto import trial_summary as t, MIN_TRIAL_CASES
+    assert "Too early" in t([_row("approve", "approved")] * 5)["verdict"] and not t([_row("approve", "approved")] * 5)["ready_to_consider"]
+    ok = t([_row("approve", "approved")] * MIN_TRIAL_CASES)
+    assert ok["ready_to_consider"] and "never switched on automatically" in ok["verdict"]
+    assert t([])["suggested_approve"] == 0

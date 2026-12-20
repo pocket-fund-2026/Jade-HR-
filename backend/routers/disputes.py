@@ -841,6 +841,7 @@ def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allow
             # The outcome the employee asked for decides the attendance status, whatever the review screen sent.
             body.status_override = {"holiday": "weekoff", "worked": "present"}.get(dispute.get("leave_outcome") or "", body.status_override)
         _precheck_leave_outcome(dispute)
+    shadow = _shadow_for(dispute) if dispute.get("status") == "pending" else None    # before settling changes the day
     now = datetime.now(timezone.utc).isoformat()
     claimed = (
         supabase.table("hr_attendance_disputes")
@@ -860,6 +861,13 @@ def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allow
         ) or {}
         who = {"manager": "the reporting manager", "hr": "HR"}.get(latest.get("resolved_by_role"), "someone else")
         raise HTTPException(status_code=409, detail=f"Already settled by {who}")
+
+    if shadow:      # trial record: best effort, never affects the decision
+        try:
+            supabase.table("hr_attendance_disputes").update(
+                {"shadow_would": shadow["would"], "shadow_reason": shadow["reason"], "shadow_at": now}).eq("id", dispute_id).execute()
+        except Exception:
+            logging.getLogger("jade_hr.disputes").exception("could not save the auto-approve trial record")
 
     first_in = body.first_in or dispute.get("claimed_in")
     last_out = body.last_out or dispute.get("claimed_out")
@@ -955,6 +963,34 @@ def hr_respond(dispute_id: str, body: HrResponse, admin: dict = Depends(require_
     record_step("dispute", dispute_id, "hr_reopened" if body.reopen else "hr_responded", admin,
                 employee_id=dispute["employee_id"], basis={"date": str(dispute["date"])[:10], "was": dispute["status"]}, note=note)
     return {"ok": True, "reopened": body.reopen}
+
+
+def _shadow_for(dispute: dict) -> dict | None:
+    """What the trial would have suggested for this PENDING leave dispute right now (from the same day facts the reviewer sees).
+    Must run BEFORE it is settled, because settling changes the day. Never raises."""
+    try:
+        if dispute.get("issue_type") != "leave":
+            return None
+        emp = supabase.table("hr_employees").select("employee_code").eq("id", dispute["employee_id"]).execute().data or []
+        row = {**dispute, "status": "pending", "hr_employees": {"employee_code": (emp[0] if emp else {}).get("employee_code")}}
+        _attach_hints([row], with_hint=True)
+        return row.get("shadow_decision")
+    except Exception:
+        logging.getLogger("jade_hr.disputes").exception("could not work out the auto-approve trial suggestion")
+        return None
+
+
+@router.get("/disputes/shadow-report")
+def shadow_report(admin: dict = Depends(require_permission("disputes.manage"))):
+    """The auto-approve trial: suggestion versus what people decided. Read-only."""
+    try:
+        rows = (supabase.table("hr_attendance_disputes").select("id,date,status,shadow_would,shadow_reason,resolved_by_role,resolved_at,leave_outcome")
+                .eq("issue_type", "leave").not_.is_("shadow_would", "null").order("resolved_at", desc=True).limit(500).execute().data) or []
+    except Exception:
+        return {**dispute_auto.trial_summary([]), "recent": [], "started": False}
+    recent = [{"date": str(r["date"])[:10], "suggested": r["shadow_would"], "decided": r["status"], "by": r.get("resolved_by_role"),
+               "outcome": r.get("leave_outcome") or "", "reason": r.get("shadow_reason") or ""} for r in rows[:25]]
+    return {**dispute_auto.trial_summary(rows), "recent": recent, "started": True}
 
 
 @router.get("/disputes/ai-photo-queue")
