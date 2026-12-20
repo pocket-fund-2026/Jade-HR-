@@ -458,7 +458,12 @@ export default function AttendanceReport() {
                             )}
                             {d.first_in && (
                               <span className="text-[9px] leading-none text-ink/70 font-nums whitespace-nowrap">
-                                {formatTime(d.last_out)}
+                                {formatTime(d.last_out)}{d.last_out_next_day ? " +1" : ""}
+                              </span>
+                            )}
+                            {d.last_out_next_day && Number(d.hours_worked) > 0 && (
+                              <span className="text-[9px] leading-none font-semibold text-ochre-700 font-nums whitespace-nowrap" title={`Clocked out after midnight: ${hm(d.hours_worked)} worked in all`}>
+                                {hm(d.hours_worked)}h
                               </span>
                             )}
                             {Number(d.ot_hours) > 0 && (

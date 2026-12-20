@@ -22,6 +22,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipeline"))
 
@@ -68,6 +71,21 @@ def probe_smartoffice():
         except OSError:
             time.sleep(1)
     return {"up": False}
+
+
+PUNCH_STALE_MIN = 180          # no new real punch for this long during staffed hours = the pull is silently failing
+PUNCH_HOURS_IST = (10, 21)     # only judge between 10:00 and 21:00 IST (nobody punches overnight)
+
+
+def probe_punches(env):
+    """Minutes since the newest real (non-test) biometric punch. Never raises; {"age_min": None} when unknown."""
+    try:
+        r = subprocess.run(["psql", env["SUPA_DB_URL"], "-Atc",
+                            "select floor(extract(epoch from now()-max(punch_time))/60) from hr_biometric_punches where serial_number is distinct from 'TEST-DUMMY'"],
+                           capture_output=True, text=True, timeout=30)
+        return {"age_min": int(r.stdout.strip())} if r.returncode == 0 and r.stdout.strip() else {"age_min": None}
+    except Exception:
+        return {"age_min": None}
 
 
 def probe_office_db(env):
@@ -239,6 +257,22 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance, heal=heal_ngi
                     "Check the machine is on and port 92 is open on the office router. I retry every 5 min and backfill automatically when it returns.")
     s["so_up"] = so_up
 
+    # 1b. Punches silently stopped arriving even though the server answers (sync failing, licence limit, wrong window):
+    #     re-run the pull once and say so; one alert per episode.
+    pu = (p.get("punches") or {}).get("age_min")
+    hour = datetime.fromtimestamp(now, IST).hour
+    staffed = PUNCH_HOURS_IST[0] <= hour < PUNCH_HOURS_IST[1]
+    if pu is not None and staffed and pu > PUNCH_STALE_MIN:
+        if not s.get("punch_stale_alerted"):
+            res = backfill(dry) if so_up else "skipped (server unreachable)"
+            acts.append("stale punches: backfill " + res)
+            msgs.append(f"No new biometric punch for {pu // 60}h {pu % 60}m during working hours although staff are in. Re-ran the attendance pull: {res}. "
+                        "If this stays quiet, check SmartOffice (licence limit / device offline).")
+            s["punch_stale_alerted"] = True
+    elif pu is not None and pu <= PUNCH_STALE_MIN and s.get("punch_stale_alerted"):
+        s["punch_stale_alerted"] = False
+        msgs.append("Biometric punches are arriving again.")
+
     # 2/3. office DB + failover -> failback readiness (skipped entirely while the office is deliberately disconnected)
     up = p["office"]["up"]
     if p["office"].get("disconnected"):
@@ -345,7 +379,7 @@ def main():
     seqs = align_sequences(env, dry) if auth.get("active") == "supabase" else 0
     p = {"seqs": seqs, "so": probe_smartoffice(), "office": probe_office_db(env), "auth": auth,
          "nginx": probe_nginx(), "bridge": probe_bridge(), "bills": probe_bills(), "mail": probe_mail(env), "integrity": probe_integrity(),
-         "approvers": probe_approvers(env)}
+         "approvers": probe_approvers(env), "punches": probe_punches(env)}
     try:
         state = json.load(open(STATE))
     except (OSError, ValueError):

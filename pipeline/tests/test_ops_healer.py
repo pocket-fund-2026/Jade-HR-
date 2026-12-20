@@ -149,3 +149,24 @@ class OfficeDisconnected(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _stale_p(base, age):
+    p = dict(base); p["punches"] = {"age_min": age}; return p
+
+
+def test_stale_punches_in_staffed_hours_rerun_pull_and_alert_once():
+    import datetime as _d, ops_healer as oh
+    noon = _d.datetime(2026, 12, 21, 12, 0, tzinfo=oh.IST).timestamp()
+    base = {"so": {"up": True}, "office": {"up": None, "disconnected": True}, "auth": {"active": "supabase"}, "nginx": {"active": True},
+            "bridge": {"logged_out": False}, "bills": {}, "mail": {"failed": 0}, "integrity": {"age_s": 1}, "approvers": {}, "seqs": 0}
+    calls = []
+    st, msgs, acts = oh.decide({}, _stale_p(base, 240), noon, dry=False, backfill=lambda d: calls.append(1) or "ok")
+    assert calls and any("No new biometric punch" in m for m in msgs)
+    st2, msgs2, _ = oh.decide(st, _stale_p(base, 250), noon + 300, dry=False, backfill=lambda d: calls.append(1) or "ok")
+    assert len(calls) == 1 and not any("No new biometric punch" in m for m in msgs2)
+    st3, msgs3, _ = oh.decide(st2, _stale_p(base, 5), noon + 1200, dry=False, backfill=lambda d: "ok")
+    assert any("arriving again" in m for m in msgs3)
+    night = _d.datetime(2026, 12, 21, 2, 0, tzinfo=oh.IST).timestamp()
+    _, m4, _ = oh.decide({}, _stale_p(base, 600), night, dry=False, backfill=lambda d: "ok")
+    assert not any("No new biometric punch" in m for m in m4)
