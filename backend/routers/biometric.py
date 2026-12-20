@@ -8,6 +8,7 @@ from database import supabase
 from initial_passwords import initial_employee_password
 from models import BiometricPunch
 from paging import fetch_all_paged
+import service_staff_rules
 
 router = APIRouter(prefix="/api/biometric", tags=["biometric"])
 
@@ -25,6 +26,8 @@ def _auto_provision_employees(rows: list[dict]) -> int:
         # device test enrolments: never turn them into employees (removed 2026-12-16, they kept coming back).
         if str(row["employee_code"]).isdigit() and len(str(row["employee_code"])) <= 4:
             continue
+        if service_staff_rules.is_service_code(row["employee_code"]):
+            continue   # third-party staff (SV series) are never employees
         location_by_code.setdefault(row["employee_code"], row["device_location"])
     if not location_by_code:
         return 0
@@ -37,6 +40,12 @@ def _auto_provision_employees(rows: list[dict]) -> int:
         .data
     )
     missing = set(location_by_code) - {e["employee_code"] for e in existing}
+    if missing:   # a code registered to a service person under another biometric code is theirs, not a new employee
+        try:
+            svc = supabase.table("hr_service_staff").select("biometric_code").in_("biometric_code", sorted(missing)).execute().data or []
+            missing -= {r["biometric_code"] for r in svc}
+        except Exception:
+            pass      # table not there yet: behave as before
     if not missing:
         return 0
 

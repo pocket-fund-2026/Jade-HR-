@@ -383,9 +383,17 @@ def reconcile(csv_text: str, token: str, new_only: bool = False):
         existing_codes |= {e["employee_code"] for e in all_emps}
     except Exception as e:
         print(f"  WARN: could not list inactive employees ({e}); relying on 409 handling", file=sys.stderr)
+    try:   # third-party (service) staff are never employees: skip their codes
+        _, service_codes = _api(token, "GET", "/api/service-staff/codes")
+        service_codes = set(service_codes)
+    except Exception as e:
+        print(f"  WARN: could not list service-staff codes ({e}); relying on the SV prefix only", file=sys.stderr)
+        service_codes = set()
     for code, (master, location, pw_prefix) in tracked.items():
         if master["Status"] != "Working" or code in existing_codes:
             continue
+        if code in service_codes or (len(code) > 2 and code[:2].upper() == "SV" and code[2:].isdigit()):
+            continue  # service staff, kept in the Service staff section
         if str(code).isdigit() and len(str(code)) <= 4:
             continue  # device test enrolment, not an employee
         parts = _roster_name(code, master["EmployeeName"]).strip().split(" ", 1)
