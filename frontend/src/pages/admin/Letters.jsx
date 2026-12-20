@@ -792,7 +792,8 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
         letter_type: template.letter_type,
         employee_id: mode === "existing" ? (employeeId || null) : null,
         // Raw values — the backend escapes them and wraps the multi-line ones.
-        field_values: { ...Object.fromEntries(template.tokens.map((t) => [t, fieldValues[t] || ""])), signatory_email: fieldValues.signatory_email || "" },
+        field_values: { ...Object.fromEntries(template.tokens.map((t) => [t, fieldValues[t] || ""])), signatory_email: fieldValues.signatory_email || "",
+          ...(fieldValues.reporting_manager ? { reporting_manager: fieldValues.reporting_manager } : {}) },
         clauses: clauses.filter((c) => c.included).map((c) => ({ title: c.title, body: c.body })),
         ...(editedHtml !== null ? { rendered_body: editedHtml } : {}),
       });
@@ -865,6 +866,18 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
               <fieldset key={g.title} className="p-5 space-y-4">
                 <legend className="sr-only">{g.title}</legend>
                 <p className="font-display text-base text-ink">{g.title}</p>
+                {g.keys.includes("designation") && String(template.letter_type || "").startsWith("offer") && (
+                  <div>
+                    <label className={labelCls}>Reports to (feeds the org chart)</label>
+                    <select aria-label="Reports to" value={fieldValues.reporting_manager || ""} onChange={(e) => setFieldValues((prev) => ({ ...prev, reporting_manager: e.target.value }))} className={inputCls}>
+                      <option value="">Not decided yet</option>
+                      {employees.filter((e) => e.is_active).map((e) => (
+                        <option key={e.id} value={`${e.first_name} ${e.last_name || ""}`.trim()}>{e.first_name} {e.last_name || ""}{e.designation ? `, ${e.designation}` : ""}</option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-ink/50 mt-1">Not printed on the letter. When this person joins, approving their onboarding form fills in their reporting manager from here.</p>
+                  </div>
+                )}
                 {g.keys.includes("signatory_name") && (
                   <div>
                     <label className={labelCls}>Signatory from Team JADE</label>

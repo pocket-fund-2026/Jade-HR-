@@ -469,7 +469,7 @@ def generate_letter(body: LetterGenerateRequest, user: dict = Depends(require_pe
         # text, the details would vanish from the issued letter, so render from
         # the template and the form instead.
         filled = [html.escape(v.strip()) for k, v in body.field_values.items()
-                  if isinstance(v, str) and v.strip() and k not in MULTILINE_TOKENS and len(v.strip()) > 2]
+                  if isinstance(v, str) and v.strip() and k not in MULTILINE_TOKENS and k != "reporting_manager" and len(v.strip()) > 2]
         missing = [v for v in filled if v not in rendered]
         if filled and len(missing) >= max(2, (len(filled) + 1) // 2):
             rendered = _substitute(place_clauses(template["body"], render_clauses(clauses)), body.field_values)
