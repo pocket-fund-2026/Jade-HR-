@@ -151,6 +151,8 @@ class DisputeCreate(BaseModel):
     photo_filename: Optional[str] = None
     # What proof is being given: cctv | selfie | geotag. Required for missed-punch and late disputes.
     proof_kind: str = ""
+    # Leave disputes only: worked | holiday | manager_approved | comp_off (see dispute_rules.LEAVE_OUTCOMES)
+    leave_outcome: str = ""
     # Required, in detail, when the dispute is filed more than a day after the day it is about.
     delay_reason: str = ""
     # Night work: the clock-out may fall on a later date than the clock-in (the dispute's own date).

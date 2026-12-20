@@ -21,6 +21,12 @@ const ISSUES = [
 
 const REASON_SUGGESTIONS = ["Biometric wasn't working", "Forgot to punch", "Was at another store"];
 const MIN_REASON_CHARS = 50;
+const LEAVE_OUTCOMES = [
+  { value: "worked", label: "I worked that day", hint: "Leave is not charged and the day shows present. Needs proof, like a punch dispute." },
+  { value: "holiday", label: "It was a holiday", hint: "Leave is not charged. HR checks it against the holiday list." },
+  { value: "manager_approved", label: "My manager approved my leave", hint: "The leave is recorded and charged to your Leave Ledger once your manager or HR confirms." },
+  { value: "comp_off", label: "Use my comp-off for this day", hint: "One comp-off credit is used if you have one and the day is allowed." },
+];
 const PROOF_OPTIONS = [
   { value: "cctv", label: "CCTV clip", hint: "Attach the clip below" },
   { value: "selfie", label: "Selfie with location and time", hint: "Attach the photo below" },
@@ -45,6 +51,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
   const [images, setImages] = useState([]);
   const [clips, setClips] = useState([]);
   const [proofKind, setProofKind] = useState("");
+  const [leaveOutcome, setLeaveOutcome] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [policy, setPolicy] = useState(null);
@@ -62,7 +69,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
 
   // Missed-punch and late disputes need proof (CCTV clip, selfie with location and time, or a geotag check-in).
   // A photo of the attendance register is NOT accepted. Leave / weekly off / other need the reason only.
-  const needsProof = ["missed_clock_in", "missed_clock_out", "both", "late_coming"].includes(issueType);
+  const needsProof = ["missed_clock_in", "missed_clock_out", "both", "late_coming"].includes(issueType) || (issueType === "leave" && leaveOutcome === "worked");
   const photoOptional = !(needsProof && proofKind === "selfie");
   const reasonChars = reason.trim().length;
   const needsIn = issueType === "missed_clock_in" || issueType === "both" || issueType === "late_coming";
@@ -77,6 +84,10 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
     setError("");
     if (reasonChars < MIN_REASON_CHARS) {
       setError(`Please explain in more detail: at least ${MIN_REASON_CHARS} characters (you wrote ${reasonChars}).`);
+      return;
+    }
+    if (issueType === "leave" && !leaveOutcome) {
+      setError("Choose what you are asking for: I worked, it was a holiday, my manager approved the leave, or use my comp-off.");
       return;
     }
     if (needsProof && !proofKind) {
@@ -112,6 +123,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
         delay_reason: needsDelay ? delayReason.trim() : "",
         photo_path: uploaded.path,
         proof_kind: needsProof ? proofKind : "",
+        leave_outcome: issueType === "leave" ? leaveOutcome : "",
         photo_filename: uploaded.filename,
         attachments: extra,
       });
@@ -216,6 +228,19 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
             </div>
           )}
 
+          {issueType === "leave" && (
+            <>
+              <SectionLabel required>What are you asking for?</SectionLabel>
+              <div className="space-y-1.5 mb-4" role="radiogroup" aria-label="Leave dispute outcome">
+                {LEAVE_OUTCOMES.map((o) => (
+                  <label key={o.value} className={`flex items-start gap-2 rounded-sm border px-3 py-2 text-sm cursor-pointer ${leaveOutcome === o.value ? "border-jade-600 bg-jade-50" : "border-ink/15"}`}>
+                    <input type="radio" name="leave_outcome" value={o.value} checked={leaveOutcome === o.value} onChange={() => setLeaveOutcome(o.value)} className="mt-1" />
+                    <span><span className="font-semibold text-ink">{o.label}</span><span className="block text-[11px] text-ink/60">{o.hint}</span></span>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
           <SectionLabel htmlFor="dispute_reason" required>What happened?</SectionLabel>
           <SuggestChips options={REASON_SUGGESTIONS} value={reason} onPick={setReason} label="Common reasons" />
           <textarea id="dispute_reason" required rows={2} className={`${inputCls} mb-4`}

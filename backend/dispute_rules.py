@@ -21,9 +21,26 @@ def reason_problem(reason: str | None) -> str | None:
     return None
 
 
-def proof_problem(issue_type: str, proof_kind: str | None, *, has_image: bool, has_cctv: bool, has_geotag: bool) -> str | None:
+LEAVE_OUTCOMES = ("worked", "holiday", "manager_approved", "comp_off")
+
+
+def leave_outcome_problem(issue_type: str, outcome: str | None) -> str | None:
+    """A leave dispute must say what the employee is asking for; other types must not carry one."""
+    if issue_type != "leave":
+        return None
+    if (outcome or "") not in LEAVE_OUTCOMES:
+        return "Say what you are asking for: I worked that day, it was a holiday, my manager approved the leave, or use my comp-off."
+    return None
+
+
+def needs_proof(issue_type: str, leave_outcome: str | None = None) -> bool:
+    return issue_type in PROOF_ISSUE_TYPES or (issue_type == "leave" and leave_outcome == "worked")
+
+
+def proof_problem(issue_type: str, proof_kind: str | None, *, has_image: bool, has_cctv: bool, has_geotag: bool,
+                  leave_outcome: str | None = None) -> str | None:
     """None when fine. proof_kind is what the employee says they are giving; it must match what was actually attached/recorded."""
-    if issue_type not in PROOF_ISSUE_TYPES:
+    if not needs_proof(issue_type, leave_outcome):
         return None
     kind = (proof_kind or "").strip().lower()
     if kind not in PROOF_KINDS:

@@ -39,6 +39,9 @@ export default function DisputeDayFacts({ d }) {
           Suggestion only (nothing is decided automatically): {d.shadow_decision.would === "approve" ? "this could be approved" : "needs a person"}. {d.shadow_decision.reason}.
         </p>
       )}
+      {d.leave_outcome && (
+        <p className="font-semibold text-ink">{{ worked: "They say: I worked that day (leave not charged, day present)", holiday: "They say: it was a holiday (leave not charged)", manager_approved: "They say: my manager approved this leave (approving records Paid Leave and charges the ledger)", comp_off: "They ask: use my comp-off (approving uses one comp-off credit)" }[d.leave_outcome]}</p>
+      )}
       {flags.map((f, i) => <p key={i} className="text-rust-500 font-semibold">Does not meet the new rules: {f}</p>)}
       {day.late && <p className="text-ochre-700">First punch is after the 10:20 AM late mark</p>}
       {day.leave && (

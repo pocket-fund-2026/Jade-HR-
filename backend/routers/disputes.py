@@ -348,11 +348,14 @@ def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
     problem = dispute_rules.reason_problem(body.reason)
     if problem:
         raise HTTPException(status_code=400, detail=problem)
-    if body.issue_type in dispute_rules.PROOF_ISSUE_TYPES:
+    problem = dispute_rules.leave_outcome_problem(body.issue_type, body.leave_outcome)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    if dispute_rules.needs_proof(body.issue_type, body.leave_outcome):
         from routers.market_visits import movement_for
         atts = body.attachments or []
         problem = dispute_rules.proof_problem(
-            body.issue_type, body.proof_kind,
+            body.issue_type, body.proof_kind, leave_outcome=body.leave_outcome,
             has_image=bool(body.photo_path) or any(getattr(a, "kind", "") == "image" for a in atts),
             has_cctv=any(getattr(a, "kind", "") == "cctv" for a in atts),
             has_geotag=bool(movement_for([user["id"]], [body.date.isoformat()]).get((user["id"], body.date.isoformat()))),
@@ -369,6 +372,8 @@ def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
         "photo_path": body.photo_path or None,
         "photo_filename": body.photo_filename,
     }
+    if body.issue_type == "leave":
+        row["leave_outcome"] = body.leave_outcome
     if body.claimed_out_date:
         if body.claimed_out_date < body.date or (body.claimed_out_date - body.date).days > 1:
             raise HTTPException(status_code=400, detail="Clock-out date must be the same day as the clock-in or the next day")
@@ -617,6 +622,73 @@ def list_disputes(status: str | None = Query(None), admin: dict = Depends(requir
 # A pay cycle runs 23rd to 22nd. A dispute FILED after the 22nd that closes the cycle its day belongs to cannot change
 # that closed month: when it is approved, the extra pay is raised as an arrear (pending, for Accounts to approve) in the
 # pay period that is open now, and the closed month's attendance is left as it was.
+OUTCOMES_WITHOUT_ATTENDANCE_EDIT = ("manager_approved", "comp_off")
+
+
+def _employee_row(employee_id: str) -> dict:
+    emp = maybe_single_data(supabase.table("hr_employees").select("*").eq("id", employee_id).maybe_single().execute())
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return emp
+
+
+def _precheck_leave_outcome(dispute: dict) -> None:
+    """Everything that can refuse a leave dispute is checked BEFORE it is marked settled, so a refusal changes nothing."""
+    outcome = dispute.get("leave_outcome") or ""
+    if dispute.get("issue_type") != "leave" or not outcome:
+        return
+    day = date_type.fromisoformat(str(dispute["date"])[:10])
+    if outcome == "holiday":
+        from routers.leave import _comp_off_holidays
+        from payroll import DIWALI_ALL_STAFF_HOLIDAYS
+        employee = _employee_row(dispute["employee_id"])
+        if day not in DIWALI_ALL_STAFF_HOLIDAYS and day not in _comp_off_holidays(employee):
+            raise HTTPException(status_code=400, detail=f"{day.isoformat()} is not on the holiday list for this employee, so it cannot be approved as a holiday. Reject it or ask for a different outcome.")
+    elif outcome == "comp_off":
+        from routers.leave import _comp_off_available, _validate_comp_off_dates
+        employee = _employee_row(dispute["employee_id"])
+        _validate_comp_off_dates(employee, day, day)
+        if _comp_off_available(employee["id"], day) < 1:
+            raise HTTPException(status_code=400, detail="This employee has no available Comp-Off balance for that day, so it cannot be approved as comp-off.")
+
+
+def _leave_already_covers(employee_id: str, day: date_type) -> bool:
+    rows = (supabase.table("hr_leave_requests").select("id").eq("employee_id", employee_id).eq("status", "approved")
+            .lte("start_date", day.isoformat()).gte("end_date", day.isoformat()).execute().data) or []
+    return bool(rows)
+
+
+def _apply_leave_outcome(dispute: dict, actor: dict, role: str, note: str) -> dict:
+    """Approved leave dispute -> the real record that moves attendance and the Leave Ledger.
+    manager_approved: an approved Paid Leave request for that day (charged to the ledger like any leave, or counted absent
+    when there is no balance). comp_off: an approved comp-off request, consuming one credit. Returns what happened."""
+    outcome = dispute.get("leave_outcome") or ""
+    day = date_type.fromisoformat(str(dispute["date"])[:10])
+    who = "manager" if role == "manager" else "HR"
+    base = {
+        "employee_id": dispute["employee_id"], "start_date": day.isoformat(), "end_date": day.isoformat(),
+        "status": "approved", "resolved_by": actor["id"], "resolved_at": datetime.now(timezone.utc).isoformat(),
+        "admin_note": f"Recorded from an approved leave dispute ({who}): {note}",
+        "reason": f"[From dispute] {dispute.get('reason') or ''}",
+    }
+    if outcome == "manager_approved":
+        if _leave_already_covers(dispute["employee_id"], day):
+            return {"leave": "already covered by an approved leave; nothing added"}
+        made = supabase.table("hr_leave_requests").insert({**base, "leave_type": "paid"}).execute().data
+        supabase.table("hr_attendance_disputes").update({"leave_request_id": made[0]["id"]}).eq("id", dispute["id"]).execute()
+        return {"leave": "Paid Leave recorded for the day", "leave_request_id": made[0]["id"]}
+    if outcome == "comp_off":
+        from routers.leave import _consume_comp_off
+        made = supabase.table("hr_leave_requests").insert({**base, "leave_type": "comp_off"}).execute().data
+        rid = made[0]["id"]
+        if not _consume_comp_off(dispute["employee_id"], 1, rid, day):
+            supabase.table("hr_leave_requests").delete().eq("id", rid).execute()
+            raise HTTPException(status_code=409, detail="Comp-Off balance no longer covers this day")
+        supabase.table("hr_attendance_disputes").update({"leave_request_id": rid}).eq("id", dispute["id"]).execute()
+        return {"leave": "Comp-Off recorded and one credit used", "leave_request_id": rid}
+    return {}
+
+
 def dispute_goes_to_arrears(dispute: dict) -> bool:
     day = date_type.fromisoformat(str(dispute["date"])[:10])
     cycle_end = period_bounds(*pay_period_for_date(day))[1]
@@ -695,6 +767,11 @@ def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allow
         raise HTTPException(status_code=400, detail="status_override must be present, absent, half_day or weekoff")
 
     arrear_info = None
+    if body.action == "approve":
+        if dispute.get("issue_type") == "leave":
+            # The outcome the employee asked for decides the attendance status, whatever the review screen sent.
+            body.status_override = {"holiday": "weekoff", "worked": "present"}.get(dispute.get("leave_outcome") or "", body.status_override)
+        _precheck_leave_outcome(dispute)
     now = datetime.now(timezone.utc).isoformat()
     claimed = (
         supabase.table("hr_attendance_disputes")
@@ -724,7 +801,9 @@ def _settle(dispute_id: str, body: DisputeResolve, actor: dict, role: str, allow
             "note": body.admin_note, "first_in": iso(first_in), "last_out": iso(last_out),
             "status_override": body.status_override if body.action == "approve" else None,
         }).execute()
-        if body.action == "approve" and dispute_goes_to_arrears(dispute):
+        if body.action == "approve" and dispute.get("issue_type") == "leave" and dispute.get("leave_outcome") in OUTCOMES_WITHOUT_ATTENDANCE_EDIT:
+            arrear_info = _apply_leave_outcome(dispute, actor, role, body.admin_note)
+        elif body.action == "approve" and dispute_goes_to_arrears(dispute):
             arrear_info = _late_dispute_arrear(dispute, body.status_override, actor)
         elif body.action == "approve":
             override_row = {

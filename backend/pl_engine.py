@@ -174,7 +174,8 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
 
 
 def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, str]], horizon: date,
-             half_days: list[str] | None = None, exempt_days: set[date] | frozenset = frozenset()) -> dict:
+             half_days: list[str] | None = None, exempt_days: set[date] | frozenset = frozenset(),
+             waived_days: set[date] | frozenset = frozenset()) -> dict:
     """Walk the whole ledger in date order up to `horizon`.
 
     info: confirmation_date, date_of_joining, exit_date, location.
@@ -211,6 +212,11 @@ def simulate(info: dict, ledger_rows: list[dict], leave_ranges: list[tuple[str, 
     from payroll import DIWALI_ALL_STAFF_HOLIDAYS  # a paid holiday for everyone: leave booked on it costs no PL
     for d in leave_days:
  
+        if d in waived_days and d not in DIWALI_ALL_STAFF_HOLIDAYS:
+            # Own ledger line (owner 2026-12-20): the leave existed but an approved leave dispute ruled it was not leave.
+            pending.append({"date": d, "order": 2, "kind": "dispute_waiver", "amount": 0.0,
+                            "desc": f"Leave dispute approved: {d.isoformat()} not charged (1.0 Paid Leave kept)"})
+            continue
         if d in DIWALI_ALL_STAFF_HOLIDAYS or d in exempt_days:
             continue
         pending.append({"date": d, "order": 2, "kind": "leave", "amount": -1.0, "desc": "Paid Leave"})
@@ -385,8 +391,10 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
                     .gt("start_date", ADJUSTED_THROUGH.isoformat()).lte("start_date", horizon.isoformat()).execute().data or []:
                 ctx["halves"][eid].append(r["start_date"])
     waived = waived_leave_days(wanted, horizon)
+    ctx["waived"] = {}
     for eid, days in waived.items():
         ctx["exempt"][eid] = frozenset(ctx["exempt"].get(eid, frozenset())) | days
+        ctx["waived"][eid] = frozenset(days)
     return ctx
 
 
@@ -394,7 +402,8 @@ def simulate_for(employee_ids: list[str] | None, horizon: date, ctx: dict | None
     ctx = ctx or load_context(employee_ids, horizon)
     ids = employee_ids if employee_ids is not None else list(ctx["info"].keys())
     return {eid: simulate(ctx["info"].get(eid, {}), ctx["ledger"].get(eid, []), ctx["leaves"].get(eid, []), horizon,
-                         ctx["halves"].get(eid, []), ctx.get("exempt", {}).get(eid, frozenset())) for eid in ids}
+                         ctx["halves"].get(eid, []), ctx.get("exempt", {}).get(eid, frozenset()),
+                         ctx.get("waived", {}).get(eid, frozenset())) for eid in ids}
 
 
 # ───────────────────────── public helpers used by leave.py ─────────────────────────
