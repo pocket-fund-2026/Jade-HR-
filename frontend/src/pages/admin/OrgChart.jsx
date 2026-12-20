@@ -108,7 +108,7 @@ function Card({ row, count, open, onToggle }) {
       {!chair && !row.group && (
         <div className="oc-foot">
           <StatusBadge status={row.status} />
-          <span className="text-[9px] text-ink/40 truncate" title={row.location}>{row.location.split(",")[0].split(" ")[0]}</span>
+          <span className="text-[9px] text-ink/40 truncate" title={row.location}>{row.city || row.location.split(",")[0].split(" ")[0]}</span>
         </div>
       )}
       {count > 0 && (
@@ -183,7 +183,7 @@ export default function OrgChart() {
     for (const r of roots) {
       if (monica && r.employee_id === monica.employee_id) continue;
       if (r.top_of_org || (base[r.employee_id] || []).length || r.reporting_manager) topKids.push(r);
-      else (groups[r.location] ||= []).push(r);
+      else (groups[r.city || r.location] ||= []).push(r);
     }
     const k = { ...base, __top__: topKids };
     if (monica) delete k[monica.employee_id];
@@ -283,8 +283,8 @@ export default function OrgChart() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Filter by location" value={location} onChange={(e) => setLocation(e.target.value)} className={selectCls}>
-            <option value="">All locations</option>
+          <select aria-label="Filter by city" value={location} onChange={(e) => setLocation(e.target.value)} className={selectCls}>
+            <option value="">All cities</option>
             {(data?.locations || []).map((l) => <option key={l} value={l}>{l}</option>)}
           </select>
           <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className={selectCls}>

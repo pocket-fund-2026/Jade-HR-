@@ -37,6 +37,13 @@ PLACEHOLDER_STATUSES = {"exited", "inactive"}
 CHAIRMAN_NAMES = {"nehal sir"}
 
 
+def city_of(location: str | None) -> str:
+    """The city of a store/office location: "Mehrauli (Ambawatta), Delhi" -> "Delhi", "Pedder Road, Mumbai" -> "Mumbai",
+    "Ahmedabad" -> "Ahmedabad" (HR 2026-12-19: list stores by city, not locality)."""
+    loc = (location or "").strip()
+    return loc.rsplit(",", 1)[-1].strip() if "," in loc else loc
+
+
 def _full_name(e: dict) -> str:
     return f"{e.get('first_name', '')} {e.get('last_name') or ''}".strip()
 
@@ -149,6 +156,7 @@ def org_chart(
             "designation": e.get("designation") or "",
             "department": e.get("department") or "",
             "location": e.get("location") or "",
+            "city": city_of(e.get("location")),
             "reporting_manager_id": manager_id,
             "reporting_manager": manager_name,
             "leave_approver_id": e.get("leave_approver_id"),
@@ -163,11 +171,11 @@ def org_chart(
     # Visible set is decided on the full roster, then narrowed by location.
     # Managers stay resolvable across locations so a Delhi person reporting to
     # a Mumbai manager still shows who they report to.
-    locations = sorted({r["location"] for r in rows if r["active_view"] and r["location"]})
+    locations = sorted({r["city"] for r in rows if r["active_view"] and r["city"]})
 
     result = [
         r for r in rows
-        if (include_left or r["active_view"]) and (not location or r["location"] == location)
+        if (include_left or r["active_view"]) and (not location or r["city"] == location or r["location"] == location)
     ]
     result.sort(key=lambda r: r["name"].lower())
     shown_counts: dict[str, int] = {}

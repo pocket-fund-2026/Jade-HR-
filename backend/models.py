@@ -791,6 +791,8 @@ class OnboardingResolve(BaseModel):
     department: Optional[str] = None
     designation: Optional[str] = None
     reporting_to_id: Optional[str] = None
+    # Shift length per day: 8, 8.5 or 9 (from the offer letter hours); blank keeps the 8 default.
+    standard_hours_per_day: Optional[float] = None
     # Required for action == "approve" — employee_code must match the
     # biometric device code assigned to this joinee (an external, physical
     # process this form doesn't drive), password is their initial login.

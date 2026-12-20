@@ -460,6 +460,8 @@ def get_submission(submission_id: str, user: dict = Depends(require_permission("
     return _sanitize_submission(submission, user)
 
 
+from shift_hours import ALLOWED_SHIFT_HOURS, hours_from_work_hours
+
 OFFER_LETTER_TYPES = ("offer_employment", "offer_internship")
 
 
@@ -483,6 +485,7 @@ def _offer_details_for(submission: dict) -> dict:
                     "designation": fv.get("designation") or "",
                     "employee_category": "intern" if r["letter_type"] == "offer_internship" else (fv.get("employee_category") if fv.get("employee_category") in VALID_APPROVAL_CATEGORIES else ""),
                     "reporting_to_id": "", "reporting_to_name": (fv.get("reporting_manager") or "").strip(),
+                    "work_hours": fv.get("work_hours") or "", "shift_hours": hours_from_work_hours(fv.get("work_hours")),
                 }
                 mgr_name = out["reporting_to_name"].lower()
                 if mgr_name:
@@ -583,6 +586,14 @@ def _attach_submission_to_employee(submission: dict, employee_id: str, category:
     ).execute()
 
 
+def _validated_shift_hours(value) -> float | None:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if v in ALLOWED_SHIFT_HOURS else None
+
+
 def _create_employee_from_submission(submission: dict, body: OnboardingResolve) -> str:
     first_name, _, last_name = submission.get("full_name", "").strip().partition(" ")
     category, is_intern = _category_fields(body.employee_category)
@@ -605,6 +616,9 @@ def _create_employee_from_submission(submission: dict, body: OnboardingResolve) 
         "is_intern": is_intern,
         "password_hash": hash_password(body.password),
     }
+    hours = _validated_shift_hours(body.standard_hours_per_day)
+    if hours:
+        employee_row["standard_hours_per_day"] = hours
     inserted = supabase.table("hr_employees").insert(employee_row).execute()
     employee_id = inserted.data[0]["id"]
     supabase.table("hr_employee_profile").upsert(
