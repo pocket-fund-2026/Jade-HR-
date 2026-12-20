@@ -159,9 +159,9 @@ OT_CEILING_EXEMPT_EMPLOYEE_CODES = frozenset({"14025"})  # Sarita Talekar, Super
 
 # OT versus comp-off is one or the other PER PERSON (owner decision 2026-12-20): someone who is OT-eligible (_is_ot_eligible)
 # earns no comp-off credits from this date on, and someone who is not OT-eligible gets no OT pay (that part already holds).
-# NOT SWITCHED ON: None until the owner confirms the impact. Measured 2026-12-20: 11 OT-eligible people earned 64 comp-off
-# credits since 23 Oct. Set to a date (e.g. date(2026, 12, 23)) to enforce it; credits already in the ledger are untouched.
-OT_EXCLUDES_COMP_OFF_FROM: date | None = None
+# SWITCHED ON 2026-12-20 by the owner ("people who have OT don't get comp-off"). Measured before: 11 OT-eligible people earned
+# 64 comp-off credits since 23 Oct. Credits already in the ledger are untouched; only days from this date on are affected.
+OT_EXCLUDES_COMP_OFF_FROM: date | None = date(2026, 12, 20)
 
 
 def _comp_off_blocked_by_ot(d: date, ot_eligible: bool) -> bool:

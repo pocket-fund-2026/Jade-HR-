@@ -118,7 +118,7 @@ def test_manual_grant_requires_correct_units(monkeypatch, employee):
 def test_manual_grant_uses_120_day_expiry(monkeypatch, employee):
     today = datetime.now(IST).date()
     earned = today - timedelta(days=(today.weekday() - 6) % 7)
-    db = FakeDB({'hr_employees': employee, 'hr_comp_off_ledger': []})
+    db = FakeDB({'hr_employees': {**employee, 'ot_applicable': False}, 'hr_comp_off_ledger': []})
     monkeypatch.setattr(leave, 'supabase', db)
     monkeypatch.setattr(leave, '_comp_off_holidays', lambda e: {})
     # Insert response needs to return the new row.
@@ -234,3 +234,14 @@ def test_retail_half_day_on_holiday():
 
 def test_retail_open_holiday_earns_nothing():
     assert not _oct20(False, day_type="open_normal").get('comp_off_eligible')
+
+
+def test_manual_grant_refused_for_someone_paid_ot(monkeypatch, employee):
+    from fastapi import HTTPException
+    today = datetime.now(IST).date()
+    db = FakeDB({'hr_employees': {**employee, 'ot_applicable': True}, 'hr_comp_off_ledger': []})
+    monkeypatch.setattr(leave, 'supabase', db)
+    monkeypatch.setattr(leave, '_comp_off_holidays', lambda e: {})
+    with pytest.raises(HTTPException) as e:
+        leave.grant_comp_off(CompOffGrant(employee_id='e1', earned_date=today, units=0.5, hours_worked=4), {'id': 'admin'})
+    assert 'OT' in e.value.detail

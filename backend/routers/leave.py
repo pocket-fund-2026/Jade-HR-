@@ -1423,6 +1423,9 @@ def grant_comp_off(body: CompOffGrant, user: dict = Depends(require_comp_off_gra
     employee = maybe_single_data(supabase.table("hr_employees").select("*").eq("id", body.employee_id).maybe_single().execute())
     if not employee or not employee.get("is_active"):
         raise HTTPException(status_code=404, detail="Active employee not found")
+    from payroll import _comp_off_blocked_by_ot, _is_ot_eligible
+    if _comp_off_blocked_by_ot(body.earned_date, _is_ot_eligible(employee)):
+        raise HTTPException(status_code=400, detail="This employee is paid OT, so they do not earn Comp-Off (OT or Comp-Off, never both). Turn OT off for them first if Comp-Off is what they should get.")
     weekly_off = employee.get("weekly_off_day")
     weekly_off = 6 if weekly_off is None else int(weekly_off)
     if body.earned_date.weekday() != weekly_off and body.earned_date not in _comp_off_holidays(employee):

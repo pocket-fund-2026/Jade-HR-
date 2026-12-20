@@ -49,8 +49,16 @@ def test_ot_versus_comp_off_is_off_until_switched_on_and_then_exclusive(monkeypa
     def row(eligible):
         return [r for r in pr.compute_daily_attendance(2026, 12, punches, 8.0, weekly_off_day=6, date_range=(sunday, sunday), ot_eligible=eligible,
                                                        is_corporate=True) if r["date"] == sunday.isoformat()][0]
+    monkeypatch.setattr(pr, "OT_EXCLUDES_COMP_OFF_FROM", None)
     assert row(True).get("comp_off_eligible") and row(False).get("comp_off_eligible")          # flag off: nobody changes
     monkeypatch.setattr(pr, "OT_EXCLUDES_COMP_OFF_FROM", date(2026, 12, 1))
     assert not row(True).get("comp_off_eligible") and row(False).get("comp_off_eligible")      # OT people earn none, others still do
     monkeypatch.setattr(pr, "OT_EXCLUDES_COMP_OFF_FROM", date(2026, 12, 20))
     assert row(True).get("comp_off_eligible")                                                  # not before the effective date
+
+
+def test_ot_versus_comp_off_is_on_from_20_dec_2026():
+    import payroll as pr
+    assert pr.OT_EXCLUDES_COMP_OFF_FROM == date(2026, 12, 20)
+    assert pr._comp_off_blocked_by_ot(date(2026, 12, 20), True) and not pr._comp_off_blocked_by_ot(date(2026, 12, 19), True)
+    assert not pr._comp_off_blocked_by_ot(date(2026, 12, 25), False)
