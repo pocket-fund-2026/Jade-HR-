@@ -63,6 +63,7 @@ def main():
     for r in q(url, "select employee_id,amount,transaction_type,remarks,entry_date from hr_leave_ledger where leave_type='paid'"):
         ledger[r["employee_id"]].append(r)
     closed = {}
+    forfeited = collections.Counter()
     out, counts, checked = [], collections.Counter(), collections.Counter()
     for e in emps:
         eid = e["id"]
@@ -109,14 +110,32 @@ def main():
                 checked["I2"] += 1
                 if st not in ("present", "leave"):
                     flag("I2", "approved dispute says present but sheet shows " + st)
+            # W1: a weekly off with nothing on it must not read absent. H1: a holiday that applies to this person, same.
+            nothing = not lt and not o and not row.get("first_in")
+            woff = e.get("weekly_off_day") if e.get("weekly_off_day") is not None else 6
+            if nothing and d.weekday() == woff and d < date.today():
+                checked["W1"] += 1
+                if st == "absent" and row.get("weekoff_forfeited"):
+                    forfeited[e["employee_code"]] += 1          # policy: fewer than 3 days attended that week (listed, not a fault)
+                elif st == "absent":
+                    flag("W1", f"weekly off (day {woff}) with no punches shows absent and is NOT a forfeited off")
+            hol = pr._holidays_for_employee(holidays, e.get("location")).get(d)
+            if nothing and hol and hol.get("day_type") in ("closed", "day_off") and d < date.today():
+                checked["H1"] += 1
+                if st == "absent":
+                    flag("H1", f"{hol.get('description')} ({hol.get('day_type')}, {e.get('employee_category')}) shows absent")
             ps = [p.astimezone(pr.IST) for p in punches.get(e["employee_code"], []) if p.astimezone(pr.IST).date() == d and p.astimezone(pr.IST).time() >= pr.MIDNIGHT_TAIL_CUTOFF]  # before 6 AM = last night's tail
             if len(ps) >= 2 and (max(ps) - min(ps)) >= timedelta(hours=4) and not lt and not o:
                 checked["I4"] += 1
                 if st == "absent":
                     flag("I4", "worked 4h+ by punches but sheet shows absent")
     print(f"employees {len(emps)}  window {start}..{end}")
-    for k in ("I1", "I2", "I3", "I4", "P1"):
+    for k in ("I1", "I2", "I3", "I4", "W1", "H1", "P1"):
         print(f"{k}: checked {checked[k]:>5}   disagree {counts[k]}")
+    if forfeited:
+        no_punch = [c for c in forfeited if not punches.get(c)]
+        print(f"forfeited weekly offs (policy: <3 days attended that week): {sum(forfeited.values())} across {len(forfeited)} people; "
+              f"{len(no_punch)} of them have no biometric punches at all in the window: {' '.join(sorted(no_punch)[:30])}")
     if a.csv:
         with open(a.csv, "w", newline="") as f:
             w = csv.writer(f); w.writerow(["check", "employee_code", "date", "sheet_status", "leave_type", "override", "why"]); w.writerows(out)
