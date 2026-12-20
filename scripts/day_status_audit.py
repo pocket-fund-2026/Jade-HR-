@@ -37,7 +37,7 @@ def tm(v):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="start", default="2026-10-23"); ap.add_argument("--to", dest="end", default="2026-12-20")
-    ap.add_argument("--csv"); ap.add_argument("--cycle", nargs=2, type=int, help="also compare the payslip path for pay cycle YEAR MONTH (e.g. 2026 12 = 23 Nov-22 Dec)"); a = ap.parse_args()
+    ap.add_argument("--csv"); ap.add_argument("--forfeited-csv", help="write every forfeited weekly off (employee, date, days attended)"); ap.add_argument("--cycle", nargs=2, type=int, help="also compare the payslip path for pay cycle YEAR MONTH (e.g. 2026 12 = 23 Nov-22 Dec)"); a = ap.parse_args()
     url = os.environ["SUPA_DB_URL"]; start, end = date.fromisoformat(a.start), date.fromisoformat(a.end)
     lo = (start - timedelta(days=8)).isoformat()
     emps = q(url, "select * from hr_employees where is_active and employee_code not like '99%'")
@@ -63,7 +63,7 @@ def main():
     for r in q(url, "select employee_id,amount,transaction_type,remarks,entry_date from hr_leave_ledger where leave_type='paid'"):
         ledger[r["employee_id"]].append(r)
     closed = {}
-    forfeited = collections.Counter()
+    forfeited = collections.Counter(); forfeited_rows = []
     out, counts, checked = [], collections.Counter(), collections.Counter()
     for e in emps:
         eid = e["id"]
@@ -116,7 +116,7 @@ def main():
             if nothing and d.weekday() == woff and d < date.today():
                 checked["W1"] += 1
                 if st == "absent" and row.get("weekoff_forfeited"):
-                    forfeited[e["employee_code"]] += 1          # policy: fewer than 3 days attended that week (listed, not a fault)
+                    forfeited[e["employee_code"]] += 1; forfeited_rows.append([e["employee_code"], row["date"], row.get("weekoff_days_attended")])          # policy: fewer than 3 days attended that week (listed, not a fault)
                 elif st == "absent":
                     flag("W1", f"weekly off (day {woff}) with no punches shows absent and is NOT a forfeited off")
             hol = pr._holidays_for_employee(holidays, e.get("location")).get(d)
@@ -136,6 +136,9 @@ def main():
         no_punch = [c for c in forfeited if not punches.get(c)]
         print(f"forfeited weekly offs (policy: <3 days attended that week): {sum(forfeited.values())} across {len(forfeited)} people; "
               f"{len(no_punch)} of them have no biometric punches at all in the window: {' '.join(sorted(no_punch)[:30])}")
+    if a.forfeited_csv:
+        with open(a.forfeited_csv, "w", newline="") as f:
+            w = csv.writer(f); w.writerow(["employee_code", "weekoff_date", "days_attended"]); w.writerows(sorted(forfeited_rows))
     if a.csv:
         with open(a.csv, "w", newline="") as f:
             w = csv.writer(f); w.writerow(["check", "employee_code", "date", "sheet_status", "leave_type", "override", "why"]); w.writerows(out)

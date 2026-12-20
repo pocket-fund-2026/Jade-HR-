@@ -881,6 +881,8 @@ _PAID_LEAVE_LIKE_TYPES = {"paid", "casual", "sick", "earned"}
 # before returning — callers must fetch punch/leave/override data starting
 # this many days early too (see routers/payroll.py, routers/leave.py).
 WEEKOFF_LOOKBACK_DAYS = 6
+# Start of the open pay cycle when this was decided (2026-12-20): paid cycles are not re-judged.
+WEEKOFF_PAID_LEAVE_COUNTS_FROM = date(2026, 11, 23)
 
 
 def _apply_weekly_off_earning_rule(rows: list[dict]) -> None:
@@ -911,6 +913,11 @@ def _apply_weekly_off_earning_rule(rows: list[dict]) -> None:
         # Nov left the Sunday forfeited; 2026-11-22 Nuha Dhorajiwala / Vijay Shankar: 4 PL + 2 worked days). A week with
         # no unexplained absence (every day present / WFH / holiday / approved PL) earns the off. Pure PL + holiday weeks
         # read as Paid Leave, like the all-PL case; a week that also has worked days stays a normal paid weekoff.
+        # From WEEKOFF_PAID_LEAVE_COUNTS_FROM any day the person is PAID for without working it counts towards earning the off: Paid
+        # Leave, comp-off leave, special leave, approved Half Day leave (HR 2026-12-20: "if they have 4 paid leave they get paid").
+        # Unpaid leave (incl. approved leave with no balance) and plain absences never count.
+        paid_off = [r["status"] == "leave" and r.get("leave_type") != "unpaid" or (r["status"] == "half_day" and r.get("leave_type") == "half_day")
+                    for r in week_rows] if d >= WEEKOFF_PAID_LEAVE_COUNTS_FROM else None
         pl_like = [r["status"] == "leave" and r.get("leave_type") in _PAID_LEAVE_LIKE_TYPES for r in week_rows]
         accounted = [pl or r["status"] in ("present", "wfh", "holiday") for r, pl in zip(week_rows, pl_like)]
         if all(pl_like) or (all(accounted) and any(pl_like) and not any(r["status"] in ("present", "wfh") for r in week_rows)):
@@ -919,6 +926,10 @@ def _apply_weekly_off_earning_rule(rows: list[dict]) -> None:
             row["late"] = False
         elif all(accounted) and any(pl_like):
             continue
+        elif paid_off is not None and any(paid_off) and all(po or r["status"] in ("present", "wfh", "holiday") for r, po in zip(week_rows, paid_off)):
+            continue   # every day is worked, a holiday or a paid day off (e.g. comp-off): the weekly off is earned
+        elif paid_off is not None and sum(1 for r, po in zip(week_rows, paid_off) if po or r["status"] in ("present", "wfh", "holiday")) >= 3:
+            continue   # three or more paid/attended days, whatever the other days were
         elif sum(1 for r in week_rows if r["status"] in ("present", "wfh", "holiday")) >= 3:
             # A company holiday (Diwali, a closed day) is a day the company gave off, so it
             # counts as attended towards earning the week's off. Without this, a week
