@@ -380,6 +380,13 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
       setSlotOptions(["Flexible", ...labels.filter((l) => l !== "Flexible"), ...(labels.includes("Intern (10:00 AM – 6:00 PM)") ? [] : ["Intern (10:00 AM – 6:00 PM)"])]);
     }).catch(() => {});
   }, []);
+  // Official details come from the candidate's offer letter when there is one; HR can still correct them before approving.
+  const [official, setOfficial] = useState({ company: "", department: "", designation: "", reporting_to_id: "" });
+  const [offerFound, setOfferFound] = useState(null);
+  const [managers, setManagers] = useState([]);
+  useEffect(() => {
+    api.get("/api/employees", { params: { lite: true } }).then(({ data }) => setManagers(Array.isArray(data) ? data : [])).catch(() => {});
+  }, []);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -389,7 +396,18 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
       setSubmission(data);
       // Pre-select Intern when the joiner's designation/department says so; HR can still change it.
       if (/intern/i.test(`${data.designation || ""} ${data.department || ""}`)) setEmployeeCategory("intern");
+      setOfficial((o) => ({ ...o, department: data.department || "", designation: data.designation || "" }));
     });
+    api.get(`/api/onboarding/submissions/${id}/offer-details`).then(({ data }) => {
+      const o = data.offer || {};
+      setOfferFound(!!o.letter_type);
+      if (!o.letter_type) return;
+      setOfficial((cur) => ({
+        company: o.company || cur.company, department: o.department || cur.department,
+        designation: o.designation || cur.designation, reporting_to_id: o.reporting_to_id || cur.reporting_to_id,
+      }));
+      if (o.employee_category) setEmployeeCategory(o.employee_category);
+    }).catch(() => setOfferFound(false));
   }, [id]);
 
   const resolve = async (action) => {
@@ -398,6 +416,8 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
     try {
       const { data } = await api.put(`/api/onboarding/submissions/${id}`, {
         action, admin_note: note, employee_code: employeeCode, password, employee_category: employeeCategory,
+        company: official.company || null, department: official.department || null,
+        designation: official.designation || null, reporting_to_id: official.reporting_to_id || null,
         time_slot: timeSlot || null,
         pay: Object.fromEntries(Object.entries(payOverride).filter(([, v]) => v !== "")),
       });
@@ -413,6 +433,9 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
 
   if (!submission) return <p className="text-ink/70 text-sm"><span className="t-shimmer" data-text="Loading…">Loading…</span></p>;
 
+  const currentAddress = submission.current_same_as_permanent
+    ? "Same as permanent address"
+    : [submission.current_address_line1, submission.current_address_line2, submission.current_address_line3, submission.current_address_line4].filter(Boolean).join("\n");
   const address = [submission.address_line1, submission.address_line2, submission.address_line3, submission.address_line4]
     .filter(Boolean).join("\n");
 
@@ -446,6 +469,11 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
         <div>
           <h4 className="text-xs font-semibold text-ink/70 mb-2">Permanent address</h4>
           <p className="text-sm text-ink whitespace-pre-line">{address || "—"}</p>
+        </div>
+
+        <div>
+          <h4 className="text-xs font-semibold text-ink/70 mb-2">Current address</h4>
+          <p className="text-sm text-ink whitespace-pre-line">{currentAddress || "—"}</p>
         </div>
 
         <div>
@@ -560,6 +588,27 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm font-nums text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
                 />
+              </div>
+              <p className="sm:col-span-2 text-xs text-ink/70">
+                {offerFound ? "Company, department, designation and category below were taken from this person's offer letter. Correct them if needed."
+                  : offerFound === false ? "No offer letter found for this person yet, so these are what they typed on the form." : ""}
+              </p>
+              {[["company", "Company"], ["department", "Department"], ["designation", "Designation"]].map(([k, l]) => (
+                <div key={k}>
+                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">{l}</label>
+                  <input value={official[k]} onChange={(e) => setOfficial((o) => ({ ...o, [k]: e.target.value }))}
+                    className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500" />
+                </div>
+              ))}
+              <div>
+                <label className="block text-xs font-semibold text-ink/70 mb-1.5">Reporting manager</label>
+                <select value={official.reporting_to_id} onChange={(e) => setOfficial((o) => ({ ...o, reporting_to_id: e.target.value }))}
+                  className="w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500">
+                  <option value="">Not set</option>
+                  {managers.filter((m) => m.is_active !== false).map((m) => (
+                    <option key={m.id} value={m.id}>{`${m.first_name || ""} ${m.last_name || ""}`.trim()}{m.designation ? ` — ${m.designation}` : ""}</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label htmlFor="fld-551" className="block text-xs font-semibold text-ink/70 mb-1.5">Employee category</label>

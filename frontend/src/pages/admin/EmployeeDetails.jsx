@@ -57,7 +57,6 @@ const SECTIONS = [
           { k: "grade", l: "Grade", t: "text" },
           { k: "category", l: "Category", t: "text" },
           { k: "level", l: "Level", t: "text" },
-          { k: "cost_center", l: "Cost Center", t: "text" },
           { k: "unit", l: "Unit", t: "text" },
           { k: "shift_roster", l: "Shift Roster", t: "text" },
           { k: "shift_category", l: "Shift Category", t: "text" },
@@ -1962,8 +1961,18 @@ export default function EmployeeDetails() {
                   />
                   OT Applicable
                 </label>
+                <label className={`flex items-center gap-2 text-sm text-ink ${editing ? "cursor-pointer" : "opacity-70"}`}>
+                  <input
+                    type="checkbox"
+                    checked={!!form.ot_ceiling_exempt}
+                    disabled={!editing || form.ot_applicable === false}
+                    onChange={(e) => setField("ot_ceiling_exempt", e.target.checked)}
+                    className="rounded border-ink/30 text-jade-600 focus:ring-jade-500"
+                  />
+                  Pay OT even above ₹25,000
+                </label>
                 <p className="basis-full text-[11px] text-ink/70">
-                  Company policy: OT is only paid when Basic + HRA + Conveyance is ₹25,000 or less, regardless of this checkbox.
+                  Company policy: OT is only paid when Basic + HRA + Conveyance is ₹25,000 or less. Tick "Pay OT even above ₹25,000" to switch OT on for this person regardless of their gross (OT Applicable must also be on). OT is then worked out for every day in the period being calculated.
                 </p>
               </>
             )}

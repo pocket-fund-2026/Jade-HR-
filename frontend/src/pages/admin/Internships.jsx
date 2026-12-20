@@ -15,6 +15,7 @@ const STATUS = {
   awaiting_candidate: { label: "Intern’s signature remaining", cls: "text-rust-500" },
   accepted: { label: "Signed by both", cls: "text-jade-700" },
   signed: { label: "Signed", cls: "text-jade-700" },
+  cancelled: { label: "Cancelled", cls: "text-ink/50" },
 };
 const FILTERS = [
   ["all", "All"], ["unsent", "Not emailed"], ["waiting", "Waiting on a signature"], ["signed", "Signed"], ["failed", "Email problems"],
@@ -22,6 +23,7 @@ const FILTERS = [
 const KIND = {
   letter: "Letter", offer_approval: "E-sign link to approver", offer_candidate: "Sign link to intern",
   offer_approved: "Approved notice to HR", offer_signed: "Signed copy", offer_approval_failed: "Link fallback to HR",
+  offer_cancel: "Withdrawn notice", offer_recall: "Recalled notice",
 };
 const stamp = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 

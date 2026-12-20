@@ -1,4 +1,5 @@
 import base64
+import logging
 import secrets
 from initial_passwords import initial_employee_password
 from datetime import datetime, timezone
@@ -363,6 +364,9 @@ def submit_onboarding(body: OnboardingSubmissionCreate):
     form). Lands in the review queue below; never writes to hr_employees/
     hr_employee_profile directly — see resolve_submission for that."""
     row = body.model_dump()
+    if row.get("current_same_as_permanent"):
+        for n in ("1", "2", "3", "4"):
+            row["current_address_line" + n] = row.get("address_line" + n, "")
     custom = _validated_custom_values(row.pop("custom_values", {}) or {}, _active_fields())
     if custom:
         row["custom_values"] = custom
@@ -456,6 +460,50 @@ def get_submission(submission_id: str, user: dict = Depends(require_permission("
     return _sanitize_submission(submission, user)
 
 
+OFFER_LETTER_TYPES = ("offer_employment", "offer_internship")
+
+
+def _offer_details_for(submission: dict) -> dict:
+    """What the candidate's offer letter already says, so HR does not retype it at approval: the newest offer letter (not
+    withdrawn) matched on the candidate's email, else their exact name. Returns {} when there is none. Never raises."""
+    try:
+        email = (submission.get("email") or "").strip().lower()
+        name = (submission.get("full_name") or "").strip().lower()
+        rows = (supabase.table("hr_generated_letters").select("letter_type,field_values,created_at")
+                .in_("letter_type", list(OFFER_LETTER_TYPES)).order("created_at", desc=True).limit(500).execute().data or [])
+        for r in rows:
+            fv = r.get("field_values") or {}
+            if fv.get("approval_status") == "cancelled":
+                continue
+            if (email and str(fv.get("email", "")).strip().lower() == email) or (name and str(fv.get("employee_name", "")).strip().lower() == name):
+                out = {
+                    "letter_type": r["letter_type"],
+                    "company": fv.get("company_name") or "",
+                    "department": fv.get("department") or "",
+                    "designation": fv.get("designation") or "",
+                    "employee_category": "intern" if r["letter_type"] == "offer_internship" else (fv.get("employee_category") if fv.get("employee_category") in VALID_APPROVAL_CATEGORIES else ""),
+                    "reporting_to_id": "", "reporting_to_name": (fv.get("reporting_manager") or "").strip(),
+                }
+                mgr_name = out["reporting_to_name"].lower()
+                if mgr_name:
+                    for e in supabase.table("hr_employees").select("id,first_name,last_name").eq("is_active", True).execute().data or []:
+                        if f"{e.get('first_name','')} {e.get('last_name') or ''}".strip().lower() == mgr_name:
+                            out["reporting_to_id"] = e["id"]
+                            break
+                return out
+    except Exception:
+        logging.getLogger(__name__).exception("offer letter lookup failed for onboarding submission")
+    return {}
+
+
+@router.get("/submissions/{submission_id}/offer-details")
+def submission_offer_details(submission_id: str, user: dict = Depends(require_permission("onboarding.manage"))):
+    submission = maybe_single_data(supabase.table("hr_onboarding_submissions").select("*").eq("id", submission_id).maybe_single().execute())
+    if not submission:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    return {"offer": _offer_details_for(submission)}
+
+
 INTERN_TIME_SLOT = "10:00 AM – 6:30 PM"  # intern default shift; must match payroll.SHIFT_START_BY_TIME_SLOT. (The older "Intern (10:00 AM – 6:00 PM)" slot stays registered for interns already set up with it.)
 VALID_APPROVAL_CATEGORIES = ("corporate", "factory_retail", "intern")
 
@@ -476,6 +524,13 @@ def _profile_row_from_submission(submission: dict, employee_id: str, time_slot: 
             submission.get("address_line3", ""), submission.get("address_line4", ""),
         ) if line
     )
+    current_address = "\n".join(
+        line for line in (
+            submission.get(f"current_address_line{n}", "") for n in (1, 2, 3, 4)
+        ) if line
+    )
+    if submission.get("current_same_as_permanent") or not current_address:
+        current_address = address   # same as permanent, or an older submission that never asked
     row = {
         "employee_id": employee_id,
         "date_of_birth": submission.get("date_of_birth"),
@@ -486,6 +541,7 @@ def _profile_row_from_submission(submission: dict, employee_id: str, time_slot: 
         "bank_ifsc": submission.get("bank_ifsc", ""),
         "emergency_contact_no": submission.get("emergency_contact_no", ""),
         "permanent_address": address,
+        "current_address": current_address,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     if time_slot:
@@ -598,13 +654,14 @@ def _email_login_details(submission: dict, code: str, password: str) -> None:
 HR_EDITABLE_PLAIN = (
     "full_name", "date_of_birth", "mobile", "emergency_contact_no", "email",
     "address_line1", "address_line2", "address_line3", "address_line4",
+    "current_address_line1", "current_address_line2", "current_address_line3", "current_address_line4", "current_same_as_permanent",
     "date_of_joining", "is_fresher", "date_of_offer_letter",
     "designation", "department", "kra", "requires_personal_email", "requires_oms_login",
     "place_of_work", "timings_and_days",
 )
 HR_EDITABLE_SENSITIVE = ("aadhar_no", "pan_no", "bank_name", "bank_account_no", "bank_ifsc")
 HR_EDITABLE_PAY = ("basic", "hra", "conveyance", "other_allowance", "monthly_ctc")
-_BOOL_FIELDS = {"is_fresher", "requires_personal_email", "requires_oms_login"}
+_BOOL_FIELDS = {"is_fresher", "requires_personal_email", "requires_oms_login", "current_same_as_permanent"}
 
 
 class SubmissionDetailsEdit(BaseModel):
@@ -686,6 +743,11 @@ def resolve_submission(
 
     pay_update: dict = {}
     if body.action == "approve":
+        # HR-confirmed official details (prefilled from the offer letter) win over what the candidate typed.
+        for key in ("department", "designation"):
+            val = (getattr(body, key) or "").strip()
+            if val:
+                submission[key] = val
         slot = (body.time_slot or "").strip()
         if slot:
             registered = {r["label"] for r in (supabase.table("hr_time_slots").select("label").execute().data or [])}
@@ -740,6 +802,24 @@ def resolve_submission(
             break
         if not created_employee_id:
             raise HTTPException(status_code=409, detail="Could not allocate an employee code, please try again")
+
+    if body.action == "approve" and created_employee_id:
+        prof: dict = {}
+        if (body.company or "").strip():
+            prof["company"] = body.company.strip()
+        if body.reporting_to_id:
+            prof["reporting_to_id"] = body.reporting_to_id
+        if prof:
+            try:
+                supabase.table("hr_employee_profile").update(prof).eq("employee_id", created_employee_id).execute()
+            except Exception:
+                logging.getLogger(__name__).exception("could not save company / reporting manager at onboarding approval")
+        for key in ("department", "designation"):
+            if (getattr(body, key) or "").strip():
+                try:  # existing stub rows keep their data unless HR set it here
+                    supabase.table("hr_employees").update({key: getattr(body, key).strip()}).eq("id", created_employee_id).execute()
+                except Exception:
+                    logging.getLogger(__name__).exception("could not save %s at onboarding approval", key)
 
     if pay_update and created_employee_id:
         supabase.table("hr_employees").update(pay_update).eq("id", created_employee_id).execute()

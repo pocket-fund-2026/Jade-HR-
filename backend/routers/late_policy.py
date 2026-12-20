@@ -469,6 +469,11 @@ def _cycle_label_for(d: date) -> tuple[int, int]:
     return y, m
 
 
+# Meeting 2026-12-19: staff have not been briefed on the red/yellow card policy, so no Attendance Improvement Plan is started
+# or flagged until this date (the January 2027 cycle begins 23 Dec). Existing plans are left exactly as they are.
+AIP_ENFORCE_FROM = date(2026, 12, 23)
+
+
 @router.post("/v3/aip/enforce")
 def enforce_aip(
     dry_run: bool = Query(default=False),
@@ -488,6 +493,8 @@ def enforce_aip(
     from email_service import HR_NOTIFY_EMAIL, send_email
 
     today = datetime.now(IST).date()
+    if today < AIP_ENFORCE_FROM:
+        return {"paused_until": AIP_ENFORCE_FROM.isoformat(), "started": [], "flagged": [], "closed": [], "dry_run": dry_run}
     cur_label = _cycle_label_for(today)
     cycle_start, _ = pay_period_bounds(*cur_label)
 

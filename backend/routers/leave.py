@@ -16,6 +16,7 @@ from workflow_log import record_step
 from config import IST
 from models import AbsenceUpload, CompOffGrant, LeaveRequestCreate, LeaveResolve
 import pl_engine
+import comp_off_rules
 import leave_insight
 import request_timeline
 from pydantic import BaseModel
@@ -147,6 +148,27 @@ def _validate_comp_off_dates(employee: dict, start: date, end: date, request_id:
         if d.weekday() == weekly_off or d in holidays:
             raise HTTPException(status_code=400, detail="Comp-Off cannot be clubbed with weekly offs, public holidays or festival breaks. Choose separate working days.")
         d += timedelta(days=1)
+    _check_comp_off_not_on_worked_day(employee, start, end)
+
+
+def _check_comp_off_not_on_worked_day(employee: dict, start: date, end: date) -> None:
+    """Comp-Off replaces a full day OFF. If the biometric punches show the person worked part of a requested day, refuse
+    (it used to turn half a day of work into a full paid day). If the punch lookup itself fails we do not block anyone."""
+    code = employee.get("employee_code")
+    if not code:
+        return
+    try:
+        lo = datetime.combine(start, datetime.min.time(), tzinfo=IST).astimezone(timezone.utc)
+        hi = datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=IST).astimezone(timezone.utc) + timedelta(hours=6)
+        rows = (supabase.table("hr_biometric_punches").select("punch_time").eq("employee_code", code)
+                .gte("punch_time", lo.isoformat()).lt("punch_time", hi.isoformat()).execute().data) or []
+        punches = [datetime.fromisoformat(str(r["punch_time"]).replace("Z", "+00:00")) for r in rows]
+    except Exception:
+        logging.getLogger("jade_hr.leave").exception("could not check punches for a comp-off request")
+        return
+    problem = comp_off_rules.worked_day_problem(comp_off_rules.worked_days(punches, start, end))
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
 
 
 def _carry_forward_cap(location: str | None) -> float:

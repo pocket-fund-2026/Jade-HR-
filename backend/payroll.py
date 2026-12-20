@@ -157,9 +157,23 @@ OT_ELIGIBLE_GROSS_CEILING = 25000.0
 OT_CEILING_EXEMPT_EMPLOYEE_CODES = frozenset({"14025"})  # Sarita Talekar, Supervisor, Pedder Road
 
 
+# OT versus comp-off is one or the other PER PERSON (owner decision 2026-12-20): someone who is OT-eligible (_is_ot_eligible)
+# earns no comp-off credits from this date on, and someone who is not OT-eligible gets no OT pay (that part already holds).
+# NOT SWITCHED ON: None until the owner confirms the impact. Measured 2026-12-20: 11 OT-eligible people earned 64 comp-off
+# credits since 23 Oct. Set to a date (e.g. date(2026, 12, 23)) to enforce it; credits already in the ledger are untouched.
+OT_EXCLUDES_COMP_OFF_FROM: date | None = None
+
+
+def _comp_off_blocked_by_ot(d: date, ot_eligible: bool) -> bool:
+    return bool(OT_EXCLUDES_COMP_OFF_FROM and ot_eligible and d >= OT_EXCLUDES_COMP_OFF_FROM)
+
+
 def _is_ot_eligible(employee: dict) -> bool:
     if not employee.get("ot_applicable", True):
         return False
+    # Switched on for this person on purpose (employee page, "Pay OT even above the ceiling"): the gross ceiling does not apply.
+    if employee.get("ot_ceiling_exempt"):
+        return True
     if str(employee.get("employee_code") or "").strip() in OT_CEILING_EXEMPT_EMPLOYEE_CODES:
         return True
     gross = (
@@ -391,6 +405,20 @@ def _short_day_threshold(d: date, day_standard: float, ot_eligible: bool) -> flo
     if d.weekday() == 5 and not ot_eligible:
         threshold = min(threshold, SHORT_SATURDAY_HOURS)
     return min(threshold, day_standard)
+def _covers_short_saturday(d: date, first_in: datetime, last_out: datetime, time_slot: str | None, ot_eligible: bool) -> bool:
+    """True when a non-OT employee worked the whole shortened Saturday: arrived inside that day's late grace and stayed
+    to the end of the 5h shift. Hours are counted from the actual first punch, so a 10:05 arrival who stays to 3:00 PM
+    clocks 4h55, which is under the 5h line even though the person was on time (not late-marked) and stayed the
+    whole shift. Lateness is the late policy's job; it must not also turn the day into a half day (HR, 20 Dec 2026:
+    "even if they worked the full day"). Someone who arrives on time and leaves before the shift ends is still short."""
+    if d.weekday() != 5 or ot_eligible:
+        return False
+    # Saturday is 10:00-3:00 for every non-OT employee, whatever their weekday slot (see SHORT_SATURDAY_HOURS).
+    start = time(10, 0)
+    end = (datetime.combine(date(2000, 1, 1), start) + timedelta(hours=SHORT_SATURDAY_HOURS)).time()
+    return first_in.astimezone(IST).time() <= _late_grace_for(None, d) and last_out.astimezone(IST).time() >= end
+
+
 DISPUTE_FULL_DAY_EFFECTIVE = ATTENDANCE_FIXES_EFFECTIVE
 
 
@@ -1265,7 +1293,8 @@ def compute_daily_attendance(
             # comp-off — it extends the NEXT day's grace to 12 PM instead
             # (v1.1 section 4, handled in _extended_grace_for), so there is
             # deliberately no midnight branch here.
-            if hours_worked > 0 and d not in COMP_OFF_EXCLUDED_DATES and (d.weekday() == weekly_off_day or d in holidays):
+            if (hours_worked > 0 and d not in COMP_OFF_EXCLUDED_DATES and (d.weekday() == weekly_off_day or d in holidays)
+                    and not _comp_off_blocked_by_ot(d, ot_eligible)):
                 row["comp_off_eligible"] = True
                 row["comp_off_units"] = 0.5 if hours_worked <= 4 else 1.0
             # ── Policy v3 (LIVE from 23 Aug 2026 — see LATE_POLICY_V3_EFFECTIVE)
@@ -1284,7 +1313,8 @@ def compute_daily_attendance(
                     (p.astimezone(IST).time() for p in tail_punches if p.astimezone(IST).time() < MIDNIGHT_TAIL_CUTOFF),
                     default=None,
                 )
-                if is_corporate and clock_out is not None and clock_out >= MIDNIGHT_COMP_OFF_AFTER and d not in COMP_OFF_EXCLUDED_DATES:
+                if (is_corporate and clock_out is not None and clock_out >= MIDNIGHT_COMP_OFF_AFTER and d not in COMP_OFF_EXCLUDED_DATES
+                        and not _comp_off_blocked_by_ot(d, ot_eligible)):
                     row["midnight_comp_off"] = True
                     row["midnight_comp_off_clock_out"] = clock_out.isoformat()
         # Revised SOP, applied to the whole roster (HR, 26 Nov 2026): working a closed /
@@ -1292,7 +1322,8 @@ def compute_daily_attendance(
         # employee too, not just the corporate roster. Their weekly off stays out: retail
         # and shop-floor rosters rotate, so a Sunday punch is not by itself a day off.
         if (not is_corporate and hours_worked > 0 and d not in COMP_OFF_EXCLUDED_DATES
-                and holidays.get(d, {}).get("day_type") in ("closed", "day_off")):
+                and holidays.get(d, {}).get("day_type") in ("closed", "day_off")
+                and not _comp_off_blocked_by_ot(d, ot_eligible)):
             row["comp_off_eligible"] = True
             row["comp_off_units"] = 0.5 if hours_worked <= 4 else 1.0
         if excused and is_corporate:
@@ -1306,6 +1337,7 @@ def compute_daily_attendance(
                 # A shortened Saturday shift (5h for non-OT staff on 10:00-6:30) is a full day at 5h, not at 6h
                 # (Rushikesh Chande, 5 Dec 2026: 5h56m on a 5h Saturday was wrongly a half day).
                 and 0 < hours_worked < _short_day_threshold(d, day_standard, ot_eligible)
+                and not _covers_short_saturday(d, first_in, last_out, time_slot, ot_eligible)
                 and d.weekday() != weekly_off_day
                 # An "open till 4pm" day (Choti Diwali, 7 Nov 2026) is a company-policy half day: the store is only
                 # open till 4pm, so whoever worked it is paid a FULL day at every store (HR, 16 Dec 2026; this

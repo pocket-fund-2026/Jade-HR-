@@ -2,6 +2,7 @@ import { Paperclip } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
+import DisputeDayFacts from "../../components/DisputeDayFacts.jsx";
 import EmptyState from "../../components/EmptyState.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import { AllCaughtUp, ApprovalCard, CardList, DecisionBar, MoreText, PageHeader, ReviewProgress, TeamTabs, Waiting, oldestFirst, useReviewSession } from "../../components/TeamUI.jsx";
@@ -39,6 +40,7 @@ function DisputeDetails({ d }) {
           Says: {d.claimed_in ? `in ${d.claimed_in.slice(0, 5)}` : ""}{d.claimed_in && d.claimed_out ? " · " : ""}{d.claimed_out ? `out ${d.claimed_out.slice(0, 5)}` : ""}
         </p>
       )}
+      <DisputeDayFacts d={d} />
       {d.appeal_of && (
         <p className="text-xs text-ochre-700"><strong>Appeal</strong> of a rejection{d.appeal_original_by ? ` by ${d.appeal_original_by}` : ""}{d.appeal_original_note ? `: "${d.appeal_original_note}"` : ""}</p>
       )}

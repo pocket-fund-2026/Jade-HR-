@@ -16,6 +16,9 @@ const KINDS = [
   { key: "absence", label: "Work absence" },
 ];
 
+// One tap fills the required reason; it can still be edited.
+const QUICK_REASONS = ["Decided by mistake", "New proof received", "Policy exception approved", "Manager error"];
+
 const sentenceCase = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 
 function who(r) {
@@ -56,6 +59,7 @@ function Row({ kind, r, onDone }) {
       <td className="px-4 py-3 text-ink/70 max-w-sm">
         {label && <p className="text-xs font-semibold text-ink">{label}</p>}
         <MoreText text={what} />
+        {r.resolved_at && <p className="text-[11px] text-ink/50 mt-1">Decided {formatHolidayDate(String(r.resolved_at).slice(0, 10))}</p>}
         {r.admin_note && <p className="text-xs text-ink/60 mt-1">Note: {r.admin_note}</p>}
       </td>
       <td className="px-4 py-3"><StampBadge status={r.status}>{r.status}</StampBadge></td>
@@ -66,6 +70,12 @@ function Row({ kind, r, onDone }) {
           </button>
         ) : (
           <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_REASONS.map((q) => (
+                <button key={q} type="button" onClick={() => setNote(q)}
+                  className={`text-[11px] rounded-full border px-2.5 py-1 ${note === q ? "bg-jade-600 text-white border-jade-600" : "border-ink/20 text-ink/70 hover:bg-ink/5"}`}>{q}</button>
+              ))}
+            </div>
             <textarea aria-label="Reason for the change" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason for the change"
               className="w-full rounded-sm border border-ink/15 bg-manila/40 px-3 py-2 text-xs min-h-[56px] focus:outline-none focus:ring-2 focus:ring-jade-500" />
             {error && <p className="text-xs text-rust-500">{error}</p>}
@@ -130,12 +140,23 @@ export default function DeptHead() {
   const [info, setInfo] = useState(null);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
+  const [q, setQ] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const load = () => {
     setError("");
     api.get("/api/dept-head/items", { params: { kind } }).then(({ data }) => setRows(data)).catch((e) => setError(e.response?.data?.detail || "Could not load"));
   };
   useEffect(() => { api.get("/api/dept-head/status").then(({ data }) => setInfo(data)).catch(() => {}); }, []);
   useEffect(() => { setRows(null); load(); }, [kind]);
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return (rows || []).filter((r) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (!t) return true;
+      const w = who(r);
+      return `${w.name} ${w.code}`.toLowerCase().includes(t);
+    });
+  }, [rows, q, statusFilter]);
 
   return (
     <div>
@@ -145,6 +166,15 @@ export default function DeptHead() {
       </p>
       {(user?.role === "accounts" || user?.role === "hr") && <HeadsManager />}
       <SlidingTabs tabs={KINDS} value={kind} onChange={setKind} className="flex gap-1 mb-4" />
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <input type="search" aria-label="Search by name or code" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or employee code"
+          className="w-72 rounded-sm border border-ink/15 bg-paper px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500" />
+        {[["all", "All"], ["approved", "Approved"], ["rejected", "Rejected"]].map(([v, l]) => (
+          <button key={v} type="button" onClick={() => setStatusFilter(v)}
+            className={`text-xs rounded-full border px-3 py-1.5 ${statusFilter === v ? "bg-ledger-800 text-manila border-ledger-800" : "border-ink/20 text-ink/70 hover:bg-ink/5"}`}>{l}</button>
+        ))}
+        {rows && <span className="text-xs text-ink/60">{shown.length} of {rows.length}</span>}
+      </div>
       {error && <p className="text-sm text-rust-500 mb-3">{error}</p>}
       <div className="bg-paper rounded-sm shadow-card overflow-x-auto">
         <table className="w-full text-sm">
@@ -154,9 +184,9 @@ export default function DeptHead() {
           <tbody>
             {rows === null ? (
               <tr><td colSpan={5} className="px-4 py-10 text-center text-ink/70">Loading…</td></tr>
-            ) : rows.length === 0 ? (
-              <tr><td colSpan={5}><EmptyState title="Nothing decided yet">Decided items for your department show here.</EmptyState></td></tr>
-            ) : rows.map((r) => <Row key={r.id} kind={kind} r={r} onDone={load} />)}
+            ) : shown.length === 0 ? (
+              <tr><td colSpan={5}><EmptyState title={rows.length ? "No match" : "Nothing decided yet"}>{rows.length ? "Try a different name or filter." : "Decided items for your department show here."}</EmptyState></td></tr>
+            ) : shown.map((r) => <Row key={r.id} kind={kind} r={r} onDone={load} />)}
           </tbody>
         </table>
       </div>

@@ -30,6 +30,16 @@ HA_ENV = "/etc/hr-ha-monitor.env"
 SYNC_ENV = "/etc/jade-hr-sync.env"
 SO_HOST, SO_PORT = "122.179.138.219", 92
 BRIDGE_LOG = "/root/.hermes/whatsapp/bridge.log"
+# While this file exists the office database is DELIBERATELY disconnected (HR runs on Supabase only, user decision 20 Dec 2026):
+# the healer makes no call to the office, never alerts about failover or failback, and never suggests one. Delete the file only
+# when the user says to reconnect.
+OFFICE_DISCONNECTED_FLAG = os.environ.get("OPS_HEALER_OFFICE_FLAG", "/etc/jade-hr-office-disconnected")
+
+
+def office_disconnected() -> bool:
+    return os.path.exists(OFFICE_DISCONNECTED_FLAG)
+
+
 STABLE_MIN = 60          # office DB must be continuously healthy this long before we call it ready for failback
 ALERT_GAP_S = 15 * 60    # never more than one alert per 15 min
 FAILBACK_CMD = ("cd /opt/jade-hr && sudo ./scripts/ha_activate.sh        # dry run\n"
@@ -61,6 +71,8 @@ def probe_smartoffice():
 
 
 def probe_office_db(env):
+    if office_disconnected():
+        return {"up": None, "disconnected": True}   # no network call at all
     try:
         h = {"apikey": env["HR_DB_KEY"], "Authorization": "Bearer " + env["HR_DB_KEY"], "Content-Type": "application/json"}
         req = urllib.request.Request(env["HR_DB_URL"] + "/rest/v1/rpc/hr_ha_pending", json.dumps({"p_after": 0, "p_limit": 1}).encode(), h, method="POST")
@@ -103,6 +115,8 @@ def probe_approvers(env):
         out["count"] = len(json.loads(urllib.request.urlopen("https://jade-hr.vercel.app/api/invoices/hods", timeout=20).read()))
     except Exception:
         pass
+    if office_disconnected():
+        return out
     try:
         h = {"apikey": env["HR_DB_KEY"], "Authorization": "Bearer " + env["HR_DB_KEY"]}
         urllib.request.urlopen(urllib.request.Request(env["HR_DB_URL"] + "/rest/v1/hr_employees?select=invoice_hod&limit=1", headers=h), timeout=15).read()
@@ -225,9 +239,12 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance, heal=heal_ngi
                     "Check the machine is on and port 92 is open on the office router. I retry every 5 min and backfill automatically when it returns.")
     s["so_up"] = so_up
 
-    # 2/3. office DB + failover -> failback readiness
+    # 2/3. office DB + failover -> failback readiness (skipped entirely while the office is deliberately disconnected)
     up = p["office"]["up"]
-    if up:
+    if p["office"].get("disconnected"):
+        s["office_ok_since"] = None
+        s["failback_alerted"] = False
+    elif up:
         s.setdefault("office_ok_since", now)
     else:
         s["office_ok_since"] = None

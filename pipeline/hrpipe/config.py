@@ -28,6 +28,10 @@ LOG = "/var/log"
 # MAIL OFF (user request 2026-11-10): email-sending jobs disabled. Re-enable by removing enabled=MAIL_ENABLED / setting MAIL_ENABLED=True.
 MAIL_ENABLED = True
 
+# MAINTENANCE (2026-12-20): while the live site shows the maintenance page /api/* returns 404, so the API-reading watchers below
+# would fail and alert. Set to False (and run `hr-pipeline status`) when the real site is restored.
+MAINTENANCE = False
+
 
 def _every(start_h, end_h, step_min):
     """HH:MM slots every step_min minutes from start_h:00 through end_h:59."""
@@ -97,7 +101,7 @@ JOBS = {
     # Notices a new deploy and compares every CTC with the last snapshot; alerts on any drop.
     "deploy_salary_watch": dict(
         cmd=[PY, f"{ROOT}/deploy_salary_watch.py"], slots=_every(0, 23, 5), window_min=4, gate=None, idempotent=True, alert_missed=False,
-        max_attempts=1, timeout_s=240, retry_min=5, success_re=r"baseline|commit [0-9a-f]+: \d+ drops|no change|health unreadable", log=f"{LOG}/jade-hr-deploy-watch.log"),
+        max_attempts=1, timeout_s=240, retry_min=5, success_re=r"baseline|commit [0-9a-f]+: \d+ drops|no change|health unreadable", log=f"{LOG}/jade-hr-deploy-watch.log", enabled=not MAINTENANCE),
     # Self-healing agent (code only): probes SmartOffice :92, office DB, HA authority, nginx, WhatsApp bridge; backfills attendance the moment
     # SmartOffice returns; restarts nginx; one consolidated alert per state change incl. "ready for failback". Never runs failback itself.
     "ops_healer": dict(
@@ -123,7 +127,7 @@ JOBS = {
     # "absent" on those days. One alert per change in the failure set, one all-clear. Lists requests nobody has decided for 3+ days.
     "dispute_integrity_check": dict(
         cmd=[PY, f"{ROOT}/dispute_integrity_check.py"], slots=_every(0, 23, 30), window_min=25, gate=None, idempotent=True, alert_missed=False,
-        max_attempts=2, timeout_s=900, retry_min=10, success_re=r"dispute_integrity_check: \d+ employees", log=f"{LOG}/jade-hr-dispute-integrity.log"),
+        max_attempts=2, timeout_s=900, retry_min=10, success_re=r"dispute_integrity_check: \d+ employees", log=f"{LOG}/jade-hr-dispute-integrity.log", enabled=not MAINTENANCE),
     "console_smoke_check": dict(
         cmd=[PY, f"{ROOT}/console_smoke_check.py"], slots=_every(0, 23, 30), window_min=25, gate=None, idempotent=True, alert_missed=False,
         max_attempts=1, timeout_s=290, retry_min=30, success_re=r"all ok|\d+ failing", log=f"{LOG}/jade-hr-smoke-check.log"),

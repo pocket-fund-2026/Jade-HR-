@@ -637,7 +637,7 @@ def refill_generated_letter(letter_id: str, user: dict = Depends(require_permiss
         clauses = _clean_clauses(json.loads(fv.get("_clauses") or "[]"))
     except Exception:
         clauses = []
-    values = {k: v for k, v in fv.items() if k != "_clauses"}
+    values = {k: v for k, v in fv.items() if not k.startswith("_")}  # _clauses/_draft_body/_history are bookkeeping, not template fields
     rendered = _substitute(place_clauses(template["body"], render_clauses(clauses)), values)
     updated = supabase.table("hr_generated_letters").update({"rendered_body": rendered}).eq("id", letter_id).execute()
     return _with_people(updated.data)[0]

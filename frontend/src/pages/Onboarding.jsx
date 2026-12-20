@@ -17,6 +17,8 @@ const LOCATIONS = [
 const EMPTY_FORM = {
   full_name: "", date_of_birth: "", mobile: "", emergency_contact_no: "", email: "",
   address_line1: "", address_line2: "", address_line3: "", address_line4: "",
+  current_same_as_permanent: false,
+  current_address_line1: "", current_address_line2: "", current_address_line3: "", current_address_line4: "",
   date_of_joining: "", is_fresher: false,
   bank_name: "", bank_account_no: "", bank_ifsc: "",
   aadhar_no: "", aadhar_front_path: "", aadhar_back_path: "",
@@ -277,6 +279,13 @@ export default function Onboarding() {
       window.scrollTo(0, 0);
       return;
     }
+    const curField = CORE_FIELDS.map((f) => effectiveField(f, overrides)).find((f) => f.key === "current_address_line1");
+    if (curField && !curField.hidden && !form.current_same_as_permanent
+        && !(form.current_address_line1.trim() && form.current_address_line2.trim() && form.current_address_line4.trim())) {
+      setError("Please fill in your current address, or tick \"Same as permanent address\".");
+      window.scrollTo(0, 0);
+      return;
+    }
     const missingFile = extraFields.find((f) => f.field_type === "file" && f.required && !custom[f.field_key]);
     if (missingFile) {
       setError(`Please upload: ${missingFile.label}`);
@@ -306,6 +315,7 @@ export default function Onboarding() {
 
   const renderCoreField = (f) => {
     const k = f.key;
+    if (k.startsWith("current_address_line") && form.current_same_as_permanent) return null;   // copied from the permanent address on submit
     if (f.type === "checkbox") return <CheckboxField key={k} label={f.label} checked={!!form[k]} onChange={setChecked(k)} />;
     if (f.type === "file") return <FileField key={k} label={f.label} hint={f.hint} count={form[k] ? 1 : 0} onUploaded={setFile(k)} />;
     if (f.type === "files") {

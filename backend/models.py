@@ -92,6 +92,7 @@ class EmployeeUpdate(BaseModel):
     standard_working_days_per_month: Optional[float] = None
     is_intern: Optional[bool] = None
     ot_applicable: Optional[bool] = None
+    ot_ceiling_exempt: Optional[bool] = None  # pay OT even above the OT_ELIGIBLE_GROSS_CEILING (sql/113)
     standing_loan_emi: Optional[float] = None
     password: Optional[str] = None
     # Bookkeeping written only by employee_roster_sync.py — see routers/employees.py.
@@ -146,8 +147,10 @@ class DisputeCreate(BaseModel):
     # Required — a photo of the physical attendance register (or other
     # supporting evidence) must be attached; no default, so a request that
     # omits it is rejected by Pydantic before it reaches the handler.
-    photo_path: str
+    photo_path: str = ""   # optional since 2026-12-20: proof can be a CCTV clip or a geotag instead (dispute_rules.py)
     photo_filename: Optional[str] = None
+    # What proof is being given: cctv | selfie | geotag. Required for missed-punch and late disputes.
+    proof_kind: str = ""
     # Required, in detail, when the dispute is filed more than a day after the day it is about.
     delay_reason: str = ""
     # Night work: the clock-out may fall on a later date than the clock-in (the dispute's own date).
@@ -727,6 +730,12 @@ class OnboardingSubmissionCreate(BaseModel):
     address_line2: str = ""
     address_line3: str = ""
     address_line4: str = ""
+    # Current address (sql/114). current_same_as_permanent copies the permanent lines on the server.
+    current_address_line1: str = ""
+    current_address_line2: str = ""
+    current_address_line3: str = ""
+    current_address_line4: str = ""
+    current_same_as_permanent: bool = False
 
     # Employment
     date_of_joining: Optional[date] = None
@@ -775,6 +784,11 @@ class OnboardingSubmissionCreate(BaseModel):
 class OnboardingResolve(BaseModel):
     action: str  # approve | reject
     admin_note: str = ""
+    # Official details HR confirms at approval (prefilled from the candidate's offer letter); blank keeps what the form had.
+    company: Optional[str] = None
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    reporting_to_id: Optional[str] = None
     # Required for action == "approve" — employee_code must match the
     # biometric device code assigned to this joinee (an external, physical
     # process this form doesn't drive), password is their initial login.

@@ -77,3 +77,42 @@ def test_saturday_ot_eligible_keeps_6h_rule():
     r = _day(compute_daily_attendance(2026, 10, [_p(d, 9, 46), _p(d, 15, 8)], 8.0, weekly_off_day=6,
                                       date_range=(d, d), ot_eligible=True), d.isoformat())
     assert r["status"] == "half_day"
+
+
+# Saturday, non-OT: 10:00-3:00. Hours are counted from the first punch, so a 10:05 arrival who stays to 3:00 clocks 4h55 and
+# used to be a half day although on time and present the whole shift (HR, 20 Dec 2026: "even if they worked the full day").
+SAT = date(2026, 12, 12)
+
+
+def test_saturday_arriving_inside_grace_and_staying_to_3pm_is_a_full_day():
+    for in_h, in_m in ((10, 5), (10, 11), (10, 20)):
+        r = _day(_sat(SAT, in_h, in_m, 15, 0), SAT.isoformat())
+        assert r["status"] == "present" and not r.get("short_hours_half_day"), (in_h, in_m)
+
+
+def test_saturday_arriving_after_grace_is_still_a_half_day_if_under_5h():
+    r = _day(_sat(SAT, 10, 21, 15, 0), SAT.isoformat())
+    assert r["status"] == "half_day" and r["short_hours_half_day"]
+
+
+def test_saturday_on_time_but_leaving_before_3pm_is_still_a_half_day():
+    for out_h, out_m in ((14, 40), (14, 59)):
+        assert _day(_sat(SAT, 10, 0, out_h, out_m), SAT.isoformat())["status"] == "half_day", (out_h, out_m)
+
+
+def test_saturday_late_arrival_who_stays_to_the_end_is_not_also_penalised_by_hours_on_other_slots():
+    r = _day(_sat(SAT, 10, 10, 15, 0, time_slot="11:00 AM – 8:00 PM"), SAT.isoformat())
+    assert r["status"] == "present"
+
+
+def test_saturday_ot_eligible_staff_keep_the_6h_rule():
+    r = _day(compute_daily_attendance(2026, 12, [_p(SAT, 10, 5), _p(SAT, 15, 0)], 8.0, weekly_off_day=6,
+                                      date_range=(SAT, SAT), ot_eligible=True), SAT.isoformat())
+    assert r["status"] == "half_day"
+
+
+def test_weekday_rule_is_untouched_by_the_saturday_fix():
+    fri = date(2026, 12, 11)
+    r = _day(compute_daily_attendance(2026, 12, [_p(fri, 10, 5), _p(fri, 15, 0)], 8.0, weekly_off_day=6,
+                                      date_range=(fri, fri), ot_eligible=False), fri.isoformat())
+    assert r["status"] == "half_day"

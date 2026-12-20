@@ -57,7 +57,7 @@ export default function SignLetter() {
           {done ? (
             <p className="flex items-center gap-2 text-jade-700"><CheckCircle2 size={18} /> {isApprover ? (isOffer ? "Approved. The offer has been sent to the candidate to sign." : "Signed. The signed letter has been sent to the recipient and HR.") : "Thank you. Your acceptance is recorded and a signed copy is on its way to your email."}</p>
           ) : !data.can_act ? (
-            <p className="text-ink/70 text-sm">{data.status === "accepted" || data.status === "signed" ? `This ${noun} has been signed.` : isApprover ? `This ${noun} has already been signed.` : `This ${noun} is not ready to sign yet.`}</p>
+            <p className="text-ink/70 text-sm">{data.status === "cancelled" ? `This ${noun} has been withdrawn by HR. Please contact HR if you have questions.` : data.status === "accepted" || data.status === "signed" ? `This ${noun} has been signed.` : isApprover ? `This ${noun} has already been signed.` : `This ${noun} is not ready to sign yet.`}</p>
           ) : (
             <>
               <p className="font-display text-lg text-ink">{isApprover ? (isOffer ? `Approve offer for ${data.candidate_name}` : `Sign letter for ${data.candidate_name}`) : "Accept this offer"}</p>

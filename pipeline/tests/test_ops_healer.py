@@ -121,5 +121,31 @@ class Mail(unittest.TestCase):
         self.assertEqual(m, [])
 
 
+
+
+class OfficeDisconnected(unittest.TestCase):
+    """HR runs on Supabase only (20 Dec 2026): with the flag present the healer must not call, alert about or suggest the office."""
+
+    def test_no_failback_alert_ever_while_disconnected(self):
+        p = probes(office={"up": None, "disconnected": True}, auth={"active": "supabase", "epoch": "227"})
+        s, m, a = o.decide({"office_ok_since": 0}, p, 99_999_999, True, BF, HL)
+        self.assertFalse(any("fail back" in x.lower() or "failback" in x.lower() for x in m))
+        self.assertIsNone(s["office_ok_since"])
+
+    def test_probes_make_no_network_call_when_flag_exists(self):
+        import tempfile
+        old = o.OFFICE_DISCONNECTED_FLAG
+        with tempfile.NamedTemporaryFile() as f:
+            o.OFFICE_DISCONNECTED_FLAG = f.name
+            orig = o.urllib.request.urlopen
+            o.urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network call to the office"))
+            try:
+                self.assertEqual(o.probe_office_db({"HR_DB_URL": "https://office.invalid", "HR_DB_KEY": "k"}), {"up": None, "disconnected": True})
+                self.assertTrue(o.office_disconnected())
+            finally:
+                o.urllib.request.urlopen = orig
+                o.OFFICE_DISCONNECTED_FLAG = old
+
+
 if __name__ == "__main__":
     unittest.main()

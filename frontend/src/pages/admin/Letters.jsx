@@ -1109,9 +1109,64 @@ const APPROVAL_LABELS = {
   awaiting_candidate: "Signed by the approver. Signature of the offered candidate is remaining",
   accepted: "Signed and accepted",
   signed: "Signed by approver and sent to the recipient",
+  cancelled: "Cancelled. The signing links now show that this letter was withdrawn",
 };
 
+function OfferCheckpoints({ letter }) {
+  const [data, setData] = useState(null);
+  const [showMail, setShowMail] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.get(`/api/offers/${letter.id}/checkpoints`).then(({ data: d }) => { if (live) setData(d); }).catch(() => { if (live) setData(null); });
+    return () => { live = false; };
+  }, [letter.id, letter.approval_status, letter.approved_at, letter.candidate_signed_at]);
+  if (!data) return null;
+  const when = (t) => (t ? new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+  const dot = { done: "bg-jade-600 text-white", current: "bg-ochre-500 text-white", pending: "bg-ink/10 text-ink/50" };
+  return (
+    <div className="border border-ink/10 rounded-sm p-3 space-y-2">
+      <p className="text-xs font-semibold text-ink/70">Checkpoints{data.withdrawn ? " — withdrawn by HR" : ""}</p>
+      <ol className="space-y-2">
+        {data.steps.map((s, i) => (
+          <li key={s.key} className="flex items-start gap-2.5">
+            <span className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded-full text-[11px] font-semibold flex items-center justify-center ${data.withdrawn && !s.done ? "bg-ink/10 text-ink/40" : dot[s.state]}`}>{s.done ? "✓" : i + 1}</span>
+            <div className="min-w-0">
+              <p className={`text-sm ${s.state === "pending" || (data.withdrawn && !s.done) ? "text-ink/50" : "text-ink"}`}>
+                {s.label}{s.state === "current" && <span className="ml-2 text-[11px] font-semibold text-ochre-700">Waiting here</span>}
+              </p>
+              {(s.at || s.detail) && <p className="text-[11px] text-ink/60 break-words">{[when(s.at), s.detail].filter(Boolean).join(" · ")}</p>}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {data.events.length > 0 && (
+        <div className="border-t border-ink/10 pt-2 space-y-1">
+          {data.events.map((e, i) => (
+            <p key={i} className="text-[11px] text-ink/70">
+              <span className="font-semibold">{{ cancel: "Cancelled", recall: "Recalled for changes", change_people: "People changed", resend: "Link re-sent" }[e.action] || e.action}</span> · {when(e.at)} · {e.by}{e.reason ? ` · ${e.action === "change_people" || e.action === "resend" ? e.reason : `"${e.reason}"`}` : ""}
+            </p>
+          ))}
+        </div>
+      )}
+      {data.emails.length > 0 && (
+        <div className="border-t border-ink/10 pt-2">
+          <button type="button" onClick={() => setShowMail((v) => !v)} className="text-[11px] text-jade-700 hover:underline">
+            {showMail ? "Hide" : "Show"} emails sent ({data.emails.length})
+          </button>
+          {showMail && data.emails.map((m, i) => (
+            <p key={i} className="text-[11px] text-ink/70 mt-1 break-words">
+              {when(m.at)} · {m.to} · {m.subject} · <span className={m.status === "failed" ? "text-rust-500 font-semibold" : ""}>{m.status}{m.event ? ` (${m.event})` : ""}</span>{m.error ? ` — ${m.error}` : ""}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ApprovalPanel({ letter, onChange }) {
+  const confirm = useConfirm();
+  const [reason, setReason] = useState("");
   const [approver, setApprover] = useState(letter.approver_email && letter.approver_email !== "nimit.b@jadecouture.com" ? letter.approver_email : ""); // blank = Nimit (default)
   const [warning, setWarning] = useState("");
   const [signLink, setSignLink] = useState("");
@@ -1120,7 +1175,8 @@ function ApprovalPanel({ letter, onChange }) {
   const [includeAccounts, setIncludeAccounts] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const locked = ["awaiting_candidate", "accepted", "signed"].includes(letter.approval_status);
+  const locked = ["awaiting_candidate", "accepted", "signed", "cancelled"].includes(letter.approval_status);
+  const canWithdraw = ["awaiting_approval", "awaiting_candidate"].includes(letter.approval_status);
   const isOffer = letter.letter_type?.startsWith("offer");
 
   const send = async () => {
@@ -1142,12 +1198,35 @@ function ApprovalPanel({ letter, onChange }) {
     }
   };
 
+  const withdraw = async (action) => {
+    const recall = action === "recall";
+    const ok = await confirm(
+      recall
+        ? "Recall this letter? The signing links stop working and the letter goes back to a draft you can edit and send again."
+        : "Cancel this letter for good? The signing links stop working and the people involved are told it was withdrawn.",
+      { danger: !recall, confirmLabel: recall ? "Recall to draft" : "Cancel letter" },
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await api.post(`/api/offers/${letter.id}/${action}`, { reason });
+      setReason("");
+      onChange({ approval_status: data.approval_status, approver_initials: null, refresh: true });
+    } catch (err) {
+      setError(err.response?.data?.detail || err.message || `Could not ${action} the letter`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="bg-paper rounded-sm shadow-card p-5 space-y-4 mb-4">
       <div className="flex items-center gap-2">
         <FileSignature size={16} className="text-jade-600" />
         <p className="font-display text-lg text-ink">{isOffer ? "Approval and signature" : "E-signature"}</p>
       </div>
+      {isOffer && <OfferCheckpoints letter={letter} />}
       {letter.approval_status && (
         <p className="text-sm text-jade-700 flex items-center gap-1.5"><CheckCircle2 size={14} /> {APPROVAL_LABELS[letter.approval_status]}
           {letter.approver_initials ? ` (initials ${letter.approver_initials})` : ""}</p>
@@ -1177,6 +1256,17 @@ function ApprovalPanel({ letter, onChange }) {
         <p className="text-sm text-ochre-600 border-l-2 border-ochre-500 pl-2.5 py-0.5">
           {warning}{signLink && <> <button type="button" className="underline font-semibold" onClick={() => navigator.clipboard?.writeText(signLink)}>Copy link</button></>}
         </p>
+      )}
+      {canWithdraw && <PeopleEditor letter={letter} onSaved={() => onChange({ refresh: true })} />}
+      {canWithdraw && (
+        <div className="border-t border-ink/10 pt-3 space-y-2">
+          <label htmlFor="fld-withdraw-reason" className={labelCls}>Change of plan? Recall or cancel before the candidate signs</label>
+          <input id="fld-withdraw-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Reason (optional, included in the email)" className={inputCls} />
+          <div className="flex gap-2">
+            <button type="button" onClick={() => withdraw("recall")} disabled={busy} className="flex-1 rounded-sm border border-ink/20 px-3 py-2 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50">Recall to edit</button>
+            <button type="button" onClick={() => withdraw("cancel")} disabled={busy} className="flex-1 rounded-sm border border-rust-500/50 px-3 py-2 text-sm font-semibold text-rust-500 hover:bg-rust-500/5 disabled:opacity-50">Cancel letter</button>
+          </div>
+        </div>
       )}
       {!locked && (
         <button onClick={send} disabled={busy || !candidate.includes("@")} className={`${primaryBtn} w-full`}>
@@ -1284,6 +1374,161 @@ function IssuedLetter({ letterId, onClose }) {
   );
 }
 
+// Change who is on a letter that is out for signature, without recalling it.
+function PeopleEditor({ letter, onSaved }) {
+  const [approver, setApprover] = useState(letter.approver_email || "");
+  const [candidate, setCandidate] = useState(letter.candidate_email || "");
+  const [notify, setNotify] = useState((letter.notify_recipients || []).join(", "));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
+  const approverLocked = letter.status === "awaiting_candidate" || letter.approval_status === "awaiting_candidate";
+  const save = async () => {
+    setBusy(true); setError(""); setResult(null);
+    try {
+      const { data } = await api.post(`/api/offers/${letter.id}/people`, {
+        approver_email: approverLocked ? null : approver, candidate_email: candidate,
+        notify: notify.split(/[,;\s]+/).filter(Boolean), include_accounts: false,
+      });
+      setResult(data);
+      onSaved && onSaved();
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setError(typeof d === "string" ? d : "Could not save. Nothing was changed. Please try again.");
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="border border-ink/10 rounded-sm p-3 space-y-3">
+      <p className="text-xs font-semibold text-ink/70">Change people</p>
+      <div>
+        <label className={labelCls}>Approver (employee ID or email)</label>
+        <input value={approver} onChange={(e) => setApprover(e.target.value)} disabled={approverLocked} className={inputCls} />
+        <p className="text-[11px] text-ink/50 mt-1">{approverLocked ? "The approver has already signed, so they cannot be changed. Recall the letter to start again." : "A new approver gets a fresh link and the old approver is told. The old link stops working."}</p>
+      </div>
+      <div>
+        <label className={labelCls}>Candidate email</label>
+        <input value={candidate} onChange={(e) => setCandidate(e.target.value)} className={inputCls} />
+        <p className="text-[11px] text-ink/50 mt-1">{approverLocked ? "The candidate gets a fresh link at the new address. The link sent to the old address stops working." : "Used when the approver has signed and the letter goes to the candidate."}</p>
+      </div>
+      <div>
+        <label className={labelCls}>Also send the signed copy to (emails or employee IDs)</label>
+        <input value={notify} onChange={(e) => setNotify(e.target.value)} className={inputCls} />
+      </div>
+      {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5">{error}</p>}
+      {result && (
+        <div className="text-sm text-jade-700">
+          {result.changed ? `Saved: ${(result.changes || []).join("; ")}.` : result.message}
+          {Object.entries(result.links_to_send_by_hand || {}).map(([who, link]) => (
+            <p key={who} className="text-ochre-700 mt-1">The {who}'s email could not be sent. Send them this link yourself:{" "}
+              <button type="button" className="underline font-semibold" onClick={() => navigator.clipboard?.writeText(link)}>Copy link</button></p>
+          ))}
+        </div>
+      )}
+      <button type="button" onClick={save} disabled={busy} className="rounded-sm bg-ledger-800 text-manila px-4 py-2 text-sm font-semibold hover:bg-ledger-700 disabled:opacity-50">{busy ? "Saving…" : "Save changes"}</button>
+    </div>
+  );
+}
+
+const STAGE_FILTERS = [["action", "Needs action"], ["signed", "Signed"], ["withdrawn", "Withdrawn"], ["all", "All"]];
+
+// Every offer (and other e-signed letter) at a glance: where it is, who it is waiting on, and what HR can do about it.
+function OfferTracker({ onOpen }) {
+  const [rows, setRows] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [filter, setFilter] = useState("action");
+  const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState(null);
+  const [panel, setPanel] = useState("checkpoints");
+  const [note, setNote] = useState({});
+  const load = () => {
+    setFailed(false);
+    api.get("/api/offers/tracker").then(({ data }) => setRows(Array.isArray(data) ? data : [])).catch(() => { setRows([]); setFailed(true); });
+  };
+  useEffect(load, []);
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return (rows || []).filter((r) => {
+      const waiting = !!r.waiting_on;
+      if (filter === "action" && !waiting && r.status !== "draft") return false;
+      if (filter === "signed" && !["accepted", "signed"].includes(r.status)) return false;
+      if (filter === "withdrawn" && !r.withdrawn) return false;
+      return !t || `${r.name} ${r.title} ${r.candidate_email} ${r.approver_email}`.toLowerCase().includes(t);
+    });
+  }, [rows, filter, q]);
+  const resend = async (r) => {
+    setNote((n) => ({ ...n, [r.id]: "Sending…" }));
+    try {
+      const { data } = await api.post(`/api/offers/${r.id}/resend`);
+      setNote((n) => ({ ...n, [r.id]: data.emailed ? `Reminder sent to ${data.to}` : "Email failed. Link copied: send it yourself." }));
+      if (!data.emailed && data.sign_link) navigator.clipboard?.writeText(data.sign_link);
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setNote((n) => ({ ...n, [r.id]: typeof d === "string" ? d : "Could not send. Try again." }));
+    }
+  };
+  const label = (r) => r.withdrawn ? "Withdrawn" : r.status === "draft" ? "Not sent for signing yet" : ["accepted", "signed"].includes(r.status) ? "Signed" : r.waiting_on ? `Waiting for the ${r.waiting_on.role}` : r.status;
+  return (
+    <section className="mt-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-3">
+        <div>
+          <h3 className="font-display text-xl text-ink">Offer tracker</h3>
+          <p className="text-xs text-ink/60">Where every offer is right now. Open a row for its checkpoints, to remind someone, or to change the people on it.</p>
+        </div>
+        <input aria-label="Search the tracker" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email…" className={`${inputCls} sm:w-64`} />
+      </div>
+      <div className="flex flex-wrap gap-2 mb-3">
+        {STAGE_FILTERS.map(([v, l]) => (
+          <button key={v} type="button" onClick={() => setFilter(v)} className={`text-xs rounded-full border px-3 py-1.5 ${filter === v ? "bg-ledger-800 text-manila border-ledger-800" : "border-ink/20 text-ink/70 hover:bg-ink/5"}`}>{l}</button>
+        ))}
+        {rows && <span className="text-xs text-ink/60 self-center">{shown.length} shown</span>}
+      </div>
+      <div className="bg-paper rounded-sm shadow-card divide-y divide-ink/5">
+        {rows === null ? (
+          <p className="p-5 text-sm text-ink/70">Loading…</p>
+        ) : failed ? (
+          <div className="p-5 text-sm text-rust-500">Could not load the tracker. <button type="button" className="underline font-semibold" onClick={load}>Try again</button></div>
+        ) : shown.length === 0 ? (
+          <p className="p-5 text-sm text-ink/60">{rows.length ? "Nothing here with this filter." : "No offers yet."}</p>
+        ) : shown.map((r) => (
+          <div key={r.id}>
+            <div className="px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="min-w-[10rem] flex-1">
+                <p className="text-sm text-ink font-medium">{r.name || "—"}</p>
+                <p className="text-[11px] text-ink/60">{r.title}</p>
+              </div>
+              <div className="flex gap-1" title={(r.labels || []).join(" › ")}>
+                {(r.done || []).map((d, i) => (
+                  <span key={i} className={`h-2 w-6 rounded-full ${r.withdrawn ? "bg-ink/15" : d ? "bg-jade-600" : r.current === (r.labels || [])[i] ? "bg-ochre-500" : "bg-ink/10"}`} />
+                ))}
+              </div>
+              <div className="min-w-[11rem] text-xs">
+                <p className={`font-semibold ${r.withdrawn ? "text-ink/50" : r.waiting_on ? "text-ochre-700" : "text-jade-700"}`}>{label(r)}</p>
+                {r.waiting_on && <p className="text-ink/60 break-all">{r.waiting_on.email}{r.days_waiting != null ? ` · ${r.days_waiting}d` : ""}</p>}
+                {r.email_failed && <p className="text-rust-500">An email failed</p>}
+              </div>
+              <div className="flex items-center gap-3 text-xs font-semibold">
+                <button type="button" onClick={() => { setOpenId(openId === r.id ? null : r.id); setPanel("checkpoints"); }} className="text-jade-700 hover:underline">{openId === r.id ? "Close" : "Checkpoints"}</button>
+                {r.waiting_on && <button type="button" onClick={() => resend(r)} className="text-jade-700 hover:underline">Remind</button>}
+                {r.waiting_on && <button type="button" onClick={() => { setOpenId(r.id); setPanel("people"); }} className="text-jade-700 hover:underline">Change people</button>}
+                <button type="button" onClick={() => onOpen(r.id)} className="text-ink/70 hover:underline">Open letter</button>
+              </div>
+              {note[r.id] && <p className="basis-full text-[11px] text-ink/70">{note[r.id]}</p>}
+            </div>
+            {openId === r.id && (
+              <div className="px-4 pb-4 grid gap-3 md:grid-cols-2">
+                <OfferCheckpoints letter={{ id: r.id, approval_status: r.status }} />
+                {r.waiting_on && panel === "people" ? <PeopleEditor letter={r} onSaved={load} /> : r.waiting_on ? (
+                  <button type="button" onClick={() => setPanel("people")} className="self-start text-xs font-semibold text-jade-700 hover:underline">Change who is on this letter…</button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function IssuedLettersTable({ onOpen }) {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState("");
@@ -1347,6 +1592,7 @@ function IssuedLettersTable({ onOpen }) {
                     {r.approval_status === "awaiting_candidate" && <span className="text-rust-500 font-semibold">Candidate’s signature remaining</span>}
                     {r.approval_status === "accepted" && <span className="text-jade-700 font-semibold">Signed by both</span>}
                     {r.approval_status === "signed" && <span className="text-jade-700 font-semibold">Signed</span>}
+                    {r.approval_status === "cancelled" && <span className="text-ink/50 font-semibold">Cancelled</span>}
                     {!r.approval_status && <span className="text-ink/40">Not sent for signing</span>}
                   </td>
                   <td className="px-4 py-2.5 text-right">
@@ -1592,6 +1838,7 @@ export default function Letters() {
 
       {can("letters.manage") && <ClauseLibrary templates={templates} />}
 
+      <OfferTracker onOpen={openIssued} />
       <IssuedLettersTable onOpen={openIssued} />
     </div>
   );

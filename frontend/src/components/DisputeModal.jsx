@@ -19,7 +19,13 @@ const ISSUES = [
   { value: "other", icon: HelpCircle, title: "Something else" },
 ];
 
-const REASON_SUGGESTIONS = ["Biometric wasn't working", "Signed the register instead", "Forgot to punch", "Was at another store"];
+const REASON_SUGGESTIONS = ["Biometric wasn't working", "Forgot to punch", "Was at another store"];
+const MIN_REASON_CHARS = 50;
+const PROOF_OPTIONS = [
+  { value: "cctv", label: "CCTV clip", hint: "Attach the clip below" },
+  { value: "selfie", label: "Selfie with location and time", hint: "Attach the photo below" },
+  { value: "geotag", label: "Geotag check-in", hint: "We check your check-in for that day" },
+];
 
 const dayLabel = (iso, today) => {
   if (iso === today) return "Today";
@@ -38,6 +44,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
   const [delayReason, setDelayReason] = useState("");
   const [images, setImages] = useState([]);
   const [clips, setClips] = useState([]);
+  const [proofKind, setProofKind] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [policy, setPolicy] = useState(null);
@@ -53,7 +60,11 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
   const delayWords = (delayReason.match(/[A-Za-z0-9']+/g) || []).length;
   const minWords = policy?.delay_reason_min_words ?? 8;
 
-  const photoOptional = issueType === "late_coming" || issueType === "weekly_off" || issueType === "leave";
+  // Missed-punch and late disputes need proof (CCTV clip, selfie with location and time, or a geotag check-in).
+  // A photo of the attendance register is NOT accepted. Leave / weekly off / other need the reason only.
+  const needsProof = ["missed_clock_in", "missed_clock_out", "both", "late_coming"].includes(issueType);
+  const photoOptional = !(needsProof && proofKind === "selfie");
+  const reasonChars = reason.trim().length;
   const needsIn = issueType === "missed_clock_in" || issueType === "both" || issueType === "late_coming";
   const needsOut = issueType === "missed_clock_out" || issueType === "both";
 
@@ -64,8 +75,20 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
   const submit = async (e) => {
     e.preventDefault();
     setError("");
-    if (!images.length && !photoOptional) {
-      setError("Please attach a photo of the attendance register — HR needs it to fix the record.");
+    if (reasonChars < MIN_REASON_CHARS) {
+      setError(`Please explain in more detail: at least ${MIN_REASON_CHARS} characters (you wrote ${reasonChars}).`);
+      return;
+    }
+    if (needsProof && !proofKind) {
+      setError("Choose what proof you are giving: a CCTV clip, a selfie with location and time, or a geotag check-in.");
+      return;
+    }
+    if (needsProof && proofKind === "selfie" && !images.length) {
+      setError("Please attach the selfie (it must show your location and the time).");
+      return;
+    }
+    if (needsProof && proofKind === "cctv" && !clips.length) {
+      setError("Please attach the CCTV clip.");
       return;
     }
     if (needsDelay && (delayWords < minWords || delayReason.trim().length < 40)) {
@@ -88,6 +111,7 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
         reason,
         delay_reason: needsDelay ? delayReason.trim() : "",
         photo_path: uploaded.path,
+        proof_kind: needsProof ? proofKind : "",
         photo_filename: uploaded.filename,
         attachments: extra,
       });
@@ -113,9 +137,9 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
       title={`Something wrong on ${formatDate(date)}?`}
       onClose={onClose}
       progress={!rejected && {
-        done: (reason.trim() ? 1 : 0) + (photoOptional ? 0 : images.length ? 1 : 0)
+        done: (reasonChars >= MIN_REASON_CHARS ? 1 : 0) + (needsProof && proofKind ? 1 : 0)
           + (needsDelay && delayWords >= minWords && delayReason.trim().length >= 40 ? 1 : 0),
-        total: 1 + (photoOptional ? 0 : 1) + (needsDelay ? 1 : 0),
+        total: 1 + (needsProof ? 1 : 0) + (needsDelay ? 1 : 0),
       }}
       done={done && {
         title: "Thanks, HR has it",
@@ -195,8 +219,9 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
           <SectionLabel htmlFor="dispute_reason" required>What happened?</SectionLabel>
           <SuggestChips options={REASON_SUGGESTIONS} value={reason} onPick={setReason} label="Common reasons" />
           <textarea id="dispute_reason" required rows={2} className={`${inputCls} mb-4`}
-            placeholder="e.g. Biometric wasn't working, signed the register instead"
+            placeholder="Say what happened, where you were and who can confirm it"
             value={reason} onChange={(e) => setReason(e.target.value)} />
+          <p className={`text-[11px] -mt-3 mb-4 ${reasonChars >= MIN_REASON_CHARS ? "text-jade-700" : "text-ink/60"}`}>{reasonChars} of {MIN_REASON_CHARS} characters minimum</p>
 
           {needsDelay && (
             <div className="mb-4">
@@ -208,8 +233,28 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
             </div>
           )}
 
-          <SectionLabel optional={photoOptional} required={!photoOptional}>Photos: attendance register or other proof</SectionLabel>
-          <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips} imageLabel="Take or attach photos" setError={setError} />
+          {needsProof ? (
+            <>
+              <SectionLabel required>Your proof</SectionLabel>
+              <div className="space-y-1.5 mb-3" role="radiogroup" aria-label="Kind of proof">
+                {PROOF_OPTIONS.map((o) => (
+                  <label key={o.value} className={`flex items-start gap-2 rounded-sm border px-3 py-2 text-sm cursor-pointer ${proofKind === o.value ? "border-jade-600 bg-jade-50" : "border-ink/15"}`}>
+                    <input type="radio" name="proof_kind" value={o.value} checked={proofKind === o.value} onChange={() => setProofKind(o.value)} className="mt-1" />
+                    <span><span className="font-semibold text-ink">{o.label}</span><span className="block text-[11px] text-ink/60">{o.hint}</span></span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-[11px] text-rust-500 mb-2">A photo of the attendance register is not accepted as proof.</p>
+              {(proofKind === "cctv" || proofKind === "selfie") && (
+                <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips} imageLabel={proofKind === "selfie" ? "Take your selfie" : "Add photos (optional)"} setError={setError} />
+              )}
+            </>
+          ) : (
+            <>
+              <SectionLabel optional>Supporting photos</SectionLabel>
+              <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips} imageLabel="Take or attach photos" setError={setError} />
+            </>
+          )}
 
           <ErrorNote>{error}</ErrorNote>
         </form>

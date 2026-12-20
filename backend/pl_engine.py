@@ -26,6 +26,7 @@ Deleting the marker row switches back to the previous formula engine.
 from __future__ import annotations
 
 import time
+import logging
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -300,6 +301,39 @@ def _closed_holidays_for(emp: dict | None, holidays: list[dict]) -> frozenset:
                      if h.get("day_type") in ("closed", "day_off"))
 
 
+def waived_leave_days(employee_ids: set[str] | None, horizon: date) -> dict[str, set[date]]:
+    """Leave days a reviewer has ruled were NOT leave. When a "Leave marked wrongly" dispute is approved as present
+    (or weekly off) attendance shows that day as worked, so the day must not draw Paid Leave either: without this
+    the employee lost the leave AND was marked present. A day is waived only when BOTH hold: an approved `leave`
+    dispute exists for it AND the attendance correction it wrote is still there saying present/weekoff. Tying it to
+    the correction keeps balance and attendance in step: a dispute settled late (paid as an arrear, no correction
+    written) waives nothing, and removing the correction brings the leave day back. Best effort: if the lookup
+    fails the balance is simply unchanged."""
+    out: dict[str, set[date]] = defaultdict(set)
+    try:
+        disputes = fetch_all_paged(
+            "hr_attendance_disputes", "employee_id,date", ("id",),
+            lambda q: q.eq("issue_type", "leave").eq("status", "approved")
+            .gt("date", ADJUSTED_THROUGH.isoformat()).lte("date", horizon.isoformat()),
+        )
+        if employee_ids is not None:
+            disputes = [d for d in disputes if d["employee_id"] in employee_ids]
+        if not disputes:
+            return out
+        ruled = {(d["employee_id"], str(d["date"])[:10]) for d in disputes}
+        for o in fetch_all_paged(
+            "hr_attendance_overrides", "employee_id,date,status_override", ("employee_id", "date"),
+            lambda q: q.in_("status_override", ["present", "weekoff"])
+            .gt("date", ADJUSTED_THROUGH.isoformat()).lte("date", horizon.isoformat()),
+        ):
+            key = (o["employee_id"], str(o["date"])[:10])
+            if key in ruled:
+                out[o["employee_id"]].add(_d(o["date"]))
+    except Exception:
+        logging.getLogger("jade_hr.pl_engine").exception("could not read approved leave disputes; balances unchanged")
+    return out
+
+
 def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
     """Everything simulate() needs. employee_ids=None loads the whole roster in
     bulk (a handful of paged queries); a short list is fetched per employee."""
@@ -350,6 +384,9 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
                     .eq("leave_type", "half_day").eq("status", "approved") \
                     .gt("start_date", ADJUSTED_THROUGH.isoformat()).lte("start_date", horizon.isoformat()).execute().data or []:
                 ctx["halves"][eid].append(r["start_date"])
+    waived = waived_leave_days(wanted, horizon)
+    for eid, days in waived.items():
+        ctx["exempt"][eid] = frozenset(ctx["exempt"].get(eid, frozenset())) | days
     return ctx
 
 

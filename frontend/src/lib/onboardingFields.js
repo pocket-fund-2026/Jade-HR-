@@ -19,6 +19,12 @@ export const CORE_FIELDS = [
   { section: "Permanent Address", key: "address_line3", label: "Address Line 3", type: "text", required: false, span: true, placeholder: "Landmark / area" },
   { section: "Permanent Address", key: "address_line4", label: "Address Line 4", type: "text", required: true, span: true, placeholder: "City - Pin - Country" },
 
+  { section: "Current Address", key: "current_same_as_permanent", label: "Same as permanent address", type: "checkbox", required: false, span: true },
+  { section: "Current Address", key: "current_address_line1", label: "Address Line 1", type: "text", required: false, span: true, placeholder: "Flat / house / apartment / society" },
+  { section: "Current Address", key: "current_address_line2", label: "Address Line 2", type: "text", required: false, span: true, placeholder: "Road / street" },
+  { section: "Current Address", key: "current_address_line3", label: "Address Line 3", type: "text", required: false, span: true, placeholder: "Landmark / area" },
+  { section: "Current Address", key: "current_address_line4", label: "Address Line 4", type: "text", required: false, span: true, placeholder: "City - Pin - Country" },
+
   { section: "Employment Details", key: "date_of_joining", label: "Date of Joining", type: "date", required: true },
   { section: "Employment Details", key: "is_fresher", label: "I am a fresher", type: "checkbox", required: false },
 

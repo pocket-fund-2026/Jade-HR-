@@ -63,7 +63,7 @@ const EXPORT_FULL_FIELDS = [
   // Official
   ["company", "Company"], ["location", "Location"], ["department", "Department"],
   ["sub_department", "Sub Department"], ["designation", "Designation"], ["grade", "Grade"],
-  ["category", "Category"], ["level", "Level"], ["cost_center", "Cost Center"], ["unit", "Unit"],
+  ["category", "Category"], ["level", "Level"], ["unit", "Unit"],
   ["shift_roster", "Shift Roster"], ["shift_category", "Shift Category"], ["holiday_group", "Holiday Group"],
   ["shift_group", "Shift Group"], ["time_slot", "Time Slot"], ["saturday_extended_hours", "Saturday Extended Hours"],
   ["weekly_off_day", "Weekly Off"], ["ess_role", "ESS Role"], ["head_of_department", "Head of Department"],

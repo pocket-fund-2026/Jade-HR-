@@ -1,4 +1,5 @@
 import base64
+import logging
 from datetime import date as date_type, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,6 +12,8 @@ from edit_access import is_attendance_editor
 from workflow_log import record_step
 import dispute_policy
 import dispute_hint
+import dispute_rules
+import dispute_auto
 import request_timeline
 import os
 from routers.market_visits import attach_movement
@@ -185,11 +188,76 @@ def remove_attachment(dispute_id: str, attachment_id: str, user: dict = Depends(
     return {"ok": True}
 
 
-def _attach_hints(rows: list[dict]) -> None:
-    """`hint` ({verdict, reasons}) on every PENDING dispute, for the person deciding. Advice only; best effort."""
+NEARBY_LEAVE_DAYS = 7
+
+
+def _attach_rule_flags(pending: list[dict]) -> None:
+    """`rule_flags` on each pending dispute that does not meet the 2026-12-20 filing rules. Flag only, never rejects. Best effort."""
+    try:
+        from routers.market_visits import movement_for
+        needs_proof = [r for r in pending if r.get("issue_type") in dispute_rules.PROOF_ISSUE_TYPES]
+        geo = movement_for(sorted({r["employee_id"] for r in needs_proof}), sorted({str(r["date"])[:10] for r in needs_proof})) if needs_proof else {}
+        for r in pending:
+            day = str(r["date"])[:10]
+            r["rule_flags"] = dispute_rules.flags_for_pending(
+                r, has_cctv=any(a.get("kind") == "cctv" for a in (r.get("attachments") or [])), has_geotag=bool(geo.get((r["employee_id"], day))))
+    except Exception:
+        logging.getLogger("jade_hr.disputes").exception("could not attach rule flags to disputes")
+
+
+def _leave_context(leaves: list[dict], employee_id: str, day_str: str) -> dict:
+    """Everything leave-related the reviewer needs for one disputed day, from this person's leave requests:
+    `covering` = approved leave that includes the day; `pending` = a still-undecided request that includes it;
+    `nearby` = approved leave ending/starting within a week of it (people often dispute the day after their leave,
+    or the wrong date, and the reviewer must see that). Pure function (unit-tested)."""
+    day = date_type.fromisoformat(day_str)
+    mine = [l for l in leaves if l.get("employee_id") == employee_id]
+    pick = lambda l: {"leave_type": l.get("leave_type"), "start_date": str(l["start_date"])[:10], "end_date": str(l["end_date"])[:10]}
+    covers = lambda l: str(l["start_date"])[:10] <= day_str <= str(l["end_date"])[:10]
+    covering = next((l for l in mine if l.get("status") == "approved" and covers(l)), None)
+    pending = next((l for l in mine if l.get("status") == "pending" and covers(l)), None)
+    nearby = []
+    for l in mine:
+        if l.get("status") != "approved" or covers(l):
+            continue
+        gap = min(abs((date_type.fromisoformat(str(l["start_date"])[:10]) - day).days), abs((date_type.fromisoformat(str(l["end_date"])[:10]) - day).days))
+        if gap <= NEARBY_LEAVE_DAYS:
+            nearby.append((gap, pick(l)))
+    return {"covering": covering, "pending": pick(pending) if pending else None, "nearby": [n for _, n in sorted(nearby, key=lambda t: t[0])][:3]}
+
+
+def _day_facts(punches: list, day_str: str, leave: dict | None, override: dict | None, context: dict | None = None) -> dict:
+    """What the records already say about the disputed day, so the reviewer never has to open the attendance page.
+    Times are IST HH:MM. Pure function (unit-tested)."""
+    from dispute_hint import day_punches, LATE_MARK_AFTER
+    ps = day_punches(punches, date_type.fromisoformat(day_str))
+    times = [p.strftime("%H:%M") for p in ps]
+    out = {
+        "punches": times[:12], "punch_count": len(times),
+        "first_in": times[0] if times else None,
+        "last_out": times[-1] if len(times) > 1 else None,
+        "worked_hours": round((ps[-1] - ps[0]).total_seconds() / 3600, 2) if len(ps) > 1 else None,
+        "late": bool(ps) and ps[0].time() > LATE_MARK_AFTER,
+        "leave": None, "override": None,
+        "leave_pending": (context or {}).get("pending"), "leave_nearby": (context or {}).get("nearby") or [],
+    }
+    if leave:
+        out["leave"] = {"leave_type": leave.get("leave_type"), "start_date": leave.get("start_date"), "end_date": leave.get("end_date")}
+    if override:
+        out["override"] = {k: (str(override.get(k))[:8] if override.get(k) and k in ("first_in", "last_out") else override.get(k))
+                           for k in ("status_override", "first_in", "last_out", "note")}
+    return out
+
+
+def _attach_hints(rows: list[dict], with_hint: bool = True) -> None:
+    """On every PENDING dispute from the last 45 days: `day` (the punches, approved leave and any existing correction for
+    that date, read in bulk) and, when with_hint, `hint` ({verdict, reasons}) for HR. Advice only; best effort.
+    Managers get `day` without the verdict."""
     pending = [r for r in rows if r.get("status") == "pending"]
     if not pending:
         return
+    if with_hint:
+        _attach_rule_flags(pending)
     try:
         from routers import payroll as payroll_router
         today = datetime.now(timezone.utc).astimezone(dispute_policy.IST).date()
@@ -199,20 +267,31 @@ def _attach_hints(rows: list[dict]) -> None:
         lo = min(date_type.fromisoformat(str(r["date"])[:10]) for r in recent)
         hi = max(date_type.fromisoformat(str(r["date"])[:10]) for r in recent)
         punches = payroll_router._fetch_all_punches_by_employee_range(lo, hi)
-        leaves = (supabase.table("hr_leave_requests").select("employee_id,start_date,end_date")
-                  .eq("status", "approved").lte("start_date", hi.isoformat()).gte("end_date", lo.isoformat()).execute().data) or []
+        ids = sorted({r["employee_id"] for r in recent})
+        pad = timedelta(days=NEARBY_LEAVE_DAYS)
+        leaves = (supabase.table("hr_leave_requests").select("employee_id,start_date,end_date,leave_type,status")
+                  .in_("status", ["approved", "pending"]).in_("employee_id", ids)
+                  .lte("start_date", (hi + pad).isoformat()).gte("end_date", (lo - pad).isoformat()).execute().data) or []
+        overrides = (supabase.table("hr_attendance_overrides").select("employee_id,date,status_override,first_in,last_out,note")
+                     .in_("employee_id", ids).gte("date", lo.isoformat()).lte("date", hi.isoformat()).execute().data) or []
+        override_by = {(o["employee_id"], str(o["date"])[:10]): o for o in overrides}
         by_emp = {}
         for r in rows:
             by_emp.setdefault(r["employee_id"], []).append(r)
         for r in recent:
             day = str(r["date"])[:10]
-            covered = any(l["employee_id"] == r["employee_id"] and l["start_date"] <= day <= l["end_date"] for l in leaves)
+            ctx = _leave_context(leaves, r["employee_id"], day)
+            leave = ctx["covering"]
             code = (r.get("hr_employees") or {}).get("employee_code")
-            atts = r.get("attachments") or []
-            photos = len([a for a in atts if a["kind"] == "image"]) + (1 if r.get("photo_path") else 0)
-            r["hint"] = dispute_hint.suggest(r, punches.get(code, []), covered, by_emp.get(r["employee_id"], []), photos, len([a for a in atts if a["kind"] == "cctv"]))
+            emp_punches = punches.get(code, [])
+            r["day"] = _day_facts(emp_punches, day, leave, override_by.get((r["employee_id"], day)), ctx)
+            if with_hint:
+                r["shadow_decision"] = dispute_auto.shadow_decision(r, r["day"], bool(leave))
+                atts = r.get("attachments") or []
+                photos = len([a for a in atts if a["kind"] == "image"]) + (1 if r.get("photo_path") else 0)
+                r["hint"] = dispute_hint.suggest(r, emp_punches, bool(leave), by_emp.get(r["employee_id"], []), photos, len([a for a in atts if a["kind"] == "cctv"]))
     except Exception:
-        pass
+        logging.getLogger("jade_hr.disputes").exception("could not attach day details to disputes")
 
 
 class DisputeEdit(BaseModel):
@@ -266,6 +345,20 @@ def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
     ensure_applications_open(user)
     if body.issue_type not in ISSUE_TYPES:
         raise HTTPException(status_code=400, detail=f"issue_type must be one of {sorted(ISSUE_TYPES)}")
+    problem = dispute_rules.reason_problem(body.reason)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    if body.issue_type in dispute_rules.PROOF_ISSUE_TYPES:
+        from routers.market_visits import movement_for
+        atts = body.attachments or []
+        problem = dispute_rules.proof_problem(
+            body.issue_type, body.proof_kind,
+            has_image=bool(body.photo_path) or any(getattr(a, "kind", "") == "image" for a in atts),
+            has_cctv=any(getattr(a, "kind", "") == "cctv" for a in atts),
+            has_geotag=bool(movement_for([user["id"]], [body.date.isoformat()]).get((user["id"], body.date.isoformat()))),
+        )
+        if problem:
+            raise HTTPException(status_code=400, detail=problem)
     row = {
         "employee_id": user["id"],
         "date": body.date.isoformat(),
@@ -273,7 +366,7 @@ def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
         "claimed_in": body.claimed_in.isoformat() if body.claimed_in else None,
         "claimed_out": body.claimed_out.isoformat() if body.claimed_out else None,
         "reason": body.reason,
-        "photo_path": body.photo_path,
+        "photo_path": body.photo_path or None,
         "photo_filename": body.photo_filename,
     }
     if body.claimed_out_date:
@@ -854,6 +947,7 @@ def team_disputes(status: str | None = Query(None), user: dict = Depends(get_cur
     for r in rows:
         r["photo_url"] = urls.get(r.get("photo_path"))
     _attach_files(rows, include_cctv=False)
+    _attach_hints(rows, with_hint=False)
     _attach_appeal_context(rows)
     attach_movement(rows)
     return rows
