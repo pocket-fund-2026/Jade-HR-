@@ -39,7 +39,7 @@ OVERDUE_DAYS = 3  # a request waiting longer than this is flagged as overdue
 LEAVE_LABELS = {
     "paid": "Paid Leave", "casual": "Casual Leave", "sick": "Sick Leave", "earned": "Privilege Leave",
     "unpaid": "Unpaid Leave", "other": "Other", "paternity": "Paternity Leave", "maternity": "Maternity Leave",
-    "compassionate": "Compassionate Leave", "comp_off": "Comp-Off",
+    "compassionate": "Compassionate Leave", "comp_off": "Comp-Off", "half_day": "Half Day",
 }
 CONSOLE = "https://jade-hr.vercel.app"
 
