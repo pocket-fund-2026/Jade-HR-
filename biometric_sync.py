@@ -82,6 +82,18 @@ def _active_codes(token: str) -> set:
     return {str(e["employee_code"]).strip() for e in emps if e.get("is_active", True)}
 
 
+def _service_codes(token: str) -> set:
+    """Biometric codes of agency (service) staff registered in the Service staff section. Their punches are stored the
+    same way as employees' so the Service staff page shows attendance; they are never turned into employees."""
+    try:
+        req = urllib.request.Request(f"{JADE_HR_URL}/api/service-staff/codes", headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return {str(c).strip() for c in json.loads(resp.read())}
+    except Exception as e:   # employees still sync; service staff catch up on the next run (7-day lookback)
+        print(f"  WARN: could not read service-staff codes ({e})", file=sys.stderr)
+        return set()
+
+
 # ── FETCH ─────────────────────────────────────────────────────────────────
 
 def _to_smartoffice_fmt(d: str) -> str:
@@ -193,8 +205,9 @@ def main():
         print("ERROR: jade-hr returned no active employees; refusing to push", file=sys.stderr)
         sys.exit(1)
     before = len(records)
-    records = [r for r in records if str(r.get("EmployeeCode", "")).strip() in active]
-    print(f"  Active-employee filter: kept {len(records)} of {before} (dropped {before - len(records)} for inactive/unknown codes)")
+    service = _service_codes(token)
+    records = [r for r in records if str(r.get("EmployeeCode", "")).strip() in active | service]
+    print(f"  Active-employee filter: kept {len(records)} of {before} (dropped {before - len(records)} for inactive/unknown codes; {len(service)} service-staff codes registered)")
     if not records:
         print("Nothing to push.")
         return

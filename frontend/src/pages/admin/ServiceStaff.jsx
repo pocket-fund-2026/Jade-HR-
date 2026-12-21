@@ -43,7 +43,8 @@ function PersonForm({ agencies, categories, locations, initial, onSave, onCancel
       <div><label className={labelCls}>Role (optional)</label><input className={inputCls} value={f.designation} onChange={set("designation")} placeholder="Guard, Cleaner..." /></div>
       <div>
         <label className={labelCls}>Biometric code</label>
-        <input className={inputCls} value={f.biometric_code || ""} onChange={set("biometric_code")} placeholder="Leave blank to use the SV code" />
+        <input className={inputCls} value={f.biometric_code || ""} onChange={set("biometric_code")} placeholder="Code enrolled on the SmartOffice device" />
+        <p className="text-[11px] text-ink/60 mt-1">Attendance is pulled from SmartOffice automatically (several times a day, last 7 days on the first pull). Leave blank to use the SV code.</p>
       </div>
       <div><label className={labelCls}>Joined (optional)</label><input type="date" className={inputCls} value={f.date_of_joining || ""} onChange={set("date_of_joining")} /></div>
       <div><label className={labelCls}>Notes</label><input className={inputCls} value={f.notes || ""} onChange={set("notes")} /></div>
