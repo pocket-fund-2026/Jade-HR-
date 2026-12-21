@@ -7,6 +7,7 @@ candidate, team HR, accounts and any extra emails / employee codes HR listed
 (employee codes also see a notice on their dashboard). The two public links
 are unguessable tokens, same pattern as the careers assignment links."""
 
+import base64
 import html as html_lib
 import os
 import re
@@ -14,13 +15,14 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 import email_service
 from auth import get_current_user, require_permission
 from database import maybe_single_data, supabase
 from letter_email import HR_CONTACT, build_letter_email_html
+from letter_pdf import build_letter_pdf
 from routers.letters import DEFAULT_APPROVER, _person_name, apply_signatory, resolve_signatory
 
 router = APIRouter(prefix="/api/offers", tags=["offers"])
@@ -31,6 +33,8 @@ EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s.]{1,255}(?:\.[^@\s.]{1,63}){1,8}$") 
 
 
 DRAFT_BODY_KEY = "_draft_body"      # unsigned body saved when the approver signs (see recall)
+PDF_KEY = "_signed_pdf"             # storage path of the signed PDF copy
+PDF_BUCKET = "onboarding-documents"  # existing private bucket, signed letters live under signed-letters/
 HISTORY_KEY = "_history"            # [{action, by, at, reason}] audit trail of cancel / recall
 
 
@@ -212,6 +216,54 @@ def view_for_signing(token: str):
     }
 
 
+def _pdf_filename(title: str, name: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", f"{title} {name}").strip("-")[:80] or "signed-letter"
+    return f"{slug}.pdf"
+
+
+def _store_signed_pdf(row: dict, title: str, name: str) -> list[dict]:
+    """Build the signed PDF from the signed text, keep it in the HRMS (private storage, path saved on the letter) and
+    return it as an email attachment. Never raises: without a PDF the emails still go out as before."""
+    try:
+        pdf = build_letter_pdf(row["rendered_body"], title)
+        if not pdf:
+            return []
+        path = f"signed-letters/{row['id']}.pdf"
+        try:
+            supabase.storage.from_(PDF_BUCKET).upload(path, pdf, {"content-type": "application/pdf", "upsert": "true"})
+            fv = dict(row.get("field_values") or {})
+            fv[PDF_KEY] = path
+            supabase.table("hr_generated_letters").update({"field_values": fv}).eq("id", row["id"]).execute()
+        except Exception:
+            pass  # kept-copy failed: the emailed PDF still goes, and the download below rebuilds it from the signed text
+        return [{"filename": _pdf_filename(title, name), "content": base64.b64encode(pdf).decode()}]
+    except Exception:
+        return []
+
+
+@router.get("/{letter_id}/signed-pdf")
+def signed_pdf(letter_id: str, user: dict = Depends(require_permission("letters.generate"))):
+    """The signed copy as a PDF: the stored file, or rebuilt from the signed text when none was stored."""
+    row = maybe_single_data(supabase.table("hr_generated_letters").select("*").eq("id", letter_id).maybe_single().execute())
+    if not row:
+        raise HTTPException(status_code=404, detail="Letter not found")
+    if row.get("approval_status") not in ("accepted", "signed"):
+        raise HTTPException(status_code=409, detail="The signed PDF exists once the letter is fully signed.")
+    pdf = None
+    path = (row.get("field_values") or {}).get(PDF_KEY)
+    if path:
+        try:
+            pdf = supabase.storage.from_(PDF_BUCKET).download(path)
+        except Exception:
+            pdf = None
+    if not pdf:
+        pdf = build_letter_pdf(row["rendered_body"], row.get("title") or "Letter")
+    if not pdf:
+        raise HTTPException(status_code=500, detail="Could not build the PDF. The signed text is still on the letter.")
+    name = _pdf_filename(row.get("title") or "Letter", _candidate_name(row))
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
 def _send_final_copies(row: dict) -> None:
     title = row.get("title") or "Letter"
     name = _candidate_name(row)
@@ -220,13 +272,14 @@ def _send_final_copies(row: dict) -> None:
     )
     emails, codes = _split_notify(row.get("notify_recipients") or [])
     to_all = list(dict.fromkeys([a for a in [row.get("candidate_email"), HR_CONTACT, *emails] if a]))
+    attachments = _store_signed_pdf(row, title, name)
     # Runs AFTER the signature is saved: nothing here may ever turn a recorded
     # signature into an error, and one bad address must not stop the others.
     for addr in to_all:
         try:
             email_service.send_email_detailed(
                 addr, f"Signed: {title} | {name}", f"The {title} for {name} is approved and signed. The final copy is in this email.\n",
-                kind="offer_signed", html=html_doc, reply_to=HR_CONTACT, letter_id=row["id"],
+                kind="offer_signed", html=html_doc, reply_to=HR_CONTACT, letter_id=row["id"], attachments=attachments or None,
             )
         except Exception:
             pass
@@ -322,6 +375,8 @@ def _withdraw(letter_id: str, action: str, reason: str, user: dict) -> dict:
     if status not in ("awaiting_approval", "awaiting_candidate"):
         raise HTTPException(status_code=409, detail="This letter has not been sent for approval yet, so there is nothing to " + action + ".")
     reason = (reason or "").strip()[:500]
+    if not reason:
+        raise HTTPException(status_code=400, detail="Give a reason for the " + action + ". It is kept in the audit trail and sent to the people involved.")
     fv = dict(row.get("field_values") or {})
     history = list(fv.get(HISTORY_KEY) or [])
     history.append({"action": action, "from_status": status, "by": user.get("email") or user.get("employee_code") or user.get("id"), "at": _now(), "reason": reason})

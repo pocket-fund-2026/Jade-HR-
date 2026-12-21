@@ -608,8 +608,9 @@ def edit_generated_letter(letter_id: str, body: LetterBodyEdit, user: dict = Dep
     row = maybe_single_data(supabase.table("hr_generated_letters").select("id,approval_status,emailed_at").eq("id", letter_id).maybe_single().execute())
     if not row:
         raise HTTPException(status_code=404, detail="Letter not found")
-    if row.get("approval_status") or row.get("emailed_at"):
-        raise HTTPException(status_code=409, detail="This letter has already been sent, so it can no longer be edited. Issue a new one instead.")
+    # Editable until the company representative signs: once the approver's signature is on it the text is locked.
+    if row.get("approval_status") not in (None, "awaiting_approval") or row.get("emailed_at"):
+        raise HTTPException(status_code=409, detail="This letter has already been signed or sent, so it can no longer be edited. Recall it first, or issue a new one.")
     if not body.rendered_body.strip():
         raise HTTPException(status_code=400, detail="The letter is empty")
     updated = supabase.table("hr_generated_letters").update({"rendered_body": sanitize_letter_html(body.rendered_body)}).eq("id", letter_id).execute()

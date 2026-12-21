@@ -1211,8 +1211,23 @@ function ApprovalPanel({ letter, onChange }) {
     }
   };
 
+  const downloadSigned = async () => {
+    setError("");
+    try {
+      const res = await api.get(`/api/offers/${letter.id}/signed-pdf`, { responseType: "blob" });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = url; a.download = `${(letter.title || "signed-letter").replace(/\s+/g, "-")}-${(letter.employee_name || "").replace(/\s+/g, "-")}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError("Could not download the signed PDF. Try again, or print the letter.");
+    }
+  };
+
   const withdraw = async (action) => {
     const recall = action === "recall";
+    if (!reason.trim()) { setError("Write a reason first. It is kept on record and sent to the people involved."); return; }
     const ok = await confirm(
       recall
         ? "Recall this letter? The signing links stop working and the letter goes back to a draft you can edit and send again."
@@ -1240,6 +1255,9 @@ function ApprovalPanel({ letter, onChange }) {
         <p className="font-display text-lg text-ink">{isOffer ? "Approval and signature" : "E-signature"}</p>
       </div>
       {isOffer && <OfferCheckpoints letter={letter} />}
+      {["accepted", "signed"].includes(letter.approval_status) && (
+        <button type="button" onClick={downloadSigned} className="inline-flex items-center gap-1.5 rounded-sm border border-jade-600/40 px-3 py-2 text-sm font-semibold text-jade-700 hover:bg-jade-50"><Download size={15} /> Download signed PDF</button>
+      )}
       {letter.approval_status && (
         <p className="text-sm text-jade-700 flex items-center gap-1.5"><CheckCircle2 size={14} /> {APPROVAL_LABELS[letter.approval_status]}
           {letter.approver_initials ? ` (initials ${letter.approver_initials})` : ""}</p>
@@ -1274,7 +1292,7 @@ function ApprovalPanel({ letter, onChange }) {
       {canWithdraw && (
         <div className="border-t border-ink/10 pt-3 space-y-2">
           <label htmlFor="fld-withdraw-reason" className={labelCls}>Change of plan? Recall or cancel before the candidate signs</label>
-          <input id="fld-withdraw-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Reason (optional, included in the email)" className={inputCls} />
+          <input id="fld-withdraw-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Reason (required, included in the email)" className={inputCls} />
           <div className="flex gap-2">
             <button type="button" onClick={() => withdraw("recall")} disabled={busy} className="flex-1 rounded-sm border border-ink/20 px-3 py-2 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50">Recall to edit</button>
             <button type="button" onClick={() => withdraw("cancel")} disabled={busy} className="flex-1 rounded-sm border border-rust-500/50 px-3 py-2 text-sm font-semibold text-rust-500 hover:bg-rust-500/5 disabled:opacity-50">Cancel letter</button>
@@ -1308,7 +1326,7 @@ function IssuedLetter({ letterId, onClose }) {
   if (!letter) return <p className="text-ink/70"><span className="t-shimmer" data-text="Loading…">Loading…</span></p>;
 
   // A letter can be edited until it leaves HR (emailed, or sent for approval).
-  const canEdit = !letter.approval_status && !letter.emailed_at;
+  const canEdit = (!letter.approval_status || letter.approval_status === "awaiting_approval") && !letter.emailed_at;
   const saveEdit = async () => {
     setSavingEdit(true); setEditError("");
     try {
@@ -1442,7 +1460,7 @@ function PeopleEditor({ letter, onSaved }) {
   );
 }
 
-const STAGE_FILTERS = [["action", "Needs action"], ["signed", "Signed"], ["withdrawn", "Withdrawn"], ["all", "All"]];
+const STAGE_FILTERS = [["action", "Needs action"], ["signed", "Signed"], ["withdrawn", "Archive"], ["all", "All"]];
 
 // Every offer (and other e-signed letter) at a glance: where it is, who it is waiting on, and what HR can do about it.
 function OfferTracker({ onOpen }) {
@@ -1479,7 +1497,7 @@ function OfferTracker({ onOpen }) {
       setNote((n) => ({ ...n, [r.id]: typeof d === "string" ? d : "Could not send. Try again." }));
     }
   };
-  const label = (r) => r.withdrawn ? "Withdrawn" : r.status === "draft" ? "Not sent for signing yet" : ["accepted", "signed"].includes(r.status) ? "Signed" : r.waiting_on ? `Waiting for the ${r.waiting_on.role}` : r.status;
+  const label = (r) => r.withdrawn ? "Archived (withdrawn)" : r.status === "draft" ? "Not sent for signing yet" : ["accepted", "signed"].includes(r.status) ? "Signed" : r.waiting_on ? `Waiting for the ${r.waiting_on.role}` : r.status;
   return (
     <section className="mt-6">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-3">
@@ -1545,6 +1563,7 @@ function OfferTracker({ onOpen }) {
 function IssuedLettersTable({ onOpen }) {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState("");
+  const [archive, setArchive] = useState(false);
 
   useEffect(() => {
     api.get("/api/letters/history", { params: { limit: 200 } }).then(({ data }) => setRows(data)).catch(() => setRows([]));
@@ -1552,16 +1571,19 @@ function IssuedLettersTable({ onOpen }) {
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
-    if (!rows || !term) return rows || [];
-    return rows.filter((r) => `${r.title} ${r.employee_name} ${r.employee_code} ${r.emailed_to || ""}`.toLowerCase().includes(term));
-  }, [rows, q]);
+    const scoped = (rows || []).filter((r) => (r.approval_status === "cancelled") === archive);
+    if (!term) return scoped;
+    return scoped.filter((r) => `${r.title} ${r.employee_name} ${r.employee_code} ${r.emailed_to || ""}`.toLowerCase().includes(term));
+  }, [rows, q, archive]);
+  const archivedCount = (rows || []).filter((r) => r.approval_status === "cancelled").length;
 
   return (
     <section className="mt-6">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-3">
         <div>
           <h3 className="font-display text-xl text-ink">Issued letters</h3>
-          <p className="text-xs text-ink/60">Every letter generated here, with whether it has been emailed.</p>
+          <p className="text-xs text-ink/60">{archive ? "Cancelled letters, kept for the record." : "Every letter generated here, with whether it has been emailed."}</p>
+          <button type="button" onClick={() => setArchive((a) => !a)} className="text-xs font-semibold text-jade-700 underline mt-1">{archive ? "Back to issued letters" : `Archive (${archivedCount})`}</button>
         </div>
         <input aria-label="Search name, code or letter" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, code or letter…" className={`${inputCls} sm:w-64`} />
       </div>

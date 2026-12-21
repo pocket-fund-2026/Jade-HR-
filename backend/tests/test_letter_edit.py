@@ -34,7 +34,7 @@ class _DB:
     def table(self, _): return _Q(self)
 
 
-@pytest.mark.parametrize("row", [{"id": "1", "approval_status": "awaiting_approval", "emailed_at": None}, {"id": "1", "approval_status": None, "emailed_at": "2026-11-12"}])
+@pytest.mark.parametrize("row", [{"id": "1", "approval_status": "awaiting_candidate", "emailed_at": None}, {"id": "1", "approval_status": None, "emailed_at": "2026-11-12"}])
 def test_sent_letters_cannot_be_edited(monkeypatch, row):
     monkeypatch.setattr(letters, "supabase", _DB(row))
     with pytest.raises(HTTPException) as e:
@@ -54,3 +54,11 @@ def test_field_order_saved_only_for_real_keys_and_only_when_sent(monkeypatch):
     monkeypatch.setattr(letters, "supabase", db2)
     letters.update_template("offer", LetterTemplateUpdate(title="t", body=row["body"]), user)
     assert "field_order" not in db2.updated   # untouched when HR didn't reorder (works before the migration too)
+
+
+def test_editable_until_the_approver_signs(monkeypatch):
+    db = _DB({"id": "1", "approval_status": "awaiting_approval", "emailed_at": None})
+    monkeypatch.setattr(letters, "supabase", db)
+    monkeypatch.setattr(letters, "_with_people", lambda rows: rows)
+    letters.edit_generated_letter("1", letters.LetterBodyEdit(rendered_body="<p>x</p>"), {"id": "u"})
+    assert "rendered_body" in db.updated

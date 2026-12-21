@@ -24,6 +24,36 @@ const FIELD_TYPES = [
 const inputCls = "w-full rounded-sm border border-ink/15 bg-manila/40 px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-jade-500";
 
 // HR-managed "Place of Work" options (name + full address, HQ flag).
+function SendLinkBox() {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [intern, setIntern] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const send = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const { data } = await api.post("/api/onboarding/send-link", { name, email, intern });
+      setMsg({ ok: data.ok, text: data.message + (data.ok ? "" : ` ${data.link}`) });
+      if (data.ok) { setName(""); setEmail(""); }
+    } catch (err) {
+      setMsg({ ok: false, text: err.response?.data?.detail || "Could not send the link" });
+    } finally { setBusy(false); }
+  };
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="text-xs font-semibold text-jade-700 underline mb-4">Email the joining form link to a candidate</button>;
+  return (
+    <div className="bg-paper rounded-sm shadow-card p-4 mb-4 flex flex-wrap items-end gap-3">
+      <label className="text-xs text-ink/70">Name<input value={name} onChange={(e) => setName(e.target.value)} className="block mt-1 border border-ink/20 rounded-sm px-2 py-1.5 text-sm w-48" /></label>
+      <label className="text-xs text-ink/70">Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="block mt-1 border border-ink/20 rounded-sm px-2 py-1.5 text-sm w-64" /></label>
+      <label className="text-xs text-ink/70 flex items-center gap-1.5 pb-2"><input type="checkbox" checked={intern} onChange={(e) => setIntern(e.target.checked)} /> Intern form</label>
+      <button type="button" onClick={send} disabled={busy || !email.trim()} className="rounded-sm bg-jade-600 text-white px-3 py-2 text-sm font-semibold disabled:opacity-50">{busy ? "Sending…" : "Send link"}</button>
+      <button type="button" onClick={() => setOpen(false)} className="text-xs text-ink/60 pb-2">Close</button>
+      {msg && <p role="status" className={`w-full text-xs ${msg.ok ? "text-jade-700" : "text-rust-500"}`}>{msg.text}</p>}
+    </div>
+  );
+}
+
 function Locations() {
   const [rows, setRows] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -751,6 +781,8 @@ export default function Onboarding() {
           <button type="button" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/onboarding/new?for=intern`)} className="text-ink/60 underline">Copy intern link</button>
         </div>
       </div>
+
+      <SendLinkBox />
 
       <SlidingTabs
         tabs={TABS.map((t) => (t.key === "pending" && tab === "pending" && !loading ? { ...t, label: `Pending · ${rows.length}` } : t))}

@@ -70,7 +70,7 @@ def test_recall_after_approver_signed_restores_unsigned_draft_and_kills_links(se
 def test_recall_while_awaiting_approval_keeps_body_and_tells_the_approver(setup):
     make, mails = setup
     db = make(_row("awaiting_approval", field_values={"employee_name": "Asha"}))
-    offers._withdraw("L1", "recall", "", USER)
+    offers._withdraw("L1", "recall", "typo", USER)
     assert db.row["rendered_body"] == "<p>signed body</p>"  # nothing to restore: it was never stamped
     assert "nimit.b@jadecouture.com" in {m[0] for m in mails}
 
@@ -78,7 +78,7 @@ def test_recall_while_awaiting_approval_keeps_body_and_tells_the_approver(setup)
 def test_cancel_keeps_tokens_so_old_link_says_withdrawn(setup):
     make, mails = setup
     db = make(_row("awaiting_candidate"))
-    offers._withdraw("L1", "cancel", "", USER)
+    offers._withdraw("L1", "cancel", "role changed", USER)
     assert db.row["approval_status"] == "cancelled"
     assert db.row["candidate_token"] == "CT"
     with pytest.raises(HTTPException) as e:
@@ -92,7 +92,7 @@ def test_signed_letters_can_never_be_withdrawn(setup, status):
     db = make(_row(status))
     for action in ("cancel", "recall"):
         with pytest.raises(HTTPException) as e:
-            offers._withdraw("L1", action, "", USER)
+            offers._withdraw("L1", action, "r", USER)
         assert e.value.status_code == 409
     assert db.updates == [] and mails == []
 
@@ -102,7 +102,7 @@ def test_nothing_to_withdraw(setup, status):
     make, _ = setup
     make(_row(status))
     with pytest.raises(HTTPException) as e:
-        offers._withdraw("L1", "cancel", "", USER)
+        offers._withdraw("L1", "cancel", "r", USER)
     assert e.value.status_code == 409
 
 
@@ -111,7 +111,7 @@ def test_mail_failure_does_not_undo_the_withdrawal(setup, monkeypatch):
     db = make(_row("awaiting_candidate"))
     def boom(*a, **k): raise RuntimeError("smtp down")
     monkeypatch.setattr(offers.email_service, "send_email_detailed", boom)
-    assert offers._withdraw("L1", "cancel", "", USER)["ok"] is True
+    assert offers._withdraw("L1", "cancel", "r", USER)["ok"] is True
     assert db.row["approval_status"] == "cancelled"
 
 
@@ -120,7 +120,7 @@ def test_unknown_letter_is_404(setup, monkeypatch):
     monkeypatch.setattr(offers, "maybe_single_data", lambda r: None)
     make(_row("awaiting_candidate"))
     with pytest.raises(HTTPException) as e:
-        offers._withdraw("nope", "cancel", "", USER)
+        offers._withdraw("nope", "cancel", "r", USER)
     assert e.value.status_code == 404
 
 
@@ -128,3 +128,12 @@ def test_refill_ignores_bookkeeping_keys():
     import inspect
     from routers import letters
     assert 'not k.startswith("_")' in inspect.getsource(letters.refill_generated_letter)
+
+
+@pytest.mark.parametrize("action", ["cancel", "recall"])
+def test_reason_is_required(setup, action):
+    make, mails = setup
+    db = make(_row("awaiting_candidate"))
+    with pytest.raises(HTTPException) as e:
+        offers._withdraw("L1", action, "   ", USER)
+    assert e.value.status_code == 400 and db.updates == [] and mails == []

@@ -482,6 +482,30 @@ def my_submission(user: dict = Depends(get_current_user)):
     return _with_signed_urls(submission, include_salary_slips=True)
 
 
+class SendLinkBody(BaseModel):
+    name: str = ""
+    email: str
+    intern: bool = False
+
+
+@router.post("/send-link")
+def send_onboarding_link(body: SendLinkBody, user: dict = Depends(require_permission("onboarding.manage"))):
+    """HR emails the joining-form link to a candidate (for people who did not come through Careers)."""
+    from careers_dispatch import ONBOARDING_URL
+    from letter_email import HR_CONTACT
+    email = body.email.strip().lower()
+    if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]{1,255}(?:\.[^@\s.]{1,63}){1,8}", email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address")
+    first = (re.sub(r"[^A-Za-z .'\-]", "", body.name).split() or ["there"])[0]
+    link = ONBOARDING_URL + ("?for=intern" if body.intern else "")
+    text = (f"Dear {first},\n\nWelcome to JADE. Please complete your onboarding form so we can set up your joining: {link}\n\n"
+            f"Keep your ID proofs and bank details handy. Questions? Write to {HR_CONTACT}.\n")
+    ok, err = email_service.send_email_detailed(email, "Complete your JADE onboarding form", text, kind="onboarding_link", reply_to=HR_CONTACT)
+    if not ok:
+        return {"ok": False, "link": link, "error": err, "message": f"The email could not be sent ({err}). You can send this link by hand."}
+    return {"ok": True, "link": link, "message": f"Link emailed to {email}."}
+
+
 @router.get("/submissions")
 def list_submissions(status: str | None = None, user: dict = Depends(require_permission("onboarding.manage"))):
     cols = (
