@@ -76,6 +76,25 @@ def _credentials_error() -> HTTPException:
     )
 
 
+# Owner decision 2026-12-21: Nehal sir's login is for vendor bills only (he approves them and supersedes every other
+# approver, see INVOICE_ALL_STAGES_CODES in routers/invoices.py). Nothing else in the console: no F&F / exit, work
+# absence, disputes, leave, WFH, payroll, employees. Enforced here, so every router refuses him, not just the menu.
+BILLS_ONLY_CODES = {"nehal"}
+BILLS_ONLY_PATH_PREFIXES = ("/api/auth/", "/api/invoices/", "/api/policy/", "/api/me/personal-info/", "/api/permissions/me/")
+
+
+def is_bills_only(user: dict) -> bool:
+    return str((user or {}).get("employee_code") or "").lower() in BILLS_ONLY_CODES
+
+
+def _enforce_bills_only(employee: dict, request: Request) -> None:
+    if not is_bills_only(employee):
+        return
+    path = request.url.path.rstrip("/") + "/"
+    if not path.startswith(BILLS_ONLY_PATH_PREFIXES):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This login is for vendor bills only.")
+
+
 def get_current_user(request: Request) -> dict:
     token = request.cookies.get(COOKIE_NAME)
     if not token:
@@ -106,6 +125,7 @@ def get_current_user(request: Request) -> dict:
         raise _credentials_error()
 
     employee["_claims"] = payload
+    _enforce_bills_only(employee, request)
     touch_seen(employee)
     return employee
 

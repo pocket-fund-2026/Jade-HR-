@@ -123,6 +123,15 @@ export async function uploadEvidence(images, clips) {
   return out;
 }
 
+const REC_STYLE = { approve: "bg-jade-50 text-jade-700 border-jade-600/40", reject: "bg-rust-50 text-rust-500 border-rust-500/40", review: "bg-ink/5 text-ink/70 border-ink/20" };
+const REC_LABEL = { approve: "AI suggests: approve", reject: "AI suggests: reject", review: "AI suggests: check yourself" };
+
+/** What the AI suggests HR does with a request, from the attached proof. Advice only. */
+export function RecommendationBadge({ rec }) {
+  if (!rec) return null;
+  return <span className={`inline-block mr-1.5 px-1.5 py-0.5 rounded-sm border text-[10px] font-semibold ${REC_STYLE[rec] || REC_STYLE.review}`}>{REC_LABEL[rec] || REC_LABEL.review}</span>;
+}
+
 /** Read-only list of a dispute's files (photos open in a new tab; CCTV shows the typed footage time). */
 export function AttachmentLinks({ attachments }) {
   const list = (attachments || []).filter((a) => a.url);
@@ -142,7 +151,8 @@ export function AttachmentLinks({ attachments }) {
       ))}
       {list.filter((a) => a.ai_check).map((a) => (
         <p key={`ai-${a.id}`} className={`basis-full text-[11px] ${a.ai_check.status === "differs" ? "text-red-700" : a.ai_check.status === "matches" ? "text-jade-700" : "text-ink/60"}`}>
-          AI read of photo: {a.ai_check.text} <span className="text-ink/40">(a machine reading, check it by eye)</span>
+          <RecommendationBadge rec={a.ai_check.recommendation} />
+          AI read of photo: {a.ai_check.text}{a.ai_check.recommendation_reason ? ` ${a.ai_check.recommendation_reason}` : ""} <span className="text-ink/40">(a machine reading, the decision is yours)</span>
         </p>
       ))}
     </div>

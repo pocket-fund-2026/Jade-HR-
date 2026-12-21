@@ -1004,13 +1004,14 @@ def ai_photo_queue(limit: int = Query(20, le=50), admin: dict = Depends(require_
     ids = list({a["dispute_id"] for a in atts})
     if not ids:
         return []
-    disputes_ = (supabase.table("hr_attendance_disputes").select("id,date,claimed_in,claimed_out,issue_type,status").in_("id", ids).execute().data) or []
+    disputes_ = (supabase.table("hr_attendance_disputes").select("id,date,claimed_in,claimed_out,issue_type,status,reason").in_("id", ids).execute().data) or []
     pending = {d["id"]: d for d in disputes_ if d["status"] == "pending"}
     atts = [a for a in atts if a["dispute_id"] in pending][:limit]
     urls = _signed_urls([a["path"] for a in atts])
     return [{"attachment_id": a["id"], "url": urls.get(a["path"]), "content_type": a.get("content_type"),
              "date": str(pending[a["dispute_id"]]["date"])[:10], "claimed_in": pending[a["dispute_id"]].get("claimed_in"),
-             "claimed_out": pending[a["dispute_id"]].get("claimed_out")} for a in atts if urls.get(a["path"])]
+             "claimed_out": pending[a["dispute_id"]].get("claimed_out"), "context": f"Attendance dispute ({pending[a['dispute_id']].get('issue_type')}) for {str(pending[a['dispute_id']]['date'])[:10]}. Employee's reason: {str(pending[a['dispute_id']].get('reason') or '')[:400]}"}
+            for a in atts if urls.get(a["path"])]
 
 
 class AiPhotoRead(BaseModel):
@@ -1019,6 +1020,12 @@ class AiPhotoRead(BaseModel):
     source: str | None = None
     confidence: float = 0.0
     note: str = ""
+    kind: str | None = None
+    summary: str = ""
+    people: list[str] | None = None
+    approved: bool | None = None
+    recommendation: str | None = None
+    recommendation_reason: str = ""
 
 
 @router.post("/disputes/attachments/{attachment_id}/ai-read")

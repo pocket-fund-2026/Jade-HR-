@@ -2,7 +2,7 @@ import { Building2, Bug, ChevronDown, Coins, Database, UserX, GraduationCap, Bri
 import AskHRLauncher from "../../components/AskHRLauncher.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDrawerDrag } from "../../lib/useDrawerDrag.js";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import Avatar from "../../components/Avatar.jsx";
 import ChangePasswordModal from "../../components/ChangePasswordModal.jsx";
@@ -151,7 +151,8 @@ function SidebarSearch({ user, can, onNavigate }) {
 
   const q = query.trim().toLowerCase();
   const sectionMatches = q
-    ? SECTION_INDEX.filter(({ label, permission, hrOnly, requiresApprover, requiresHead, nimitOnly, billApprover, billAdmin }) => {
+    ? SECTION_INDEX.filter(({ to, label, permission, hrOnly, requiresApprover, requiresHead, nimitOnly, billApprover, billAdmin }) => {
+        if (user?.bills_only && !inBillsOnlyPaths(to)) return false;
         if (hrOnly && !canSeeHrTasks(user)) return false;
         if (nimitOnly && !(user?.employee_code === "14456" || can("requests.view_all"))) return false;
         if (requiresApprover && !user?.is_leave_approver) return false;
@@ -266,9 +267,13 @@ function SidebarSearch({ user, can, onNavigate }) {
 const isBillAdmin = (user) => ["jadehr", "nehal", "14456"].includes(String(user?.employee_code || "").toLowerCase());
 // "Bills to approve" shows for anyone on the bill-approver list (Invoices > Bill approvers) and the all-stage logins.
 const isBillApprover = (user) => !!user?.invoice_hod || isBillAdmin(user);
+// Bills-only login (Nehal sir): the only pages he gets.
+const BILLS_ONLY_PATHS = ["/admin/invoices", "/admin/bill-approvals", "/admin/bill-approvers"];
+const inBillsOnlyPaths = (to) => BILLS_ONLY_PATHS.some((p) => to === p || to.startsWith(p + "/"));
 
 function SidebarContent({ user, can, logout, pendingCounts, onNavigate, bell }) {
-  const visibleItems = navItems.filter(({ permission, hrOnly, requiresApprover, requiresHead, nimitOnly, billApprover, billAdmin }) => {
+  const visibleItems = navItems.filter(({ to, permission, hrOnly, requiresApprover, requiresHead, nimitOnly, billApprover, billAdmin }) => {
+    if (user?.bills_only) return inBillsOnlyPaths(to);
     if (hrOnly) return canSeeHrTasks(user);
     if (nimitOnly && !(user?.employee_code === "14456" || can("requests.view_all"))) return false;
     if (requiresApprover && !user?.is_leave_approver) return false;
@@ -418,6 +423,14 @@ function ExitSignoffPrompt({ user }) {
 }
 
 export default function AdminLayout() {
+  const { user } = useAuth();
+  const { pathname } = useLocation();
+  // Bills-only login (Nehal sir): any other page sends him to the bills he has to approve.
+  if (user?.bills_only && !inBillsOnlyPaths(pathname)) return <Navigate to="/admin/bill-approvals" replace />;
+  return <AdminLayoutInner />;
+}
+
+function AdminLayoutInner() {
   const { user, can, logout } = useAuth();
   const { pendingTeam, refetchPendingCount } = useTeamPending(!!user?.is_leave_approver);
   const location = useLocation();
@@ -580,7 +593,7 @@ export default function AdminLayout() {
       <main className="flex-1 px-5 pb-4 pt-20 md:px-12 md:py-8 overflow-y-auto overflow-x-hidden max-w-[1400px]">
         <ConfirmProvider>
           <SearchableSelects emails />
-          <ExitSignoffPrompt user={user} />
+          {!user?.bills_only && <ExitSignoffPrompt user={user} />}
           <div key={location.pathname} className="page-transition">
           <Outlet
             context={{
@@ -590,8 +603,8 @@ export default function AdminLayout() {
             }}
           />
           </div>
-          <PendingSignaturesModal />
-          <ConfirmationNoticeModal />
+          {!user?.bills_only && <PendingSignaturesModal />}
+          {!user?.bills_only && <ConfirmationNoticeModal />}
         </ConfirmProvider>
       </main>
       <AskHRLauncher />

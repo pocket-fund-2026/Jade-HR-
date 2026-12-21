@@ -111,6 +111,8 @@ export function AuthProvider({ children }) {
   // accounts always has full access; hr is gated per-key by what accounts has granted.
   const can = (...keys) => {
     if (!user) return false;
+    // Nehal sir's login is for vendor bills only (backend refuses everything else): only the invoices keys pass.
+    if (user.bills_only) return keys.some((k) => String(k).startsWith("invoices."));
     if (user.role === "accounts") return true;
     if (user.role !== "hr") return false;
     return keys.some((k) => permissions[k]);

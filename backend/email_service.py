@@ -214,6 +214,39 @@ def bad_address_reason(addr: str) -> str | None:
     return None
 
 
+# Mail kinds a bills-only login (auth.BILLS_ONLY_CODES) may still receive.
+BILLS_ONLY_MAIL_KINDS = ("invoice", "employee_bill", "leave_weekly_summary")
+_bills_only_addrs_cache: tuple[float, set[str]] = (0.0, set())
+
+
+def _bills_only_addrs() -> set[str]:
+    """Mail addresses (work and personal) of the bills-only logins, cached for 10 minutes. Empty on any failure."""
+    global _bills_only_addrs_cache
+    now = time.time()
+    if now - _bills_only_addrs_cache[0] < 600:
+        return _bills_only_addrs_cache[1]
+    found: set[str] = set()
+    try:
+        from auth import BILLS_ONLY_CODES
+        from database import supabase
+        for r in (supabase.table("hr_employees").select("id,email").in_("employee_code", sorted(BILLS_ONLY_CODES)).execute().data or []):
+            if r.get("email"):
+                found.add(r["email"].strip().lower())
+            prof = (supabase.table("hr_employee_profile").select("personal_email").eq("employee_id", r["id"]).limit(1).execute().data or [{}])[0]
+            if prof.get("personal_email"):
+                found.add(str(prof["personal_email"]).strip().lower())
+    except Exception:
+        logger.exception("could not load bills-only mail addresses")
+    _bills_only_addrs_cache = (now, found)
+    return found
+
+
+def _bills_only_blocked(to: str, kind: str) -> bool:
+    if kind in BILLS_ONLY_MAIL_KINDS or kind.startswith("magic_link") or kind.startswith("password_reset"):
+        return False
+    return (to or "").strip().lower() in _bills_only_addrs()
+
+
 def _held_for_summary(to: str, kind: str) -> bool:
     return (HR_SUMMARY_ENABLED and kind in HELD_FOR_SUMMARY and not HR_MAIL_TEST_ONLY
             and to.strip().lower() == HR_NOTIFY_EMAIL.strip().lower())
@@ -288,6 +321,12 @@ def send_email_detailed(
         log_attempt(kind, to, subject, "skipped", bad, cc=cc, letter_id=letter_id)
         return False, bad
     cc = [c.strip() for c in cc if not bad_address_reason(c)]
+    if _bills_only_blocked(to, kind):
+        # Nehal sir's login is for vendor bills only (owner decision 2026-12-21): no leave / WFH / dispute / absence / exit
+        # mail reaches him. Bill mail, sign-in mail and his Friday leave summary still do. Counts as handled.
+        log_attempt(kind, to, subject, "skipped", "bills_only_login", cc=cc, letter_id=letter_id)
+        return True, None
+    cc = [c for c in cc if not _bills_only_blocked(c, kind)]
     if _held_for_summary(to, kind):
         # Not sent now: it appears in the next daily HR summary. Counts as handled so callers do not retry or alert.
         log_attempt(kind, to, subject, "held", cc=cc, letter_id=letter_id)

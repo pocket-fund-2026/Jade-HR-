@@ -68,6 +68,11 @@ JOBS = {
         cmd=[PY, f"{ROOT}/leave_reminder_notify.py"], slots=["04:00"], dow={1, 2, 3, 4, 5, 6}, window_min=360, gate=None,
         idempotent=False, max_attempts=6, timeout_s=180, retry_min=10, success_re=r"leave-reminder run finished",
         log=f"{LOG}/jade-hr-leave-reminders.log", parse=[r"(?P<pending>\d+) pending, (?P<sent>\d+)/(?P<managers>\d+) manager reminders sent, hr_emailed=(?P<hr_emailed>\w+)"], enabled=MAIL_ENABLED),
+    # Friday 5 PM IST = 11:30 UTC. ONE email to Nehal sir (bills-only login): leave applications his team made this week. Nothing else leave-related reaches him.
+    "leave_weekly_summary": dict(
+        cmd=[PY, f"{ROOT}/leave_weekly_summary_notify.py"], slots=["11:30"], dow={5}, window_min=180, gate=None,
+        idempotent=False, max_attempts=4, timeout_s=180, retry_min=15, success_re=r"leave-weekly-summary finished",
+        log=f"{LOG}/jade-hr-leave-weekly-summary.log", parse=[r"(?P<sent>\d+)/(?P<total>\d+) sent, (?P<failed>\d+) failed"], enabled=MAIL_ENABLED),
     # 09:00 IST = 03:30 UTC. Warm birthday / work-anniversary email from Tina to each celebrating employee (all locations).
     # Greets each person at most once a day (the endpoint checks hr_email_log), so it is safe to retry after a failed attempt.
     "celebrations": dict(

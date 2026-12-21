@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, Query
 
 import email_service
-from auth import require_accounts, require_console
+from auth import BILLS_ONLY_CODES, my_report_ids, require_accounts, require_console
 from config import IST
 from database import absconded_ids, supabase
 from routers.leave import _attach_reporting_manager, current_cycle_start
@@ -343,3 +343,51 @@ def approval_notice(
         )
         results.append({"recipient": email, "name": name, "emailed": ok, "email_error": err})
     return {"sent": send, "count": len(results), "results": results}
+
+
+def _weekly_lines(rows: list[dict]) -> list[str]:
+    by_emp: dict[str, list[dict]] = {}
+    for r in rows:
+        by_emp.setdefault(_full_name(r.get("hr_employees") or {}), []).append(r)
+    lines = []
+    for name in sorted(by_emp):
+        for r in sorted(by_emp[name], key=lambda x: x["start_date"]):
+            days = (datetime.fromisoformat(r["end_date"]) - datetime.fromisoformat(r["start_date"])).days + 1
+            status = {"pending": "waiting for a decision", "approved": "approved", "rejected": "rejected", "withdrawn": "withdrawn"}.get(r.get("status"), r.get("status") or "")
+            lines.append(
+                f"  • {name}: {LEAVE_LABELS.get(r.get('leave_type'), r.get('leave_type', ''))}, "
+                f"{r['start_date']} to {r['end_date']} ({days} day{'s' if days != 1 else ''}), {status}"
+            )
+    return lines
+
+
+@router.post("/weekly-summary")
+def weekly_leave_summary(dry_run: bool = Query(default=False), user: dict = Depends(require_accounts)):
+    """Friday 5 PM: ONE email to each bills-only login (Nehal sir) listing the leave applications made this week (the last
+    7 days) by the people who report to him. It is the only leave mail he gets. Sent even when nobody applied."""
+    now = datetime.now(IST)
+    since = (now - timedelta(days=7)).astimezone().isoformat()
+    people = supabase.table("hr_employees").select("id,first_name,last_name,email,is_active").in_("employee_code", sorted(BILLS_ONLY_CODES)).execute().data or []
+    results = []
+    for p in people:
+        if not p.get("is_active") or not p.get("email"):
+            results.append({"name": _full_name(p), "emailed": False, "email_error": "no_email_or_inactive"})
+            continue
+        ids = my_report_ids({"id": p["id"]})
+        rows = (
+            supabase.table("hr_leave_requests")
+            .select("*, hr_employees!hr_leave_requests_employee_id_fkey(first_name,last_name,employee_code)")
+            .in_("employee_id", ids).gte("created_at", since).order("created_at").execute().data
+        ) if ids else []
+        rows = [r for r in rows if r.get("employee_id") not in absconded_ids()]
+        n = len(rows)
+        lines = [f"Hi {_full_name(p).split(' ')[0] or 'there'},", ""]
+        if n:
+            lines += [f"{n} leave application{'s' if n != 1 else ''} from your team this week ({since[:10]} to {now.date().isoformat()}):", "", *_weekly_lines(rows), ""]
+        else:
+            lines += [f"No one in your team applied for leave this week ({since[:10]} to {now.date().isoformat()}).", ""]
+        lines += ["This is for your information only; the decisions sit with each person's approver and HR.", "", "Tina, JADE HR"]
+        subject = f"Leave this week: {n} application{'s' if n != 1 else ''} from your team"
+        ok, err = (None, "dry_run") if dry_run else email_service.send_email_detailed(p["email"], subject, "\n".join(lines), kind="leave_weekly_summary")
+        results.append({"name": _full_name(p), "count": n, "emailed": ok, "email_error": err, "preview": "\n".join(lines) if dry_run else None})
+    return {"date": now.date().isoformat(), "results": results}

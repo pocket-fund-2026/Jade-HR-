@@ -15,6 +15,7 @@ from edit_access import is_attendance_editor
 from workflow_log import record_step
 from config import IST
 from models import AbsenceUpload, CompOffGrant, LeaveRequestCreate, LeaveResolve
+import dispute_photo
 import pl_engine
 import comp_off_rules
 import leave_insight
@@ -525,7 +526,7 @@ def upload_leave_proof(body: AbsenceUpload, user: dict = Depends(get_current_use
     return {"path": path, "filename": body.filename}
 
 
-def _attach_proof_urls(rows: list[dict]) -> list[dict]:
+def _attach_proof_urls(rows: list[dict], with_ai: bool = False) -> list[dict]:
     """Adds attachment_url (1h signed link) to rows that have a proof file —
     one batched Storage call; a failure just leaves the link off."""
     paths = [r["attachment_path"] for r in rows if r.get("attachment_path")]
@@ -542,7 +543,57 @@ def _attach_proof_urls(rows: list[dict]) -> list[dict]:
     for r in rows:
         if r.get("attachment_path"):
             r["attachment_url"] = signed.get(r["attachment_path"])
+            read = r.get("ai_read") if with_ai else None   # reviewers only; the employee never sees it
+            if read and read.get("summary"):
+                r["attachment_ai_text"] = dispute_photo.chat_text(read)   # advice for the approver; a machine reading
+                r["attachment_ai_recommendation"] = dispute_photo.chat_recommendation(read)
+                r["attachment_ai_reason"] = read.get("recommendation_reason") or ""
+        r.pop("ai_read", None)
+        r.pop("ai_read_at", None)
     return rows
+
+
+@router.get("/leave-requests/ai-proof-queue")
+def ai_proof_queue(limit: int = Query(20, le=50), admin: dict = Depends(require_permission("leave.manage"))):
+    """Proof files on PENDING leave requests that have not been read yet, for dispute_photo_reader.py. Read-only."""
+    try:
+        rows = (supabase.table("hr_leave_requests").select("id,start_date,end_date,leave_type,reason,attachment_path,attachment_filename")
+                .eq("status", "pending").not_.is_("attachment_path", "null").is_("ai_read", "null").limit(limit).execute().data) or []
+    except Exception:
+        return []   # sql/120 not applied yet
+    rows = [r for r in rows if not str(r.get("attachment_filename") or "").lower().endswith(".pdf")]
+    try:
+        signed = {x["path"]: (x.get("signedURL") or x.get("signedUrl"))
+                  for x in supabase.storage.from_(LEAVE_ATTACH_BUCKET).create_signed_urls([r["attachment_path"] for r in rows], 3600) if not x.get("error")}
+    except Exception:
+        return []
+    ext = {"png": "image/png", "webp": "image/webp"}
+    return [{"leave_id": r["id"], "url": signed[r["attachment_path"]],
+             "content_type": ext.get(str(r.get("attachment_filename") or "").lower().rsplit(".", 1)[-1], "image/jpeg"),
+             "context": f"Leave request ({r.get('leave_type')}) from {r.get('start_date')} to {r.get('end_date')}. Employee's reason: {str(r.get('reason') or '')[:400]}"}
+            for r in rows if signed.get(r["attachment_path"])]
+
+
+class AiProofRead(BaseModel):
+    time: str | None = None
+    date: str | None = None
+    source: str | None = None
+    confidence: float = 0.0
+    note: str = ""
+    kind: str | None = None
+    summary: str = ""
+    people: list[str] | None = None
+    approved: bool | None = None
+    recommendation: str | None = None
+    recommendation_reason: str = ""
+
+
+@router.post("/leave-requests/{request_id}/ai-read")
+def ai_proof_read(request_id: str, body: AiProofRead, admin: dict = Depends(require_permission("leave.manage"))):
+    """Stores what the AI read from a leave proof screenshot. Advice for the approver; changes nothing else."""
+    read = dispute_photo.clean_read(body.model_dump())
+    supabase.table("hr_leave_requests").update({"ai_read": read, "ai_read_at": datetime.now(timezone.utc).isoformat()}).eq("id", request_id).execute()
+    return {"ok": True, "read": read}
 
 
 @router.post("/me/leave-requests")
@@ -1089,7 +1140,7 @@ def list_leave_requests(status: str | None = Query(None), admin: dict = Depends(
     # Deactivated employees stay off every screen until their access is switched back on.
     rows = drop_inactive(resp.data or [])
     _attach_insights(rows)
-    return _attach_proof_urls(_attach_reporting_manager(rows))
+    return _attach_proof_urls(_attach_reporting_manager(rows), with_ai=True)
 
 
 def _attach_insights(rows: list[dict]) -> None:
@@ -1180,7 +1231,7 @@ def my_team_leave_requests(status: str | None = Query(None), user: dict = Depend
     if status:
         query = query.eq("status", status)
     resp = query.order("created_at", desc=True).execute()
-    return _attach_proof_urls(drop_inactive(resp.data))
+    return _attach_proof_urls(drop_inactive(resp.data), with_ai=True)
 
 
 @router.get("/me/team-members")

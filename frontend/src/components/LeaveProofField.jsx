@@ -2,6 +2,7 @@ import MidTruncate from "./MidTruncate.jsx";
 import { Paperclip } from "lucide-react";
 
 import api from "../lib/api.js";
+import { RecommendationBadge } from "./EvidenceFiles.jsx";
 import { prepareUpload } from "../lib/upload.js";
 
 // Optional "proof of approval" picker for leave requests — never required.
@@ -34,8 +35,16 @@ export async function uploadLeaveProof(file) {
 export function LeaveProofLink({ request }) {
   if (!request?.attachment_url) return null;
   return (
-    <a href={request.attachment_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-jade-600 hover:underline mt-1 text-xs">
-      <Paperclip size={11} /> {request.attachment_filename || "Proof of approval"}
-    </a>
+    <div className="mt-1">
+      <a href={request.attachment_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-jade-600 hover:underline text-xs">
+        <Paperclip size={11} /> {request.attachment_filename || "Proof of approval"}
+      </a>
+      {request.attachment_ai_text && (
+        <p className="text-[11px] text-ink/70 mt-0.5">
+          <RecommendationBadge rec={request.attachment_ai_recommendation} />
+          AI read: {request.attachment_ai_text}{request.attachment_ai_reason ? ` ${request.attachment_ai_reason}` : ""} <span className="text-ink/40">(a machine reading, the decision is yours)</span>
+        </p>
+      )}
+    </div>
   );
 }

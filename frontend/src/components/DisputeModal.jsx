@@ -271,14 +271,13 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
                 ))}
               </div>
               <p className="text-[11px] text-rust-500 mb-2">A photo of the attendance register is not accepted as proof.</p>
-              {(proofKind === "cctv" || proofKind === "selfie") && (
-                <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips} imageLabel={proofKind === "selfie" ? "Take your selfie" : "Add photos (optional)"} setError={setError} />
-              )}
+              <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips}
+                imageLabel={proofKind === "selfie" ? "Take your selfie" : "Attach screenshots of chats or other photos (optional)"} allowCctv={proofKind === "cctv" || proofKind === "selfie"} setError={setError} />
             </>
           ) : (
             <>
-              <SectionLabel optional>Supporting photos</SectionLabel>
-              <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips} imageLabel="Take or attach photos" setError={setError} />
+              <SectionLabel optional>Screenshots of chats or supporting photos</SectionLabel>
+              <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips} imageLabel="Attach screenshots of chats or photos" setError={setError} />
             </>
           )}
 

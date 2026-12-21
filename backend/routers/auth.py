@@ -10,7 +10,7 @@ from activity import record_login
 from jose import JWTError, jwt
 
 import email_service
-from auth import COOKIE_NAME, burn_password_check, _password_fingerprint, create_access_token, get_current_user, hash_password, verify_password
+from auth import COOKIE_NAME, is_bills_only, burn_password_check, _password_fingerprint, create_access_token, get_current_user, hash_password, verify_password
 from config import COOKIE_SECURE, JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_SECRET
 from database import maybe_single_data, supabase
 from paging import ContextThreadPoolExecutor
@@ -387,6 +387,10 @@ def me(user: dict = Depends(get_current_user)):
     head_rows = head_future.result().data
     user["is_dept_head"] = bool(head_rows and head_rows[0].get("head_of_department")) or user.get("role") in ("accounts", "hr") or user["is_leave_approver"]
     user["avatar_url"] = _avatar_url(user.get("avatar_path"))
+    if is_bills_only(user):
+        user["bills_only"] = True
+        user["is_leave_approver"] = False
+        user["is_dept_head"] = False
     return user
 
 
