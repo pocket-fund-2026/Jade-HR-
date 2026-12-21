@@ -1,4 +1,4 @@
-"""Friday 5 PM IST: one weekly email to Nehal sir (a bills-only login) listing the leave applications his team made this week.
+"""Friday 5 PM IST: one weekly email to Nehal sir (a bills-only login) listing the leave applications and disputes his team made this week.
 
 Logs into jade-hr with the sync account (JADE_HR_USER / JADE_HR_PASS from /etc/jade-hr-sync.env) and POSTs
 /api/leave-reminders/weekly-summary. It is the only leave mail that login receives.

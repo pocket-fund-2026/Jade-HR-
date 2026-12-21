@@ -1,6 +1,6 @@
 # leave_weekly_summary: Friday leave summary for Nehal sir
 
-**Job:** Email Nehal sir (a bills-only login) ONE summary of the leave applications made in the last 7 days by the people who report to him, with each one's status. Sent even when nobody applied.
+**Job:** Email Nehal sir (a bills-only login) ONE summary of the leave applications AND attendance disputes made in the last 7 days by the people who report to him, with each one's status. Sent even when nobody applied.
 **Code:** `../../leave_weekly_summary_notify.py`; job `leave_weekly_summary`
 **Schedule (UTC):** 11:30 Friday = 5:00 PM IST (window 3h)
 **Console API:** `POST /api/leave-reminders/weekly-summary`

@@ -361,10 +361,25 @@ def _weekly_lines(rows: list[dict]) -> list[str]:
     return lines
 
 
+DISPUTE_LABELS = {
+    "missed_clock_in": "missed clock-in", "missed_clock_out": "missed clock-out", "both": "missed clock-in and clock-out",
+    "late_coming": "late coming", "weekly_off": "weekly off", "leave": "leave marked wrongly", "other": "other",
+}
+
+
+def _weekly_dispute_lines(rows: list[dict]) -> list[str]:
+    lines = []
+    for r in sorted(rows, key=lambda x: (_full_name(x.get("hr_employees") or {}), str(x.get("date")))):
+        status = {"pending": "waiting for a decision", "approved": "approved", "rejected": "rejected"}.get(r.get("status"), r.get("status") or "")
+        lines.append(f"  • {_full_name(r.get('hr_employees') or {})}: {DISPUTE_LABELS.get(r.get('issue_type'), r.get('issue_type') or 'dispute')}, for {str(r.get('date'))[:10]}, {status}")
+    return lines
+
+
 @router.post("/weekly-summary")
 def weekly_leave_summary(dry_run: bool = Query(default=False), user: dict = Depends(require_accounts)):
-    """Friday 5 PM: ONE email to each bills-only login (Nehal sir) listing the leave applications made this week (the last
-    7 days) by the people who report to him. It is the only leave mail he gets. Sent even when nobody applied."""
+    """Friday 5 PM: ONE email to each bills-only login (Nehal sir) listing the leave applications AND attendance disputes made
+    this week (the last 7 days) by the people who report to him. Apart from bill mail it is the only mail he gets. Sent even
+    when nobody applied."""
     now = datetime.now(IST)
     since = (now - timedelta(days=7)).astimezone().isoformat()
     people = supabase.table("hr_employees").select("id,first_name,last_name,email,is_active").in_("employee_code", sorted(BILLS_ONLY_CODES)).execute().data or []
@@ -381,13 +396,19 @@ def weekly_leave_summary(dry_run: bool = Query(default=False), user: dict = Depe
         ) if ids else []
         rows = [r for r in rows if r.get("employee_id") not in absconded_ids()]
         n = len(rows)
-        lines = [f"Hi {_full_name(p).split(' ')[0] or 'there'},", ""]
-        if n:
-            lines += [f"{n} leave application{'s' if n != 1 else ''} from your team this week ({since[:10]} to {now.date().isoformat()}):", "", *_weekly_lines(rows), ""]
-        else:
-            lines += [f"No one in your team applied for leave this week ({since[:10]} to {now.date().isoformat()}).", ""]
+        disputes = (
+            supabase.table("hr_attendance_disputes")
+            .select("*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code)")
+            .in_("employee_id", ids).gte("created_at", since).order("created_at").execute().data
+        ) if ids else []
+        disputes = [r for r in disputes if r.get("employee_id") not in absconded_ids()]
+        d = len(disputes)
+        period = f"{since[:10]} to {now.date().isoformat()}"
+        lines = [f"Hi {_full_name(p).split(' ')[0] or 'there'},", "", f"Your team this week ({period}):", ""]
+        lines += [f"Leave applications: {n}", *(_weekly_lines(rows) if n else ["  • none"]), ""]
+        lines += [f"Attendance disputes: {d}", *(_weekly_dispute_lines(disputes) if d else ["  • none"]), ""]
         lines += ["This is for your information only; the decisions sit with each person's approver and HR.", "", "Tina, JADE HR"]
-        subject = f"Leave this week: {n} application{'s' if n != 1 else ''} from your team"
+        subject = f"Your team this week: {n} leave application{'s' if n != 1 else ''}, {d} dispute{'s' if d != 1 else ''}"
         ok, err = (None, "dry_run") if dry_run else email_service.send_email_detailed(p["email"], subject, "\n".join(lines), kind="leave_weekly_summary")
-        results.append({"name": _full_name(p), "count": n, "emailed": ok, "email_error": err, "preview": "\n".join(lines) if dry_run else None})
+        results.append({"name": _full_name(p), "count": n, "disputes": d, "emailed": ok, "email_error": err, "preview": "\n".join(lines) if dry_run else None})
     return {"date": now.date().isoformat(), "results": results}
