@@ -43,19 +43,20 @@ function InterviewLoad() {
         <>
           <div className="grid grid-cols-7 gap-2">
             {load.days.map((d) => (
-              <div
+              <Link
                 key={d.date}
-                title={`${d.booked} booked, ${d.open} open slots`}
+                to="/admin/careers/slots"
+                title={`${d.booked} booked, ${d.open} open slots. Click to add interview slots.`}
                 className={`rounded-sm border px-2 py-2 text-center ${d.closed ? "border-ink/10 bg-manila/30 text-ink/40" : d.short ? "border-rust-500/50 bg-rust-50 text-rust-500" : "border-jade-500/40 bg-jade-500/10 text-jade-700"}`}
               >
                 <p className="text-[10px] uppercase tracking-wider">{DOW[d.dow]} {new Date(d.date).getDate()}</p>
                 <p className="font-nums text-lg leading-tight">{d.total}</p>
                 <p className="text-[10px] font-nums">{d.booked} booked · {d.open} open</p>
-              </div>
+              </Link>
             ))}
           </div>
           <p className="text-xs text-ink/60 mt-3">
-            {load.interviewers === 0 ? "No interviewer has set up availability yet." : load.short_days ? `${load.short_days} day${load.short_days === 1 ? "" : "s"} under target: ask interviewers to add slots under My interview availability.` : "Every working day meets the target."}
+            {load.interviewers === 0 ? "No interviewer has set up availability yet." : load.short_days ? `${load.short_days} day${load.short_days === 1 ? "" : "s"} under target: click a day (or open Interviews) to add slots in one click with Quick fill.` : "Every working day meets the target."}
           </p>
         </>
       )}

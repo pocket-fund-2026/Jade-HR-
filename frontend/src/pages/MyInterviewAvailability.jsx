@@ -1,4 +1,5 @@
 import AvailabilityDates from "../components/AvailabilityDates.jsx";
+import AvailabilityQuickFill from "../components/AvailabilityQuickFill.jsx";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -52,6 +53,7 @@ export default function MyInterviewAvailability() {
       <h2 className="font-display text-2xl text-ink">My interview availability</h2>
       <p className="text-xs text-ink/70 mt-0.5 mb-4">Set the times (IST) you can interview candidates. When HR picks you as interviewer, the candidate chooses among your open slots only; a slot disappears once it is booked. Invites and the Google Meet link are emailed to you and the candidate. Saved under {state.email || "your work email"}.</p>
       <form onSubmit={save} className="bg-paper rounded-sm shadow-card p-5 space-y-4">
+        <AvailabilityQuickFill days={days} setDays={setDays} />
         <div className="space-y-1.5">
           {DAYS.map(([dow, name]) => {
             const v = days[dow] || { on: false, w: [["10:00", "13:00"]] };

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import AvailabilityDates, { datesSummary } from "../../components/AvailabilityDates.jsx";
+import AvailabilityQuickFill from "../../components/AvailabilityQuickFill.jsx";
 import EmptyState from "../../components/EmptyState.jsx";
 import CareersNav from "../../components/CareersNav.jsx";
 import InterviewPlan from "../../components/InterviewPlan.jsx";
@@ -74,6 +75,7 @@ export default function CareersSlots() {
           </div>
           <div>
             <span className={LABEL}>Weekly availability</span>
+            <div className="mt-2"><AvailabilityQuickFill days={edit.days} setDays={(d) => setEdit({ ...edit, days: d })} /></div>
             <div className="mt-2 space-y-1.5">
               {DAYS.map(([dow, name]) => {
                 const v = edit.days[dow] || { on: false, w: [["10:00", "13:00"]] };
