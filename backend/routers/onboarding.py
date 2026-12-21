@@ -660,6 +660,33 @@ def _attach_submission_to_employee(submission: dict, employee_id: str, category:
     ).execute()
 
 
+def sync_personal_info_from_submission(submission: dict, employee_id: str) -> int:
+    """Offer signed: copy the joining-form details onto the employee's record, FILLING BLANKS ONLY. Anything HR (or
+    the employee) already set is kept, so a later sync never undoes a correction. Returns how many fields were filled.
+    Never creates an employee and never touches code, role, password or pay."""
+    employee = maybe_single_data(
+        supabase.table("hr_employees").select("email,phone,designation,department,location,date_of_joining")
+        .eq("id", employee_id).maybe_single().execute()
+    ) or {}
+    fill = {
+        "email": submission.get("email", ""), "phone": submission.get("mobile", ""),
+        "designation": submission.get("designation", ""), "department": submission.get("department", ""),
+        "location": submission.get("place_of_work", ""), "date_of_joining": submission.get("date_of_joining"),
+    }
+    emp_update = {k: v for k, v in fill.items() if v and not employee.get(k)}
+    if emp_update:
+        supabase.table("hr_employees").update(emp_update).eq("id", employee_id).execute()
+    profile = maybe_single_data(supabase.table("hr_employee_profile").select("*").eq("employee_id", employee_id).maybe_single().execute()) or {}
+    wanted = _profile_row_from_submission(submission, employee_id, None)
+    prof_update = {k: v for k, v in wanted.items() if k != "employee_id" and v not in (None, "", [], {}) and profile and profile.get(k) in (None, "", [], {})}
+    if prof_update:
+        supabase.table("hr_employee_profile").update(prof_update).eq("employee_id", employee_id).execute()
+    elif not profile:  # no profile row at all yet: create it from the form
+        supabase.table("hr_employee_profile").upsert(wanted, on_conflict="employee_id").execute()
+        prof_update = {k: v for k, v in wanted.items() if k != "employee_id" and v not in (None, "", [], {})}
+    return len(emp_update) + len(prof_update)
+
+
 def _validated_shift_hours(value) -> float | None:
     try:
         v = float(value)

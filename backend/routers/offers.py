@@ -216,6 +216,33 @@ def view_for_signing(token: str):
     }
 
 
+def _sync_after_signing(row: dict) -> str:
+    """Candidate signed an offer: carry their joining-form details over to the employee record. Fills blanks only on an
+    EXISTING employee (never creates one: that needs HR to assign the code and login); if they are not an employee yet,
+    tell HR their form is ready to approve. Best effort: returns a short note and never raises."""
+    try:
+        from routers.onboarding import sync_personal_info_from_submission
+        fv = row.get("field_values") or {}
+        email = str(row.get("candidate_email") or fv.get("email") or "").strip().lower()
+        name = str(fv.get("employee_name") or "").strip().lower()
+        subs = (supabase.table("hr_onboarding_submissions").select("*").order("submitted_at", desc=True).limit(300).execute().data or [])
+        subs = [x for x in subs if x.get("status") != "rejected"]
+        match = next((x for x in subs if email and str(x.get("email") or "").strip().lower() == email), None) \
+            or next((x for x in subs if name and str(x.get("full_name") or "").strip().lower() == name), None)
+        who = _candidate_name(row)
+        if not match:
+            return "no joining form found"
+        if match.get("created_employee_id"):
+            n = sync_personal_info_from_submission(match, match["created_employee_id"])
+            note = f"Offer signed by {who}. Their record was updated from the joining form ({n} blank field(s) filled; nothing already on file was changed)."
+        else:
+            note = f"Offer signed by {who}. Their joining form is ready to approve: open Onboarding in the HR console, set the employee ID and approve it to create the employee."
+        email_service.send_email_detailed(HR_CONTACT, f"Offer signed: {who}", note + "\n", kind="offer_sync", reply_to=HR_CONTACT, letter_id=row["id"])
+        return note
+    except Exception:
+        return "sync skipped"
+
+
 def _pdf_filename(title: str, name: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9]+", "-", f"{title} {name}").strip("-")[:80] or "signed-letter"
     return f"{slug}.pdf"
@@ -354,6 +381,8 @@ def sign(token: str, body: SignBody):
         "rendered_body": stamped, "candidate_signature": signature, "candidate_signed_at": now, "approval_status": "accepted",
     }).eq("id", row["id"]).execute().data[0]
     _send_final_copies(updated)
+    if _is_offer(updated):
+        _sync_after_signing(updated)
     return {"ok": True, "status": "accepted"}
 
 
