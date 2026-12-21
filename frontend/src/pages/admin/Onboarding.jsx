@@ -293,12 +293,20 @@ function FormFields() {
   );
 }
 
-function DocLink({ label, url }) {
+function DocLink({ label, url, downloadUrl }) {
   if (!url) return null;
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="text-xs text-jade-600 underline block">
-      {label}
-    </a>
+    <div className="flex items-center justify-between gap-3 rounded-sm border border-ink/10 bg-manila/30 px-3 py-2">
+      <span className="text-sm text-ink">{label}</span>
+      <span className="flex items-center gap-2 shrink-0">
+        <a href={url} target="_blank" rel="noreferrer" className="rounded-sm border border-ink/20 px-3 py-1 text-xs font-semibold text-ink hover:bg-manila">
+          View
+        </a>
+        <a href={downloadUrl || url} download className="rounded-sm bg-jade-600 px-3 py-1 text-xs font-semibold text-white hover:bg-jade-700">
+          Download
+        </a>
+      </span>
+    </div>
   );
 }
 
@@ -547,13 +555,13 @@ function SubmissionDetail({ id, onBack, onResolved, canViewSalary }) {
             <DetailField label="PAN No" value={submission.pan_no} />
           </div>
           <div className="space-y-1">
-            <DocLink label="Aadhar Card — Front" url={submission.aadhar_front_url} />
-            <DocLink label="Aadhar Card — Back" url={submission.aadhar_back_url} />
-            <DocLink label="PAN Card" url={submission.pan_card_url} />
-            <DocLink label="Photo" url={submission.photo_url} />
-            <DocLink label="Resume" url={submission.resume_url} />
+            <DocLink label="Aadhar Card — Front" url={submission.aadhar_front_url} downloadUrl={submission.aadhar_front_download_url} />
+            <DocLink label="Aadhar Card — Back" url={submission.aadhar_back_url} downloadUrl={submission.aadhar_back_download_url} />
+            <DocLink label="PAN Card" url={submission.pan_card_url} downloadUrl={submission.pan_card_download_url} />
+            <DocLink label="Photo" url={submission.photo_url} downloadUrl={submission.photo_download_url} />
+            <DocLink label="Resume" url={submission.resume_url} downloadUrl={submission.resume_download_url} />
             {canViewSalary && (submission.salary_slip_urls || []).map((u, i) => (
-              <DocLink key={i} label={`Salary Slip ${i + 1}`} url={u} />
+              <DocLink key={i} label={`Salary Slip ${i + 1}`} url={u} downloadUrl={(submission.salary_slip_download_urls || [])[i]} />
             ))}
           </div>
         </div>

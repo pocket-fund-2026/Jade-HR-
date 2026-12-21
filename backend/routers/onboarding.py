@@ -380,25 +380,43 @@ def submit_onboarding(body: OnboardingSubmissionCreate):
     return {"id": inserted.data[0]["id"], "reference_no": inserted.data[0].get("reference_no")}
 
 
-def _signed_url(path: str | None) -> str | None:
+def _signed_url(path: str | None, download_as: str | None = None) -> str | None:
     if not path:
         return None
     try:
-        resp = supabase.storage.from_(BUCKET).create_signed_url(path, 3600)
+        opts = {"download": download_as} if download_as else None
+        resp = supabase.storage.from_(BUCKET).create_signed_url(path, 3600, opts)
         return resp.get("signedURL") or resp.get("signed_url")
     except Exception:
         return None
 
 
+def _download_name(submission: dict, label: str, path: str) -> str:
+    """'Rahul Shah - Aadhar front.jpg': the file name HR gets when they press Download."""
+    import re
+    who = re.sub(r"[^A-Za-z0-9 ._-]+", "", (submission.get("full_name") or "Candidate")).strip() or "Candidate"
+    ext = path.rsplit(".", 1)[-1].lower() if "." in path.rsplit("/", 1)[-1] else ""
+    return f"{who} - {label}" + (f".{ext}" if ext else "")
+
+
 def _with_signed_urls(submission: dict, include_salary_slips: bool = True) -> dict:
-    submission["aadhar_front_url"] = _signed_url(submission.get("aadhar_front_path"))
-    submission["aadhar_back_url"] = _signed_url(submission.get("aadhar_back_path"))
-    submission["pan_card_url"] = _signed_url(submission.get("pan_card_path"))
-    submission["photo_url"] = _signed_url(submission.get("photo_path"))
-    submission["resume_url"] = _signed_url(submission.get("resume_path"))
-    submission["salary_slip_urls"] = [
-        u for u in (_signed_url(p) for p in submission.get("salary_slip_paths") or []) if u
-    ] if include_salary_slips else []
+    for key, field, label in (
+        ("aadhar_front_url", "aadhar_front_path", "Aadhar front"),
+        ("aadhar_back_url", "aadhar_back_path", "Aadhar back"),
+        ("pan_card_url", "pan_card_path", "PAN card"),
+        ("photo_url", "photo_path", "Photo"),
+        ("resume_url", "resume_path", "Resume"),
+    ):
+        path = submission.get(field)
+        submission[key] = _signed_url(path)
+        submission[key.replace("_url", "_download_url")] = (
+            _signed_url(path, _download_name(submission, label, path)) if path else None
+        )
+    slips = submission.get("salary_slip_paths") or [] if include_salary_slips else []
+    submission["salary_slip_urls"] = [u for u in (_signed_url(p) for p in slips) if u]
+    submission["salary_slip_download_urls"] = [
+        _signed_url(p, _download_name(submission, f"Salary slip {i + 1}", p)) for i, p in enumerate(slips)
+    ]
     return submission
 
 
