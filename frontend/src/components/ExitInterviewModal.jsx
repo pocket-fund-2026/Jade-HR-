@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import api from "../lib/api.js";
 
-// The JADE exit form. Three questions, mapped onto the existing
+// The JADE exit form (confidential: answers readable only by the named viewers, HR sees submitted/not). Three questions, mapped onto the existing
 // hr_exit_interviews columns so no migration is needed:
 //   reason_other              = the single biggest reason for leaving (required)
 //   retention_insight         = what they would change about how the company works, and why
@@ -62,10 +62,16 @@ export default function ExitInterviewModal({ existing, employeeCode = "", lastWo
         )}
         <p className="text-xs font-semibold text-jade-600 mb-1">{mandatory ? "Your last working day" : "Before you go"}</p>
         <p className="font-display text-lg text-ink mb-1">JADE exit form</p>
-        <p className="text-xs text-ink/70 mb-4">
-          This is the part we learn from. Nothing you write here changes your dues. The form has to be submitted for
-          your settlement to be processed; what you write in it is up to you.
+        <p className="text-xs text-ink/70 mb-3">
+          This is confidential. Only NVS and MNS see your answers. No one else does, including HR, your reporting
+          manager or your department. This form asks for your employee code, because that is what matches it to your
+          settlement file.
         </p>
+        <p className="text-xs text-ink/70 mb-4">
+          Nothing you write here affects your pay, your appraisal or your full and final settlement. The settlement is
+          processed once this form is submitted, whatever you write in it.
+        </p>
+        <p className="text-xs font-semibold text-ink/70 mb-3">If you are leaving</p>
         {mandatory && (
           <p className="text-xs text-ink border-l-2 border-jade-500 pl-2.5 py-0.5 mb-4">
             It is your last working day. Please submit this form to continue.

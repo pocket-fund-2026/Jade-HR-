@@ -145,8 +145,13 @@ function InterviewSection({ record }) {
   const existing = record.interview;
   return (
     <div className="bg-paper rounded-sm shadow-card p-5 mb-6">
-      <p className="text-xs font-semibold text-ink/70 mb-3">Employee exit interview</p>
-      {existing ? (
+      <p className="text-xs font-semibold text-ink/70 mb-3">JADE exit form</p>
+      {existing?.confidential ? (
+        <div className="text-sm text-ink/80">
+          <p><strong>Submitted</strong> by the employee on {formatDate(existing.submitted_at)}.</p>
+          <p className="text-xs text-ink/60 mt-1">The answers are confidential. Only NVS and MNS can read them. This is the status FNF needs.</p>
+        </div>
+      ) : existing ? (
         <div className="space-y-4 text-sm text-ink/80">
           {(existing.reasons_for_leaving || []).length > 0 && (
             <p><strong>Reasons for leaving (older form):</strong> {existing.reasons_for_leaving.join(", ")}</p>
@@ -161,7 +166,7 @@ function InterviewSection({ record }) {
         </div>
       ) : (
         <p className="text-sm text-ink/70">
-          Not yet submitted. The exit form is mandatory: it appears on the employee's dashboard while the exit is in
+          Not submitted yet. The exit form is mandatory: it appears on the employee's dashboard while the exit is in
           progress and blocks their login from the last working day until it is sent. The exit cannot be finalized without it.
         </p>
       )}

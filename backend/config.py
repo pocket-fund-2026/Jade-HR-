@@ -74,3 +74,7 @@ def serial_allowed(serial: str, employee_code: str) -> bool:
     if serial not in EXCLUDED_SERIALS:
         return True
     return employee_code in EXCLUDED_SERIAL_ALLOWED_CODES.get(serial, set())
+
+# Exit form answers are confidential: only these people (employee codes, comma separated, e.g. the two named
+# in the form) may read them in the console. Everyone else, HR and Accounts included, sees only that it was submitted.
+EXIT_FORM_VIEWERS = {c.strip().lower() for c in os.environ.get("EXIT_FORM_VIEWERS", "").split(",") if c.strip()}

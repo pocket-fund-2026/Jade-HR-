@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 import email_service
-from config import JWT_SECRET
+from config import EXIT_FORM_VIEWERS, JWT_SECRET
 from auth import get_current_user, my_report_ids, require_permission
 from database import maybe_single_data, supabase
 from workflow_log import record_step
@@ -74,7 +74,23 @@ def _employee_brief(employee_id: str) -> dict:
     return maybe_single_data(resp) or {}
 
 
-def _hydrate(record: dict) -> dict:
+def _redact_interview(interview: dict | None, user: dict | None) -> dict | None:
+    """The exit form is confidential: everyone except the named viewers only learns THAT it was submitted."""
+    if interview is None or _can_read_exit_answers(user):
+        return interview
+    return {"id": interview.get("id"), "submitted_at": interview.get("submitted_at"), "confidential": True}
+
+
+def _can_read_exit_answers(user: dict | None) -> bool:
+    if not user or not EXIT_FORM_VIEWERS:
+        return False
+    code = str(user.get("employee_code") or "").lower()
+    if not code:
+        code = str(_employee_brief(user["id"]).get("employee_code") or "").lower()
+    return code in EXIT_FORM_VIEWERS
+
+
+def _hydrate(record: dict, user: dict | None = None) -> dict:
     items = (
         supabase.table("hr_exit_checklist_items")
         .select("*")
@@ -92,7 +108,8 @@ def _hydrate(record: dict) -> dict:
         **record,
         "employee": employee,
         "checklist": items,
-        "interview": maybe_single_data(interview_resp),
+        "interview": _redact_interview(maybe_single_data(interview_resp), user),
+        "exit_form_submitted": maybe_single_data(interview_resp) is not None,
         "all_completed": bool(items) and all(i["status"] == "completed" for i in items),
     }
 
@@ -188,7 +205,7 @@ def initiate_exit(body: ExitInitiate, user: dict = Depends(require_permission("e
     except Exception:
         pass
 
-    return _hydrate(record)
+    return _hydrate(record, user)
 
 
 def send_signoff_requests(exit_id: str, leaver: dict, last_working_day: str, only: set[str] | None = None) -> int:
@@ -684,7 +701,7 @@ def get_exit_record(exit_id: str, user: dict = Depends(require_permission("exit.
     record = maybe_single_data(resp)
     if not record:
         raise HTTPException(status_code=404, detail="Exit record not found")
-    return _hydrate(record)
+    return _hydrate(record, user)
 
 
 @router.put("/{exit_id}/dates")
@@ -727,7 +744,7 @@ def update_exit_dates(exit_id: str, body: ExitDatesUpdate, user: dict = Depends(
             )
         except Exception:
             pass  # the date change itself is saved; never fail it over a reminder email
-    return _hydrate(resp.data[0])
+    return _hydrate(resp.data[0], user)
 
 
 @router.put("/{exit_id}")
@@ -739,7 +756,7 @@ def update_exit_assets(exit_id: str, body: ExitAssetUpdate, user: dict = Depends
     resp = supabase.table("hr_exit_records").update(updates).eq("id", exit_id).execute()
     if not resp.data:
         raise HTTPException(status_code=404, detail="Exit record not found")
-    return _hydrate(resp.data[0])
+    return _hydrate(resp.data[0], user)
 
 
 @router.put("/{exit_id}/checklist/{item_id}")
@@ -769,7 +786,7 @@ def update_checklist_item(
         basis={"item_id": item_id, "signed_by": body.signed_by},
     )
     record = maybe_single_data(supabase.table("hr_exit_records").select("*").eq("id", exit_id).maybe_single().execute())
-    return _hydrate(record)
+    return _hydrate(record, user)
 
 
 @router.post("/{exit_id}/finalize")
@@ -804,7 +821,7 @@ def finalize_exit(exit_id: str, user: dict = Depends(require_permission("exit.ma
     send_access_revocation_if_new(record["employee_id"], record["last_working_day"], "left")
 
     updated = maybe_single_data(supabase.table("hr_exit_records").select("*").eq("id", exit_id).maybe_single().execute())
-    return _hydrate(updated)
+    return _hydrate(updated, user)
 
 
 def _upsert_interview(exit_id: str, body: ExitInterviewSubmit, submitted_by: str) -> dict:
