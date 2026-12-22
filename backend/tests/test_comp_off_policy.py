@@ -162,7 +162,7 @@ def test_expired_day_cannot_be_granted():
 def test_ordinary_working_day_cannot_be_granted(monkeypatch, employee):
     today = datetime.now(IST).date()
     earned = today - timedelta(days=(today.weekday() - 1) % 7)  # Tuesday
-    monkeypatch.setattr(leave, 'supabase', FakeDB({'hr_employees': employee}))
+    monkeypatch.setattr(leave, 'supabase', FakeDB({'hr_employees': {**employee, 'ot_applicable': False}}))
     monkeypatch.setattr(leave, '_comp_off_holidays', lambda e: {})
     with pytest.raises(HTTPException) as err:
         leave.grant_comp_off(CompOffGrant(employee_id='e1', earned_date=earned, units=1, hours_worked=6), {'id': 'admin'})

@@ -29,7 +29,7 @@ const LEAVE_OUTCOMES = [
   { value: "comp_off", label: "Use my comp-off for this day", hint: "One comp-off credit is used if you have one and the day is allowed." },
 ];
 const PROOF_OPTIONS = [
-  { value: "cctv", label: "CCTV clip", hint: "Attach the clip below" },
+  { value: "cctv", label: "CCTV clip or CCTV screen photo", hint: "The camera date and time must be visible" },
   { value: "selfie", label: "Selfie with location and time", hint: "Attach the photo below" },
   { value: "geotag", label: "Geotag check-in", hint: "We check your check-in for that day" },
 ];
@@ -64,13 +64,13 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
   }, []);
   const tooOld = policy && date < policy.earliest_date;
   const daysLate = policy ? Math.round((new Date(policy.today) - new Date(date)) / 86400000) : 0;
-  const needsDelay = policy && !tooOld && daysLate > (policy.delay_reason_after_days ?? 1);
+  const needsDelay = policy && daysLate > (policy.delay_reason_after_days ?? 1);
   const delayWords = (delayReason.match(/[A-Za-z0-9']+/g) || []).length;
   const minWords = policy?.delay_reason_min_words ?? 8;
 
   // Missed-punch and late disputes need proof (CCTV clip, selfie with location and time, or a geotag check-in).
   // A photo of the attendance register is NOT accepted. Leave / weekly off / other need the reason only.
-  const needsProof = ["missed_clock_in", "missed_clock_out", "both", "late_coming"].includes(issueType) || (issueType === "leave" && leaveOutcome === "worked");
+  const needsProof = ["missed_clock_in", "missed_clock_out", "both", "late_coming"].includes(issueType) || (issueType === "leave" && ["worked", "worked_half"].includes(leaveOutcome));
   const photoOptional = !(needsProof && proofKind === "selfie");
   const reasonChars = reason.trim().length;
   const needsIn = issueType === "missed_clock_in" || issueType === "both" || issueType === "late_coming";
@@ -99,8 +99,8 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
       setError("Please attach the selfie (it must show your location and the time).");
       return;
     }
-    if (needsProof && proofKind === "cctv" && !clips.length) {
-      setError("Please attach the CCTV clip.");
+    if (needsProof && proofKind === "cctv" && !clips.length && !images.length) {
+      setError("Please attach the CCTV clip, or a photo of the CCTV screen.");
       return;
     }
     if (needsDelay && (delayWords < minWords || delayReason.trim().length < 40)) {
@@ -190,11 +190,10 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
               className={`${inputCls} font-nums !w-auto !py-1.5`} />
           </div>
           <p className="text-[11px] text-ink/55 mb-2">For a shift that ran past midnight, choose the day it started.</p>
-          {policy && (tooOld || needsDelay) && (
-            <p className={`text-xs mb-2 rounded-sm px-3 py-2 ${tooOld ? "text-rust-500 bg-rust-50" : "text-ochre-700 bg-ochre-50"}`}>
-              {tooOld
-                ? `This day is more than ${policy.max_age_days} days old, so it may be rejected. Disputes should be raised within ${policy.max_age_days} days.`
-                : `This is ${daysLate} days ago — you'll need to say why it wasn't raised sooner.`}
+          {needsDelay && (
+            <p className="text-xs mb-2 rounded-sm px-3 py-2 text-ochre-700 bg-ochre-50">
+              {`This is ${daysLate} days ago, so you need to say why it wasn't raised sooner (box below).`}
+              {tooOld && ` Disputes should be raised within ${policy.max_age_days} days, so HR may reject it.`}
             </p>
           )}
 
@@ -270,9 +269,14 @@ export default function DisputeModal({ date: initialDate, onClose, onSubmitted, 
                   </label>
                 ))}
               </div>
+              {proofKind === "cctv" && (
+                <p className="text-[11px] text-ink/70 bg-manila/60 rounded-sm px-3 py-2 mb-2">
+                  Play the footage on the CCTV screen, then photograph it or record 10 to 20 seconds with your phone. You and the camera&apos;s date and time must be clearly visible.
+                </p>
+              )}
               <p className="text-[11px] text-rust-500 mb-2">A photo of the attendance register is not accepted as proof.</p>
               <EvidencePicker images={images} setImages={setImages} clips={clips} setClips={setClips}
-                imageLabel={proofKind === "selfie" ? "Take your selfie" : "Attach screenshots of chats or other photos (optional)"} allowCctv={proofKind === "cctv" || proofKind === "selfie"} setError={setError} />
+                imageLabel={proofKind === "selfie" ? "Take your selfie" : proofKind === "cctv" ? "Attach a photo of the CCTV screen" : "Attach screenshots of chats or other photos (optional)"} allowCctv={proofKind === "cctv" || proofKind === "selfie"} setError={setError} />
             </>
           ) : (
             <>

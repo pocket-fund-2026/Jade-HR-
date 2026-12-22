@@ -14,6 +14,7 @@ const CCTV_TYPES = ["video/mp4", "video/quicktime", "video/webm", "video/x-matro
 function readPosition() {
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null);
+    setTimeout(() => resolve(null), 10000); // an unanswered permission prompt must not hold the photo back
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy_m: p.coords.accuracy }),
       () => resolve(null),
@@ -27,7 +28,9 @@ export function EvidencePicker({ images, setImages, clips, setClips, imageLabel 
   const [locating, setLocating] = useState(false);
 
   const addImages = async (fileList) => {
-    const files = Array.from(fileList || []).filter((f) => f.type.startsWith("image/"));
+    const picked = Array.from(fileList || []);
+    const files = picked.filter((f) => f.type.startsWith("image/"));
+    if (files.length < picked.length) setError?.("Only photos can be added here (JPG or PNG). For a PDF or document, take a screenshot of it and add that.");
     if (!files.length) return;
     if (images.length + files.length > MAX_IMAGES) { setError?.(`At most ${MAX_IMAGES} photos`); return; }
     setLocating(true);
@@ -84,7 +87,7 @@ export function EvidencePicker({ images, setImages, clips, setClips, imageLabel 
           {clips.length < MAX_CCTV && (
             <label className="flex items-center gap-2 w-full rounded-sm border border-dashed border-ink/25 bg-manila/40 px-3 py-3 text-sm text-ink/70 cursor-pointer hover:bg-manila/70 transition-colors">
               <Film size={15} className="flex-shrink-0" />
-              <span className="flex-1">Add CCTV footage (optional, video up to 50 MB, only HR can view it)</span>
+              <span className="flex-1">Add CCTV video (up to 50 MB, only HR can view it)</span>
               <input type="file" accept="video/*" className="hidden" onChange={(e) => { addClip(e.target.files?.[0]); e.target.value = ""; }} />
             </label>
           )}

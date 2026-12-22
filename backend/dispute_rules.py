@@ -1,7 +1,7 @@
 """Dispute filing rules decided 2026-12-20 (meeting 19 Dec). Pure functions, unit-tested; routers/disputes.py applies them.
 
 - Every dispute needs a written reason of at least 50 characters.
-- A missed-punch or late dispute needs proof of one of three kinds: a CCTV clip, a selfie showing location and time,
+- A missed-punch or late dispute needs proof of one of three kinds: CCTV (a clip, or a photo of the CCTV screen), a selfie showing location and time,
   or a geotag check-in recorded for that day. A photo of the attendance register is NOT accepted.
 - Leave / weekly-off / other disputes need the reason only.
 - Disputes already pending are never rejected by these rules; they are FLAGGED for HR (flags_for_pending).
@@ -45,8 +45,8 @@ def proof_problem(issue_type: str, proof_kind: str | None, *, has_image: bool, h
     kind = (proof_kind or "").strip().lower()
     if kind not in PROOF_KINDS:
         return "Choose what proof you are giving. " + PROOF_HELP
-    if kind == "cctv" and not has_cctv:
-        return "You chose CCTV proof but attached no CCTV clip. " + PROOF_HELP
+    if kind == "cctv" and not (has_cctv or has_image):
+        return "You chose CCTV proof but attached no CCTV clip or screen photo. " + PROOF_HELP
     if kind == "selfie" and not has_image:
         return "You chose a selfie as proof but attached no photo. " + PROOF_HELP
     if kind == "geotag" and not has_geotag:

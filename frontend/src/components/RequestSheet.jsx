@@ -1,5 +1,5 @@
 import { CheckCircle2, Paperclip, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import MidTruncate from "./MidTruncate.jsx";
 
@@ -200,8 +200,11 @@ export function SuggestChips({ options, value, onPick, label = "Quick fill" }) {
 }
 
 export function ErrorNote({ children }) {
+  const ref = useRef(null);
+  // The Send button stays on screen but this note can be below the fold, so bring it into view.
+  useEffect(() => { ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [children]);
   if (!children) return null;
-  return <p role="alert" className="text-sm text-rust-500 bg-rust-50 border border-rust-500/30 rounded-sm px-3 py-2 mt-4">{children}</p>;
+  return <p ref={ref} role="alert" className="text-sm text-rust-500 bg-rust-50 border border-rust-500/30 rounded-sm px-3 py-2 mt-4">{children}</p>;
 }
 
 export function SubmitRow({ onCancel, busy, label, disabled, form }) {

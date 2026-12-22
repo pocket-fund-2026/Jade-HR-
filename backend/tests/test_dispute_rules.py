@@ -21,7 +21,8 @@ def test_other_disputes_need_the_reason_only(kind):
 
 
 def test_the_chosen_proof_must_actually_exist():
-    assert r.proof_problem("both", "cctv", has_image=True, has_cctv=False, has_geotag=False)
+    assert r.proof_problem("both", "cctv", has_image=False, has_cctv=False, has_geotag=False)
+    assert r.proof_problem("both", "cctv", has_image=True, has_cctv=False, has_geotag=False) is None   # photo of the CCTV screen
     assert r.proof_problem("both", "cctv", has_image=False, has_cctv=True, has_geotag=False) is None
     assert r.proof_problem("both", "selfie", has_image=False, has_cctv=True, has_geotag=True)
     assert r.proof_problem("both", "selfie", has_image=True, has_cctv=False, has_geotag=False) is None

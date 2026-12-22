@@ -407,6 +407,8 @@ def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=400, detail=problem)
     if delay_reason:
         row["delay_reason"] = delay_reason
+    # Check the files before saving anything, so a bad one never leaves a dispute without its evidence.
+    checked = [_validate_attachment(a, user) for a in body.attachments or []]
     try:
         inserted = supabase.table("hr_attendance_disputes").insert(row).execute()
     except Exception as e:
@@ -420,8 +422,8 @@ def create_dispute(body: DisputeCreate, user: dict = Depends(get_current_user)):
             row["reason"] = f"{row['reason']}\n\nReason for delay: {delay_reason}"
         inserted = supabase.table("hr_attendance_disputes").insert(row).execute()
     created = inserted.data[0]
-    if body.attachments:
-        extra = [{"dispute_id": created["id"], **_validate_attachment(a, user)} for a in body.attachments]
+    if checked:
+        extra = [{"dispute_id": created["id"], **a} for a in checked]
         try:
             _check_attachment_room(created["id"], extra)
             supabase.table("hr_dispute_attachments").insert(extra).execute()
