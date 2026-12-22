@@ -112,3 +112,13 @@ def test_pl_ledger_folds_in_manual_adjustment_posted_before_the_period_into_open
     )
     assert ledger["opening"] == baseline["opening"] + 5.0
     assert ledger["closing"] == baseline["closing"] + 5.0
+
+
+def test_listed_employee_pl_starts_at_confirmation_date():
+    from datetime import date
+    import pl_engine
+    info = {"employee_code": "14839", "date_of_joining": "2026-10-16"}
+    assert pl_engine.simulate(info, [], [], date(2026, 12, 22))["balance"] == 0
+    assert pl_engine.simulate({**info, "confirmation_date": "2026-12-22"}, [], [], date(2027, 1, 9))["balance"] == 1
+    assert pl_engine.simulate({**info, "confirmation_date": "2026-12-22"}, [], [], date(2027, 1, 10))["balance"] == 3
+    assert pl_engine.simulate({**info, "employee_code": "1"}, [], [], date(2026, 12, 22))["balance"] == 5

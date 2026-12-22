@@ -52,6 +52,9 @@ NON_LEDGER_CREDITS_FROM = date(2026, 11, 23)
 # the NON_LEDGER_CREDITS_FROM start until HR supplies a real opening balance (crediting years back gave 94 days).
 JOINING_BACKCREDIT_FROM = date(2026, 1, 1)
 LEFT_STATUSES = {"exited", "inactive", "resigned", "terminated", "absconded"}
+# Employee codes whose PL credits START at the confirmation date (owner, 22 Dec 2026): nothing before HR enters it,
+# and nothing back-dated to joining afterwards.
+CREDITS_FROM_CONFIRMATION = {"14839"}  # Ravi Kalyana
 CREDIT_DAY = 10
 MONTHLY_CREDIT = 2.0
 FIRST_MONTH_CUTOFF_DAY = 15
@@ -141,6 +144,8 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
     # USING paid leave (see simulate / is_confirmed). Placeholder joining dates (1900-01-01) are ignored.
     doj = _d(info.get("date_of_joining"))
     if doj is not None and doj.year < 2000:
+        doj = None
+    if info.get("employee_code") in CREDITS_FROM_CONFIRMATION:
         doj = None
     anchor = doj or conf
     if anchor is None:
@@ -289,6 +294,7 @@ def period_ledger(result: dict, period_start: date, period_end: date) -> dict:
 def _info_from(emp: dict | None, prof: dict | None) -> dict:
     emp, prof = emp or {}, prof or {}
     return {
+        "employee_code": emp.get("employee_code"),
         "date_of_joining": emp.get("date_of_joining"),
         "location": emp.get("location"),
         "confirmation_date": prof.get("confirmation_date"),
@@ -353,7 +359,7 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
                                  lambda q: q.eq("leave_type", "paid")):
             if wanted is None or r["employee_id"] in wanted:
                 ctx["ledger"][r["employee_id"]].append(r)
-        emps = {e["id"]: e for e in fetch_all_paged("hr_employees", "id,date_of_joining,location,employee_category", ("id",), lambda q: q)}
+        emps = {e["id"]: e for e in fetch_all_paged("hr_employees", "id,employee_code,date_of_joining,location,employee_category", ("id",), lambda q: q)}
         profs = {p["employee_id"]: p for p in fetch_all_paged(
             "hr_employee_profile", "employee_id,confirmation_date,exit_date,employee_status", ("employee_id",), lambda q: q)}
         for r in fetch_all_paged(
@@ -378,7 +384,7 @@ def load_context(employee_ids: list[str] | None, horizon: date) -> dict:
             for r in supabase.table("hr_leave_ledger").select("employee_id,amount,transaction_type,remarks,entry_date") \
                     .eq("employee_id", eid).eq("leave_type", "paid").execute().data or []:
                 ctx["ledger"][eid].append(r)
-            emp = (supabase.table("hr_employees").select("id,date_of_joining,location,employee_category").eq("id", eid).execute().data or [None])[0]
+            emp = (supabase.table("hr_employees").select("id,employee_code,date_of_joining,location,employee_category").eq("id", eid).execute().data or [None])[0]
             prof = (supabase.table("hr_employee_profile").select("employee_id,confirmation_date,exit_date,employee_status")
                     .eq("employee_id", eid).execute().data or [None])[0]
             ctx["info"][eid] = _info_from(emp, prof)
