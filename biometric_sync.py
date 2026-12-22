@@ -61,6 +61,21 @@ JADE_HR_PASS = os.environ.get("JADE_HR_PASS", "")
 
 LOOKBACK_DAYS = 7
 
+# Kala Ghoda staff re-enrolled under new device numbers after the Botawala 1st floor device stopped (28 Nov 2026);
+# their HRMS records keep the 200xx codes. Device-scoped, because short numbers repeat across other devices.
+CODE_ALIASES = {"201": "20001", "10004": "20002", "1005": "20004", "10012": "20006"}
+ALIAS_SERIALS = {"C26458A457301731", "C2684450831C3B32"}
+
+
+def _apply_aliases(records: list) -> list:
+    out = []
+    for r in records:
+        code = str(r.get("EmployeeCode", "")).strip()
+        if r.get("SerialNumber", "") in ALIAS_SERIALS and code in CODE_ALIASES:
+            r = {**r, "EmployeeCode": CODE_ALIASES[code]}
+        out.append(r)
+    return out
+
 
 # ── AUTH ──────────────────────────────────────────────────────────────────
 
@@ -168,7 +183,7 @@ def main():
 
     print("Fetching SmartOffice punch logs ...")
     try:
-        records = _fetch_punches(from_dt, to_dt)
+        records = _apply_aliases(_fetch_punches(from_dt, to_dt))
     except Exception as e:
         print(f"ERROR fetching from SmartOffice: {e}", file=sys.stderr)
         sys.exit(1)
