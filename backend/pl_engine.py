@@ -5,13 +5,10 @@ credits/adjustments/encashments, "Adjusted in Payslip" debits) and it is
 imported into hr_leave_ledger (leave_type='paid'). From the import's cut-off
 the system continues the ledger itself:
 
-  * +2 PL on the 10th of every month, only for someone who is confirmed
-    (probation = no PL until confirmation_date is entered). Someone newly
-    confirmed after the import (no ledger rows) gets 2 PL for that month if
-    their first eligible date (later of joining / confirmation) is on or
-    before the 15th, otherwise 1; then 2 a month.
-  * People who are not in the imported ledger and were not newly confirmed
-    after it have no PL at all.
+  * +2 PL on the 10th of every month, starting at the confirmation date (nothing
+    before HR enters it, nothing back-dated to joining; 2 in the first month if
+    confirmed on or before the 15th, otherwise 1). Exception: the staff in
+    KEEP_CREDITS_FROM_JOINING keep credits counted from joining.
   * Every approved Paid Leave day after the cut-off is charged one day, in
     date order, against the running balance. A day the balance cannot cover
     (or any day before confirmation) is NOT paid leave: the payslip counts it
@@ -52,9 +49,8 @@ NON_LEDGER_CREDITS_FROM = date(2026, 11, 23)
 # the NON_LEDGER_CREDITS_FROM start until HR supplies a real opening balance (crediting years back gave 94 days).
 JOINING_BACKCREDIT_FROM = date(2026, 1, 1)
 LEFT_STATUSES = {"exited", "inactive", "resigned", "terminated", "absconded"}
-# Employee codes whose PL credits START at the confirmation date (owner, 22 Dec 2026): nothing before HR enters it,
-# and nothing back-dated to joining afterwards.
-CREDITS_FROM_CONFIRMATION = {"14839"}  # Ravi Kalyana
+# Already confirmed when the rule below changed (22 Dec 2026): they keep the credits counted from joining.
+KEEP_CREDITS_FROM_JOINING = {"14745", "14795", "14797", "14802", "14805", "14809", "14812"}
 CREDIT_DAY = 10
 MONTHLY_CREDIT = 2.0
 FIRST_MONTH_CUTOFF_DAY = 15
@@ -140,16 +136,14 @@ def _d(value) -> date | None:
 def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
     """Monthly credits this system adds after the import (see module doc)."""
     conf = _d(info.get("confirmation_date"))
-    # Credits accrue from the JOINING date, not the confirmation date (HR, 16 Dec 2026). Confirmation only gates
-    # USING paid leave (see simulate / is_confirmed). Placeholder joining dates (1900-01-01) are ignored.
+    # PL credits start at the CONFIRMATION date for everyone (owner, 22 Dec 2026): nothing until HR enters it, and
+    # nothing back-dated to joining. The joining date only decides the pre-engine cut-off below.
+    if conf is None:
+        return []
     doj = _d(info.get("date_of_joining"))
     if doj is not None and doj.year < 2000:
         doj = None
-    if info.get("employee_code") in CREDITS_FROM_CONFIRMATION:
-        doj = None
-    anchor = doj or conf
-    if anchor is None:
-        return []
+    anchor = (doj or conf) if info.get("employee_code") in KEEP_CREDITS_FROM_JOINING else conf
     exit_date = _d(info.get("exit_date"))
     if exit_date is None and (info.get("employee_status") or "").strip().lower() in LEFT_STATUSES:
         # Marked as left but HR never entered the exit date (Shafiqe Shaikh, Nuha Dhorajiwala, Dec 2026): without
@@ -157,7 +151,9 @@ def virtual_credits(info: dict, has_ledger: bool, horizon: date) -> list[dict]:
         return []
     out: list[dict] = []
     if has_ledger:
-        first_eligible, first_amount = VIRTUAL_CREDITS_FROM, MONTHLY_CREDIT
+        first_eligible = max(VIRTUAL_CREDITS_FROM, anchor)
+        first_amount = (MONTHLY_CREDIT if first_eligible == VIRTUAL_CREDITS_FROM or first_eligible.day <= FIRST_MONTH_CUTOFF_DAY
+                        else FIRST_MONTH_SHORT_CREDIT)
     else:
         first_eligible = anchor
         first_amount = MONTHLY_CREDIT if first_eligible.day <= FIRST_MONTH_CUTOFF_DAY else FIRST_MONTH_SHORT_CREDIT
