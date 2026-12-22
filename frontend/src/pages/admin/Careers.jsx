@@ -15,7 +15,7 @@ export default function Careers() {
   const load = () => {
     setLoading(true);
     api.get("/api/careers/jobs").then(({ data }) => setJobs(data)).finally(() => setLoading(false));
-    api.get("/api/careers/applications", { params: { status: "New" } })
+    api.get("/api/careers/applications", { params: { status: "New", include_interns: "1" } })
       .then(({ data }) => {
         const counts = {};
         data.forEach((a) => { counts[a.job_id] = (counts[a.job_id] || 0) + 1; });

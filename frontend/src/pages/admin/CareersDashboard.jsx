@@ -144,6 +144,13 @@ export default function CareersDashboard() {
             <StatCard label="Auto-rejected" value={data.byStatus["Auto-Rejected"] || 0} sub="kept, not notified" accent="text-rust-500" />
           </div>
 
+          {data.internships && (
+            <Link to="/admin/careers/internships" className="mb-6 flex flex-wrap items-center justify-between gap-3 bg-paper rounded-sm shadow-card px-4 py-3 text-sm text-ink hover:bg-manila/30">
+              <span><strong>Internships (JADE Praxis Program):</strong> {data.internships.total} students, {data.internships.new_count} new, {data.internships.priority} meet all the criteria. Not counted in the numbers above.</span>
+              <span className="text-xs font-semibold text-jade-700">Open Internships</span>
+            </Link>
+          )}
+
           <InterviewLoad />
 
           <div className="grid lg:grid-cols-2 gap-5 mb-5">

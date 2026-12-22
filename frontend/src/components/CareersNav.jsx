@@ -8,12 +8,12 @@ const MAIN = [
   { to: "/admin/careers/dashboard", label: "Dashboard" },
   { to: "/admin/careers/applicants", label: "Applicants" },
   { to: "/admin/careers/pipeline", label: "Pipeline" },
+  { to: "/admin/careers/internships", label: "Internships" },
   { to: "/admin/careers/inbox", label: "Inbox" },
   { to: "/admin/careers/slots", label: "Interviews" },
 ];
 const MORE = [
   { to: "/admin/careers", label: "Job Postings", end: true },
-  { to: "/admin/careers/internships", label: "Internships" },
   { to: "/admin/careers/schools", label: "Schools" },
   { to: "/admin/careers/screening", label: "Screening Rules" },
   { to: "/admin/careers/auto-reject", label: "Auto-reject Rules" },

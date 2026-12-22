@@ -129,6 +129,7 @@ def list_applications(
     include_auto_rejected: str | None = Query(None),
     include_rejected: str | None = Query(None),
     flag: str | None = Query(None),
+    include_interns: str | None = Query(None),
     user: dict = _gate,
 ):
     params = {
@@ -141,6 +142,7 @@ def list_applications(
             "include_auto_rejected": include_auto_rejected,
             "include_rejected": include_rejected,
             "flag": flag,
+            "include_interns": include_interns,
         }.items()
         if v
     }
@@ -209,6 +211,13 @@ def update_application(application_id: int, body: dict = Body(...), user: dict =
 
 
 # ---------- Notes, interviews, history ----------
+@router.post("/applications/{application_id}/move")
+def move_application(application_id: int, body: dict = Body(...), user: dict = _gate):
+    """Correct a misfiled person: {"to": "internships"} or {"job_id": 12}. Status and history are kept."""
+    payload = {"to": "internships"} if body.get("to") == "internships" else {"job_id": body.get("job_id")}
+    return _proxy("POST", f"/api/admin/applications/{application_id}/move", user=user, json=payload)
+
+
 @router.post("/applications/{application_id}/notes")
 def add_note(application_id: int, body: dict = Body(...), user: dict = _gate):
     return _proxy("POST", f"/api/admin/applications/{application_id}/notes", user=user, json=body)
@@ -253,7 +262,7 @@ def inbox_list(q: str = "", matched: str = "", user: dict = _gate):
 
 @router.get("/internships")
 def internships_list(user: dict = _gate):
-    """Intern applicants (private Internship pool + any intern-titled role) with the email they came from."""
+    """Intern applicants (JADE Praxis Program): from the page form and from careers@, kept apart from job applicants."""
     return _proxy("GET", "/api/admin/internships", user=user)
 
 

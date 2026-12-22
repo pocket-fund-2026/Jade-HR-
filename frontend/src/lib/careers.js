@@ -6,6 +6,9 @@ export const CAREERS_SITE_URL = "https://jade-careers.vercel.app";
 // Applicant statuses, in pipeline order. Auto-Rejected is set only by the screening rules.
 export const APPLICANT_STATUSES = ["New", "Assignment Submitted", "Shortlisted", "Interviewing", "Offered", "Offer Accepted", "Hired", "Rejected", "Auto-Rejected"];
 export const VERDICT_LABEL = { shortlist: "Strong fit", review: "Review", reject: "Fails brief" };
+// Interns (JADE Praxis Program): the criteria sort and annotate, they never reject.
+export const INTERN_VERDICT_LABEL = { shortlist: "Meets criteria", review: "Needs a look" };
+export const PRAXIS_TRACKS = ["Fashion design and styling", "Marketing", "Arts and textiles"];
 export const INTERVIEW_STATUSES = ["Scheduled", "Completed", "Cancelled", "No-show"];
 export const INTERVIEW_MODES = ["In person", "Video call", "Phone"];
 export const RECOMMENDATIONS = ["Strong hire", "Hire", "Hold", "No hire"];
@@ -26,7 +29,9 @@ export function formatDateTime(d) {
 
 export function downloadCsv(filename, rows) {
   const esc = (v) => {
-    const s = v == null ? "" : String(v);
+    let s = v == null ? "" : String(v);
+    // Applicants type these values: a leading = + - @ must not run as a spreadsheet formula (phone numbers are left alone).
+    if (/^[=@\t\r]/.test(s) || /^[+-](?![\d\s().-]*$)/.test(s)) s = `'${s}`;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const csv = rows.map((r) => r.map(esc).join(",")).join("\n");

@@ -11,7 +11,7 @@ import { DispatchCard, FlagsCard, Round2Card } from "../../components/CareersRec
 import RejectDialog from "../../components/RejectDialog.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
-import { APPLICANT_STATUSES, CAREERS_SITE_URL, VERDICT_LABEL, isValidPhone } from "../../lib/careers.js";
+import { APPLICANT_STATUSES, CAREERS_SITE_URL, INTERN_VERDICT_LABEL, VERDICT_LABEL, isValidPhone } from "../../lib/careers.js";
 import { formatFullDate } from "../../lib/format.js";
 
 const STATUS_OPTIONS = APPLICANT_STATUSES;
@@ -23,6 +23,34 @@ function Field({ label, value }) {
       <p className="text-[11px] font-semibold text-ink/50">{label}</p>
       <p className="text-sm text-ink mt-0.5">{value}</p>
     </div>
+  );
+}
+
+// Puts a misfiled person in the right place: into Internships, or out of it to a role.
+function MoveApplicant({ id, isIntern, onMoved }) {
+  const [jobs, setJobs] = useState(null);
+  const [error, setError] = useState("");
+  const move = async (body) => {
+    setError("");
+    try { await api.post(`/api/careers/applications/${id}/move`, body); setJobs(null); await onMoved(); }
+    catch (e) { setError(e.response?.data?.detail || "Could not move this person."); }
+  };
+  const start = () => {
+    if (!isIntern) { if (window.confirm("Move this person to Internships? They leave the job applicants list. No email is sent.")) move({ to: "internships" }); return; }
+    api.get("/api/careers/jobs").then(({ data }) => setJobs(data.filter((j) => j.is_active && j.employment_type !== "Internship"))).catch(() => setError("Could not load the roles."));
+  };
+  return (
+    <span className="ml-2 inline-flex items-center gap-2">
+      {jobs ? (
+        <select aria-label="Move to a role" defaultValue="" onChange={(e) => e.target.value && move({ job_id: Number(e.target.value) })} className="rounded-sm border border-ink/15 bg-paper px-2 py-1 text-xs">
+          <option value="">Choose the role</option>
+          {jobs.map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}
+        </select>
+      ) : (
+        <button type="button" onClick={start} className="text-xs text-jade-700 font-semibold hover:underline">{isIntern ? "Move to a job role" : "Move to Internships"}</button>
+      )}
+      {error && <span className="text-xs text-rust-500">{error}</span>}
+    </span>
   );
 }
 
@@ -60,6 +88,7 @@ export default function CareersApplicantDetail() {
   const { application: a, job, submission, answers, notes = [], interviews = [], events = [], emails = [], inbox = [], suggestion = null, round2 = null } = data;
 
   const isAccepted = ["Offered", "Offer Accepted", "Hired"].includes(a.status);
+  const isIntern = job?.employment_type === "Internship";
   const isRejected = a.status === "Rejected";
 
   return (
@@ -74,7 +103,7 @@ export default function CareersApplicantDetail() {
             <h2 className="font-display text-2xl text-ink">{a.full_name}</h2>
             <StampBadge status={a.status?.toLowerCase()}>{a.status}</StampBadge>
           </div>
-          <p className="text-sm text-ink/70 mt-0.5">Applied for {job?.title}</p>
+          <p className="text-sm text-ink/70 mt-0.5">{isIntern ? "Internship applicant, JADE Praxis Program" : `Applied for ${job?.title}`} <MoveApplicant id={id} isIntern={isIntern} onMoved={load} /></p>
         </div>
         <div>
           <label htmlFor="applicant_status" className="block text-[11px] font-semibold text-ink/60 mb-1">Status</label>
@@ -120,8 +149,8 @@ export default function CareersApplicantDetail() {
       {a.screen_verdict && (
         <div className="bg-paper rounded-sm shadow-card p-6 mb-5">
           <div className="flex items-center gap-2.5 mb-1">
-            <p className="text-[11px] font-semibold text-ink/50">Auto-Screening</p>
-            <StampBadge status={a.screen_verdict}>{VERDICT_LABEL[a.screen_verdict] || a.screen_verdict}</StampBadge>
+            <p className="text-[11px] font-semibold text-ink/50">{isIntern ? "Praxis criteria (guidance only)" : "Auto-Screening"}</p>
+            <StampBadge status={a.screen_verdict}>{(isIntern ? INTERN_VERDICT_LABEL : VERDICT_LABEL)[a.screen_verdict] || a.screen_verdict}</StampBadge>
           </div>
           <p className="text-sm text-ink">{a.screen_reasons}</p>
           {a.status === "Auto-Rejected" && (
@@ -190,6 +219,10 @@ export default function CareersApplicantDetail() {
         <Field label="Reason to Leave Last Organisation" value={a.reason_to_leave} />
         <Field label="Education" value={a.education} />
         <Field label="Course" value={a.course} />
+        <Field label="Track" value={a.intern_track} />
+        <Field label="Looking For" value={a.intern_type} />
+        <Field label="Available From" value={a.intern_from} />
+        <Field label="Length" value={a.intern_duration} />
         <Field label="Study Stage" value={a.study_stage} />
         <Field label="Source" value={a.source} />
         <Field label="Applied On" value={formatFullDate(a.created_at)} />

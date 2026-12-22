@@ -265,6 +265,7 @@ export default function CareersApplicants() {
         <div>
           <h2 className="font-display text-2xl text-ink">Careers — Applicants</h2>
           <p className="text-xs text-ink/70 font-nums mt-0.5">All applications submitted on the JADE Careers site</p>
+          <p className="text-xs text-ink/70 mt-0.5">Interns are kept separately under <Link to="/admin/careers/internships" className="text-jade-700 font-semibold hover:underline">Internships</Link>. They appear here only when you search for a name.</p>
         </div>
         <button
           type="button"
