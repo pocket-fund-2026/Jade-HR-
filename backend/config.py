@@ -48,11 +48,14 @@ SERIAL_TO_LOCATION = {
     "C2625841D724172A": "Ahmedabad",
     # Second Pedder Road device (live from 20 Nov 2026): every known employee on it is Pedder Road staff.
     "JJA1262400582": "Pedder Road, Mumbai",
+    # Kala Ghoda store ("Botawal Ground flr" in SmartOffice, live from 8 Dec 2026).
+    "C26458A457301731": "Kala Ghoda, Mumbai",
 }
 
 # Devices whose punches are only taken for people already on the roster: an unknown code on them is ignored,
 # never auto-created (JJA1262400582 also carries ~19 codes, 200xx, that are not in jade-hr).
-NO_AUTO_PROVISION_SERIALS = {"JJA1262400582"}
+# C26458A457301731 (Kala Ghoda) likewise carries many codes that are not in jade-hr.
+NO_AUTO_PROVISION_SERIALS = {"JJA1262400582", "C26458A457301731"}
 
 # Kolkata's team was removed from jade-hr on 2026-07-11 — its device serial
 # must never ingest punches again (auto-provisioning would silently recreate
