@@ -117,11 +117,9 @@ def test_compassionate_leave_uses_pl_balance_so_no_balance_is_absent():
 
 def test_confirmed_27_nov_not_in_sheet_gets_policy_pl():
     """Hardik Chheda 14745: joined 29 Jun 2026, confirmed 27 Nov 2026, not in HR's ledger sheet."""
-    h = {"employee_code": "14745", "confirmation_date": "2026-11-27", "date_of_joining": "2026-06-29", "location": "Madhu Estate, Mumbai"}
-    sim = pe.simulate(h, [], [], date(2026, 12, 9))
-    # confirmed before the 22 Dec rule change, so still credited from joining (29 Jun after the 15th = 1 day, then 2 a month Jul..Nov)
-    assert sim["balance"] == 11.0
-    assert pe.simulate(h, [], [], date(2026, 12, 10))["balance"] == 13.0               # + 2 on 10 Dec
+    h = {"confirmation_date": "2026-11-27", "date_of_joining": "2026-06-29", "location": "Madhu Estate, Mumbai"}
+    assert pe.simulate(h, [], [], date(2026, 12, 9))["balance"] == 1.0     # 27 Nov, after the 15th
+    assert pe.simulate(h, [], [], date(2026, 12, 10))["balance"] == 3.0    # + 2 on 10 Dec
 
 
 class _Boom:
