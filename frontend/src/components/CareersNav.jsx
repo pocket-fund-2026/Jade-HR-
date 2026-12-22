@@ -14,6 +14,7 @@ const MAIN = [
 const MORE = [
   { to: "/admin/careers", label: "Job Postings", end: true },
   { to: "/admin/careers/internships", label: "Internships" },
+  { to: "/admin/careers/schools", label: "Schools" },
   { to: "/admin/careers/screening", label: "Screening Rules" },
   { to: "/admin/careers/auto-reject", label: "Auto-reject Rules" },
   { to: "/admin/careers/agents", label: "Agents" },

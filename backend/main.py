@@ -14,7 +14,7 @@ from routers import deduction_overrides as deduction_overrides_router
 from routers import (
     tds_admin,
     attendance_register,
-    absence, arrears, auth, biometric, careers, careers_recruitment, clocks, comp_off, confirmations, data_readiness, disputes, email_log, employee_profile, help_media, org_chart,
+    absence, arrears, auth, biometric, careers, careers_recruitment, careers_schools, clocks, comp_off, confirmations, data_readiness, disputes, email_log, employee_profile, help_media, org_chart,
     employees,
     exit_procedure, hr_tasks_report, absconding, my_updates,
     celebrations, holidays, hr_actions, hr_tasks, invoice_reconciliation, invoices, late_policy, leave, leave_ledger, leave_reminders, letters, offers, loans, intern_ledger, dept_head, market_visits, new_joiner_email, nimit_requests, problems, onboarding,
@@ -120,6 +120,7 @@ app.include_router(hr_tasks.router)
 app.include_router(hr_tasks_report.router)
 app.include_router(careers.router)
 app.include_router(careers_recruitment.router)
+app.include_router(careers_schools.router)
 app.include_router(clocks.router)
 app.include_router(leave_reminders.router)
 app.include_router(hr_actions.router)

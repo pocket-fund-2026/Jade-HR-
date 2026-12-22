@@ -187,6 +187,7 @@ const CareersDashboard = lazyWithReload(() => import("./pages/admin/CareersDashb
 const CareersPipeline = lazyWithReload(() => import("./pages/admin/CareersPipeline.jsx"));
 const CareersScreening = lazyWithReload(() => import("./pages/admin/CareersScreening.jsx"));
 const CareersInbox = lazyWithReload(() => import("./pages/admin/CareersInbox.jsx"));
+const CareersSchools = lazyWithReload(() => import("./pages/admin/CareersSchools.jsx"));
 const CareersInternships = lazyWithReload(() => import("./pages/admin/CareersInternships.jsx"));
 const CareersSlots = lazyWithReload(() => import("./pages/admin/CareersSlots.jsx"));
 const CareersRules = lazyWithReload(() => import("./pages/admin/CareersRules.jsx"));
@@ -399,6 +400,7 @@ export default function App() {
             <Route path="careers/:id/edit" element={<RequirePermission anyOf={["careers.manage"]}><CareersJobForm /></RequirePermission>} />
             <Route path="careers/dashboard" element={<RequirePermission anyOf={["careers.manage"]}><CareersDashboard /></RequirePermission>} />
             <Route path="careers/pipeline" element={<RequirePermission anyOf={["careers.manage"]}><CareersPipeline /></RequirePermission>} />
+            <Route path="careers/schools" element={<RequirePermission anyOf={["careers.manage"]}><CareersSchools /></RequirePermission>} />
             <Route path="careers/internships" element={<RequirePermission anyOf={["careers.manage"]}><CareersInternships /></RequirePermission>} />
             <Route path="careers/slots" element={<RequirePermission anyOf={["careers.manage"]}><CareersSlots /></RequirePermission>} />
             <Route path="careers/agents" element={<RequirePermission anyOf={["careers.manage"]}><CareersAgents /></RequirePermission>} />

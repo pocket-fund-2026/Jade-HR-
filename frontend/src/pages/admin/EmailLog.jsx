@@ -17,6 +17,7 @@ const KIND_LABELS = {
   late_digest: "Late digest", clocks_digest: "HR clocks digest", absence_submitted: "Work absence",
   absence_resolved: "Work absence decision", onboarding_submitted: "Onboarding form", loan_submitted: "Loan request",
   loan_resolved: "Loan decision", salary_hold: "Salary hold", exit_initiated: "Exit started", letter: "Letter",
+  school_outreach: "School outreach", school_outreach_test: "School outreach test",
   test: "Test email", general: "Other",
 };
 
