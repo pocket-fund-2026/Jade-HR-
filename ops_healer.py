@@ -33,7 +33,7 @@ DB_ENV = "/etc/hr-ha-monitor.env"   # holds SUPA_DB_URL (the file name is histor
 SYNC_ENV = "/etc/jade-hr-sync.env"
 SO_HOST, SO_PORT = "122.179.138.219", 92
 BRIDGE_LOG = "/root/.hermes/whatsapp/bridge.log"
-ALERT_GAP_S = 15 * 60    # never more than one alert per 15 min
+DIGEST_HOUR_IST = 9      # one healer mail a day at most: everything since the last one, from 09:00 IST
 
 
 def read_env(path):
@@ -272,13 +272,24 @@ def decide(state, p, now, dry=False, backfill=backfill_attendance):
     if p.get("seqs"):
         msgs.append(f"Fixed {p['seqs']} stale reference counter(s) on Supabase (invoices / onboarding forms would have failed with a duplicate reference).")
 
-    # rate limit: batch everything into one message, at most one per ALERT_GAP_S; hold (don't drop) otherwise
-    pending = s.get("held", []) + msgs
-    if pending and now - s.get("alert_ts", 0) >= ALERT_GAP_S:
-        s["held"], s["alert_ts"] = [], now
-        return s, pending, acts
-    s["held"] = pending
-    return s, [], acts
+    return s, msgs, acts
+
+
+def digest(state, msgs, now):
+    """Hold alert lines and release them once a day. A repeating line is shown once, latest wording, with a count."""
+    s = dict(state)
+    held = {}
+    for item in s.get("held", []) + [[m, 1] for m in msgs]:
+        text, n = item if isinstance(item, list) else (item, 1)
+        key = text[:30]
+        held[key] = [text, n + (held.pop(key)[1] if key in held else 0)]   # pop: newest goes last
+    s["held"] = list(held.values())
+    at = datetime.fromtimestamp(now, IST)
+    if not s["held"] or at.hour < DIGEST_HOUR_IST or s.get("digest_day") == at.date().isoformat():
+        return s, []
+    lines = [t if n == 1 else f"{t}\n(happened {n} times since the last summary; this is the latest)" for t, n in s["held"]]
+    s["held"], s["digest_day"] = [], at.date().isoformat()
+    return s, lines
 
 
 def main():
@@ -291,10 +302,12 @@ def main():
         state = json.load(open(STATE))
     except (OSError, ValueError):
         state = {}
-    state, alerts_out, acts = decide(state, p, time.time(), dry)
+    now = time.time()
+    state, new_lines, acts = decide(state, p, now, dry)
+    state, alerts_out = digest(state, new_lines, now)
     if alerts_out:
         from hrpipe import alerts
-        alerts.send("HR ops healer", "\n\n".join(alerts_out), dry_run=dry)
+        alerts.send("HR ops healer: daily summary", "\n\n".join(alerts_out), dry_run=dry)
     if not dry:
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
         json.dump(state, open(STATE, "w"))

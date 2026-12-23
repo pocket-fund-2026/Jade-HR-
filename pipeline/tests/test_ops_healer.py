@@ -33,13 +33,19 @@ class Healer(unittest.TestCase):
         s, m, _ = o.decide(s, probes(), 300_000, True, BF)
         self.assertTrue(any("Bills are working again" in x for x in m))
 
-    def test_alerts_are_batched_and_rate_limited(self):
-        s, m, _ = o.decide({"seen": True, "alert_ts": 0}, probes(so={"up": False}, bridge={"logged_out": True}), 100_000, True, BF)
-        self.assertEqual(len(m), 2)                                    # one message carries both
-        s, m, _ = o.decide(s, probes(so={"up": False}, bridge={"logged_out": True}, bills={"api": False, "bridge": True, "stuck": 0}), 100_100, True, BF)
-        self.assertEqual(m, [])                                        # held, not sent, inside 15 min
-        s, m, _ = o.decide(s, probes(so={"up": False}, bridge={"logged_out": True}, bills={"api": False, "bridge": True, "stuck": 0}), 100_000 + 1000, True, BF)
-        self.assertEqual(len(m), 1)                                    # released after the gap
+    def test_one_summary_a_day_with_repeats_collapsed(self):
+        nine = 100_000                                                   # 09:16 IST
+        st, out = o.digest({}, ["server down", "WhatsApp out"], nine)
+        self.assertEqual(len(out), 2)
+        st, out = o.digest(st, ["server down"], nine + 600)
+        self.assertEqual(out, [])                                        # already sent today
+        st, out = o.digest(st, ["server down"], nine + 1200)
+        self.assertEqual(out, [])
+        st, out = o.digest(st, [], nine + 86_400 - 3600)
+        self.assertEqual(out, [])                                        # next day, before 09:00
+        st, out = o.digest(st, [], nine + 86_400)
+        self.assertEqual(len(out), 1)
+        self.assertIn("2 times", out[0])
 
 
 class Sequences(unittest.TestCase):
