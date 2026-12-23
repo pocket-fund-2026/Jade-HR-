@@ -211,7 +211,8 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
         )}
         {leaveType === "paid" && days > 0 && left != null && days > left && (
           <p className="text-xs text-ink/75 mb-1">
-            You can still send this. If it is approved, any day your Paid Leave balance does not cover is unpaid leave.
+            You can still apply. If approved, {Math.floor(left)} day{Math.floor(left) === 1 ? "" : "s"} will come from your Paid Leave
+            and salary will be deducted for the other {days - Math.floor(left)}.
           </p>
         )}
         {cutoff && <p className="text-[11px] text-ink/55 mb-5">{cutoffHint(cutoff)}</p>}
