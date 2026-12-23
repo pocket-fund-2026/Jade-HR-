@@ -305,7 +305,7 @@ export default function CareersApplicantDetail() {
         </div>
       )}
 
-      <div className="bg-paper rounded-sm shadow-card p-6">
+      {(!isIntern || submission) && <div className="bg-paper rounded-sm shadow-card p-6">
         <p className="text-[11px] font-semibold text-ink/50 mb-2">Assignment submission</p>
         {!submission ? (
           <p className="text-sm text-ink/70">No submission yet.</p>
@@ -327,7 +327,7 @@ export default function CareersApplicantDetail() {
             <p className="text-xs text-ink/50 font-nums mt-3">Submitted {formatFullDate(submission.submitted_at)}</p>
           </>
         )}
-      </div>
+      </div>}
       </div>
 
       <aside>
