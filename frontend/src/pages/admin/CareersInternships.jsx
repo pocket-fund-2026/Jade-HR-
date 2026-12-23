@@ -6,7 +6,7 @@ import EmptyState from "../../components/EmptyState.jsx";
 import CareersNav from "../../components/CareersNav.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
-import { CAREERS_SITE_URL, INTERN_VERDICT_LABEL, PRAXIS_TRACKS, downloadCsv } from "../../lib/careers.js";
+import { CAREERS_SITE_URL, INTERN_VERDICT_LABEL, OLD_TRACK_NAMES, PRAXIS_TRACKS, downloadCsv } from "../../lib/careers.js";
 
 const INPUT = "border border-ink/15 rounded-sm px-2 py-1.5 text-sm bg-paper";
 // careers rows carry SQLite UTC stamps ("YYYY-MM-DD HH:MM:SS") or ISO strings.
@@ -64,7 +64,7 @@ export default function CareersInternships() {
     const term = q.trim().toLowerCase();
     return (data?.applicants || []).filter((a) =>
       (f.from === "all" || (f.from === "form") === isForm(a))
-      && (!f.track || (f.track === "none" ? !a.intern_track : a.intern_track === f.track))
+      && (!f.track || (f.track === "none" ? !a.intern_track : (OLD_TRACK_NAMES[a.intern_track] || a.intern_track) === f.track))
       && (!f.fit || a.screen_verdict === f.fit)
       && (f.status === "all" || a.status === f.status)
       && (!term || `${a.full_name} ${a.email} ${a.phone} ${a.city} ${a.education} ${a.course} ${a.mail_subject}`.toLowerCase().includes(term)));
@@ -137,7 +137,7 @@ export default function CareersInternships() {
               <tr key={a.id} className="hover:bg-manila/30">
                 <td className="px-3 py-2 text-xs"><Link className="text-sm text-jade-700 font-semibold hover:underline" to={`/admin/careers/applicants/${a.id}`}>{a.full_name}</Link>{a.dup_of ? <span className="ml-1.5 text-[11px] text-ochre-700">applied twice</span> : null}<p><MidTruncate text={a.email} tail={14} /></p><p className="text-ink/60">{a.phone}{a.city ? ` · ${a.city}` : ""}</p></td>
                 <td className="px-3 py-2 text-xs whitespace-nowrap"><p className="font-semibold text-ink">{isForm(a) ? "Page form" : "Email"}</p><p className="text-ink/50">{when(a.mail_date || a.created_at)}</p>{!isForm(a) && a.mail_subject && <p className="text-ink/60 truncate max-w-[11rem]" title={a.mail_subject}>{a.mail_subject}</p>}</td>
-                <td className="px-3 py-2 text-xs"><p>{a.intern_track || <span className="text-ink/40">Not known</span>}</p>{a.intern_type === "Graduation project" && <p className="text-ink/50">Graduation project</p>}</td>
+                <td className="px-3 py-2 text-xs"><p>{OLD_TRACK_NAMES[a.intern_track] || a.intern_track || <span className="text-ink/40">Not known</span>}</p>{a.intern_type === "Graduation project" && <p className="text-ink/50">Graduation project</p>}</td>
                 <td className="px-3 py-2 text-xs">{[a.education, a.course, a.study_stage].filter(Boolean).join(" · ") || <span className="text-ink/40">Not given</span>}</td>
                 <td className="px-3 py-2 text-xs">{a.intern_from || a.intern_duration ? <>{month(a.intern_from)}<p className="text-ink/50">{a.intern_duration}</p></> : <span className="text-ink/40">Not given</span>}</td>
                 <td className="px-3 py-2 text-xs max-w-[15rem]">{a.screen_verdict && <StampBadge status={a.screen_verdict}>{INTERN_VERDICT_LABEL[a.screen_verdict] || "Needs a look"}</StampBadge>}<p className="text-ink/60 mt-1">{a.screen_reasons}</p></td>

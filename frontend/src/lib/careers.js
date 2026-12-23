@@ -8,7 +8,10 @@ export const APPLICANT_STATUSES = ["New", "Assignment Submitted", "Shortlisted",
 export const VERDICT_LABEL = { shortlist: "Strong fit", review: "Review", reject: "Fails brief" };
 // Interns (JADE Praxis Program): the criteria sort and annotate, they never reject.
 export const INTERN_VERDICT_LABEL = { shortlist: "Meets criteria", review: "Needs a look" };
-export const PRAXIS_TRACKS = ["Fashion design and styling", "Marketing", "Arts and textiles"];
+// "Arts and textiles" is no longer offered on the page; it stays here so earlier applicants can still be filtered.
+export const PRAXIS_TRACKS = ["Fashion Designing", "Fashion Communication", "Graphic Design & Visual Art", "Marketing", "Arts and textiles"];
+// Names a track was saved under before 23 Dec 2026.
+export const OLD_TRACK_NAMES = { "Fashion design and styling": "Fashion Designing" };
 export const INTERVIEW_STATUSES = ["Scheduled", "Completed", "Cancelled", "No-show"];
 export const INTERVIEW_MODES = ["In person", "Video call", "Phone"];
 export const RECOMMENDATIONS = ["Strong hire", "Hire", "Hold", "No hire"];
