@@ -124,17 +124,19 @@ MIDNIGHT_TAIL_CUTOFF = time(6, 0)
 # though the day is a holiday (HR, 19 Nov 2026: 25 Sep 2026).
 COMP_OFF_EXCLUDED_DATES = {date(2026, 9, 25)}
 
-# Late-night comp-off (HR 25 Nov 2026 at 12:30 AM; owner moved it to ANY clock-out past 12 AM on 20 Dec 2026): corporate staff whose shift runs to 12:30 AM or
-# later (the real clock-out lands in the next calendar day's punch bucket) earn 1 day of Comp-Off,
-# credited to the day the shift STARTED. Work that ends between midnight and 12:30 AM earns only
-# the later next-day arrival time.
-MIDNIGHT_COMP_OFF_AFTER = time(0, 0)   # owner 2026-12-20: ANY clock-out past midnight earns the day (was 12:30 AM)
-MIDNIGHT_COMP_OFF_OLD_AFTER = time(0, 30)
-MIDNIGHT_COMP_OFF_NEW_RULE_FROM = date(2026, 12, 20)   # days before this keep the 12:30 AM cutoff so nothing is credited retroactively
+# Late-night comp-off (owner, 23 Dec 2026, confirming HR's 25 Nov 2026 rule): corporate staff whose shift runs to
+# 12:30 AM or later (the real clock-out lands in the next calendar day's punch bucket) earn 1 day of Comp-Off,
+# credited to the day the shift STARTED. Work that ends between midnight and 12:30 AM earns only the later next-day
+# arrival time. (From 20 to 23 Dec 2026 the cutoff was briefly midnight.)
+MIDNIGHT_COMP_OFF_AFTER = time(0, 30)
+# A corrected day can carry a "next day" clock-out typed by hand. A finish at noon or later the next day is a typing
+# slip (11:22 PM ticked as "next day" read as a 36-hour shift), never a late night, so it earns nothing.
+MIDNIGHT_COMP_OFF_LATEST = time(12, 0)
 
 
-def _midnight_cutoff_for(d: date) -> time:
-    return MIDNIGHT_COMP_OFF_AFTER if d >= MIDNIGHT_COMP_OFF_NEW_RULE_FROM else MIDNIGHT_COMP_OFF_OLD_AFTER
+def _late_night_earns_comp_off(clock_out: time | None) -> bool:
+    return clock_out is not None and MIDNIGHT_COMP_OFF_AFTER <= clock_out < MIDNIGHT_COMP_OFF_LATEST
+
 
 # Non-OT employees on this time slot have a shortened Saturday. OT-eligible
 # employees work their usual assigned shift on Saturdays as on weekdays.
@@ -1094,8 +1096,8 @@ def compute_daily_attendance(
                     and row["last_out"][:10] > row["first_in"][:10]:
                 row["last_out_next_day"] = True
                 out_t = datetime.fromisoformat(row["last_out"]).astimezone(IST).time()
-                if is_corporate and out_t >= _midnight_cutoff_for(d) and d not in COMP_OFF_EXCLUDED_DATES:
-                    # Same credit a biometric punch past 12 AM earns (approved night shift).
+                if is_corporate and _late_night_earns_comp_off(out_t) and d not in COMP_OFF_EXCLUDED_DATES:
+                    # Same credit a biometric punch at/after 12:30 AM earns (approved night shift).
                     row["midnight_comp_off"] = True
                     row["midnight_comp_off_clock_out"] = out_t.isoformat()
             if override.get("last_out_from_reason"):
@@ -1353,7 +1355,7 @@ def compute_daily_attendance(
                     (p.astimezone(IST).time() for p in tail_punches if p.astimezone(IST).time() < MIDNIGHT_TAIL_CUTOFF),
                     default=None,
                 )
-                if (is_corporate and clock_out is not None and clock_out >= _midnight_cutoff_for(d) and d not in COMP_OFF_EXCLUDED_DATES
+                if (is_corporate and _late_night_earns_comp_off(clock_out) and d not in COMP_OFF_EXCLUDED_DATES
                         and not _comp_off_blocked_by_ot(d, ot_eligible)):
                     row["midnight_comp_off"] = True
                     row["midnight_comp_off_clock_out"] = clock_out.isoformat()

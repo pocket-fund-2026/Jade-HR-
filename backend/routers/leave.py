@@ -364,7 +364,9 @@ def _pl_accrued_to_date(date_of_joining: str | None, today: date, year: int) -> 
 
 
 def _comp_off_available(employee_id: str, usable_on: date | None = None) -> float:
-    today_iso = max(datetime.now(IST).date(), usable_on or datetime.now(IST).date()).isoformat()
+    # Validity is judged on the day being taken: a day off inside the 120 days still counts when it is filed or
+    # approved after the credit's expiry date.
+    today_iso = (usable_on or datetime.now(IST).date()).isoformat()
     resp = (
         supabase.table("hr_comp_off_ledger")
         .select("units")
@@ -379,7 +381,9 @@ def _comp_off_available(employee_id: str, usable_on: date | None = None) -> floa
 def _consume_comp_off(employee_id: str, days_needed: float, leave_request_id: str, usable_on: date | None = None) -> bool:
     """FIFO by expiry date. Returns False (consuming nothing) if the balance
     isn't actually there any more — caller must not approve in that case."""
-    today_iso = max(datetime.now(IST).date(), usable_on or datetime.now(IST).date()).isoformat()
+    # Validity is judged on the day being taken: a day off inside the 120 days still counts when it is filed or
+    # approved after the credit's expiry date.
+    today_iso = (usable_on or datetime.now(IST).date()).isoformat()
     resp = (
         supabase.table("hr_comp_off_ledger")
         .select("id,units")
@@ -667,18 +671,10 @@ def create_leave_request(body: LeaveRequestCreate, user: dict = Depends(get_curr
             raise HTTPException(status_code=400, detail="You already have a leave request covering that date")
         requested_days = 0.5
 
-    if body.leave_type == "paid":
-        doj = target.get("date_of_joining")
-        if doj and (date.today() - date.fromisoformat(doj)).days < PL_PROBATION_DAYS:
-            raise HTTPException(
-                status_code=400,
-                detail="Paid Leave is available after 3 months from date of joining",
-            )
-        if pl_engine.engine_active() and not pl_engine.is_confirmed(target["id"]):
-            raise HTTPException(status_code=400, detail="Paid Leave is available only after your confirmation date is recorded")
-        remaining = paid_leave_balance_as_of(target, date.today())
-        if requested_days > remaining:
-            raise HTTPException(status_code=400, detail=f"Not enough Paid Leave balance — {remaining} day(s) remaining")
+    # Paid Leave is never refused for balance, probation or a missing confirmation date (owner, 23 Dec 2026): that left
+    # 81 people with no way to apply for a day off at all. The approver sees the shortfall on the request
+    # (leave_insight), and payroll pays only the days the ledger covers; the rest are unpaid leave
+    # (pl_engine.strip_uncovered_leave).
 
     if body.leave_type in ("maternity", "paternity", "compassionate"):
         _validate_special_leave(target, body.leave_type, body.start_date, body.end_date, requested_days,
@@ -1369,7 +1365,7 @@ def resolve_leave_request(request_id: str, body: LeaveResolve, user: dict = Depe
 
 def _pl_coverage_warning(leave_request: dict) -> str | None:
     """Right after a Paid Leave is approved: tell the approver if the Paid Leave ledger cannot cover any of its days.
-    An uncovered day is paid as ABSENT (pl_engine.strip_uncovered_leave), which used to surprise HR weeks later."""
+    An uncovered day is unpaid leave (pl_engine.strip_uncovered_leave), which used to surprise HR weeks later."""
     if leave_request.get("leave_type") not in pl_engine.MERGED_TYPES:
         return None
     try:
@@ -1378,7 +1374,7 @@ def _pl_coverage_warning(leave_request: dict) -> str | None:
         bad = sorted(d for d in sim.get("uncovered", ()) if start <= d <= end)
         if bad:
             days = ", ".join(d.strftime("%d %b") for d in bad)
-            return (f"Approved, but the Paid Leave balance does not cover {days}: those days will be paid as ABSENT. "
+            return (f"Approved, but the Paid Leave balance does not cover {days}: those days will be unpaid leave. "
                     "Add a Leave Ledger credit first if they should be paid.")
     except Exception:
         logger.exception("PL coverage check failed for leave %s", leave_request.get("id"))

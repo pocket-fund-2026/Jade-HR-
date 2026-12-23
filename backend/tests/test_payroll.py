@@ -1074,11 +1074,11 @@ def test_range_attendance_marks_v3_late_like_the_payslip():
     assert all("lop_days" not in r for r in daily)
 
 
-def test_any_finish_past_midnight_earns_comp_off_for_corporate_and_never_for_non_corporate():
+def test_finish_past_1230_am_earns_comp_off_for_corporate_and_never_for_non_corporate():
     day1_in = datetime(2026, 1, 5, 10, 0, tzinfo=IST)
     early_out = datetime(2026, 1, 6, 0, 15, tzinfo=IST)
     rows = compute_daily_attendance(2026, 1, [day1_in, early_out], 8, weekly_off_day=6, is_corporate=True)
-    assert "midnight_comp_off" not in next(r for r in rows if r["date"] == "2026-01-05")   # before 20 Dec 2026 the cutoff stays 12:30 AM
+    assert "midnight_comp_off" not in next(r for r in rows if r["date"] == "2026-01-05")   # before 12:30 AM earns nothing
     rows = compute_daily_attendance(2026, 1, [day1_in, early_out], 8, weekly_off_day=6, is_corporate=False)
     assert "midnight_comp_off" not in next(r for r in rows if r["date"] == "2026-01-05")
     late_out = datetime(2026, 1, 6, 1, 10, tzinfo=IST)
@@ -1086,6 +1086,16 @@ def test_any_finish_past_midnight_earns_comp_off_for_corporate_and_never_for_non
     assert "midnight_comp_off" not in next(r for r in rows if r["date"] == "2026-01-05")
     rows = compute_daily_attendance(2026, 1, [day1_in, late_out], 8, weekly_off_day=6, is_corporate=True)
     assert next(r for r in rows if r["date"] == "2026-01-05")["midnight_comp_off"] is True
+
+
+def test_corrected_day_next_day_finish_only_earns_comp_off_for_a_real_late_night():
+    def day(out):
+        ov = {date(2026, 12, 21): {"status_override": "present", "first_in": time(11, 7), "last_out": out, "last_out_date": "2026-12-22"}}
+        rows = compute_daily_attendance(2026, 12, [], 8, weekly_off_day=6, is_corporate=True, ot_eligible=False, overrides=ov)
+        return next(r for r in rows if r["date"] == "2026-12-21")
+    assert day(time(0, 45))["midnight_comp_off"] is True
+    assert "midnight_comp_off" not in day(time(0, 10))
+    assert "midnight_comp_off" not in day(time(23, 22))   # 11:22 PM ticked as "next day" (14000, 21 Dec 2026)
 
 
 def test_override_with_next_day_clock_out_counts_overnight_hours():
@@ -1370,9 +1380,12 @@ def test_7_nov_choti_diwali_worked_is_full_day_everywhere(location, out_hour, ou
     assert not row.get("short_hours_half_day")
 
 
-def test_from_20_dec_2026_any_finish_past_midnight_earns_comp_off():
+def test_late_night_comp_off_starts_at_1230_am_after_20_dec_too():
     day_in = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
-    out = datetime(2026, 12, 22, 0, 15, tzinfo=IST)
+    early = datetime(2026, 12, 22, 0, 29, tzinfo=IST)
+    rows = compute_daily_attendance(2026, 12, [day_in, early], 8, weekly_off_day=6, is_corporate=True, ot_eligible=False)
+    assert "midnight_comp_off" not in next(r for r in rows if r["date"] == "2026-12-21")
+    out = datetime(2026, 12, 22, 0, 30, tzinfo=IST)
     rows = compute_daily_attendance(2026, 12, [day_in, out], 8, weekly_off_day=6, is_corporate=True, ot_eligible=False)
     assert next(r for r in rows if r["date"] == "2026-12-21")["midnight_comp_off"] is True
     rows = compute_daily_attendance(2026, 12, [day_in, out], 8, weekly_off_day=6, is_corporate=True, ot_eligible=True)

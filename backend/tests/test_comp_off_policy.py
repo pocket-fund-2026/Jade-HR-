@@ -47,7 +47,7 @@ def test_old_midnight_flag_alone_does_not_accrue():
 
 def test_past_0030_accrues_one_day():
     rows = comp_off._accrual_rows_for({'daily': [{'date': '2026-10-12', 'midnight_comp_off': True, 'midnight_comp_off_clock_out': '00:45:00'}]})
-    assert rows == [{'earned_date': '2026-10-12', 'units': 1.0, 'reason': 'Worked past 12 AM (clocked out 00:45)'}]
+    assert rows == [{'earned_date': '2026-10-12', 'units': 1.0, 'reason': 'Worked past 12:30 AM (clocked out 00:45)'}]
 
 
 @pytest.mark.parametrize('hours,units', [(0.25, 0.5), (4, 0.5), (4.01, 1), (8, 1)])
@@ -182,6 +182,10 @@ def test_balance_must_survive_until_leave_date(monkeypatch):
     use_on = datetime.now(IST).date() + timedelta(days=45)
     leave._comp_off_available('e1', use_on)
     assert ('expiry_date', use_on.isoformat()) in captured
+    # Filed late for a day the credit was still valid on: judged on that day, not on today.
+    past = datetime.now(IST).date() - timedelta(days=13)
+    leave._comp_off_available('e1', past)
+    assert ('expiry_date', past.isoformat()) in captured
 
 
 @pytest.mark.parametrize('status,used_id,expected', [('available', None, 'available'), ('expired', None, 'available'), ('used', 'request', 'used'), ('available', 'request', 'used')])

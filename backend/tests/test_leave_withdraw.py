@@ -67,7 +67,7 @@ def test_pl_warning_names_uncovered_days(monkeypatch):
     d = date.today()
     monkeypatch.setattr(leave.pl_engine, "simulate_for", lambda ids, h: {"e1": {"uncovered": {d}}})
     msg = leave._pl_coverage_warning({"id": "L1", "employee_id": "e1", "leave_type": "paid", "start_date": d.isoformat(), "end_date": d.isoformat()})
-    assert "ABSENT" in msg and d.strftime("%d %b") in msg
+    assert "unpaid leave" in msg and d.strftime("%d %b") in msg
     monkeypatch.setattr(leave.pl_engine, "simulate_for", lambda ids, h: {"e1": {"uncovered": set()}})
     assert leave._pl_coverage_warning({"id": "L1", "employee_id": "e1", "leave_type": "paid", "start_date": d.isoformat(), "end_date": d.isoformat()}) is None
     assert leave._pl_coverage_warning({"id": "L1", "employee_id": "e1", "leave_type": "half_day", "start_date": d.isoformat(), "end_date": d.isoformat()}) is None

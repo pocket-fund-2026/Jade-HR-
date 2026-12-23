@@ -93,7 +93,7 @@ def _accrual_rows_for(summary: dict) -> list[dict]:
             earned.append({
                 "earned_date": row["date"],
                 "units": 1.0,
-                "reason": f"Worked past 12 AM (clocked out {str(row.get('midnight_comp_off_clock_out'))[:5]})",
+                "reason": f"Worked past 12:30 AM (clocked out {str(row.get('midnight_comp_off_clock_out'))[:5]})",
             })
     return earned
 

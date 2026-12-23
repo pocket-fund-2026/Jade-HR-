@@ -18,7 +18,7 @@ const REASON_SUGGESTIONS = ["Family function", "Medical", "Personal work", "Trav
 const TYPE_META = {
   paid: { icon: Plane, title: "Paid Leave", hint: "Full-day leave from your balance" },
   half_day: { icon: Sun, title: "Half Day", hint: "Uses half a day of your Paid Leave; if you have none, the other half is unpaid" },
-  comp_off: { icon: Repeat, title: "Comp-Off", hint: "For a weekly off or holiday you worked" },
+  comp_off: { icon: Repeat, title: "Comp-Off", hint: "For a weekly off, holiday or late night (12:30 AM or later) you worked" },
   maternity: { icon: Heart, title: "Maternity", hint: "Up to 26 weeks · after 1 year of service" },
   paternity: { icon: Baby, title: "Paternity", hint: "3 days · within 15 days of the birth" },
   compassionate: { icon: Heart, title: "Compassionate", hint: "Up to 2 days · uses Paid Leave" },
@@ -207,6 +207,11 @@ export default function LeaveRequestModal({ onClose, onSubmitted, onBehalfOf }) 
             {left != null && <span className={`ml-2 text-xs ${days > left ? "text-rust-500 font-semibold" : "text-ink/60"}`}>
               {days > left ? `· more than your ${left} left` : `· ${Math.max(0, Math.round((left - days) * 10) / 10)} left after this`}
             </span>}
+          </p>
+        )}
+        {leaveType === "paid" && days > 0 && left != null && days > left && (
+          <p className="text-xs text-ink/75 mb-1">
+            You can still send this. If it is approved, any day your Paid Leave balance does not cover is unpaid leave.
           </p>
         )}
         {cutoff && <p className="text-[11px] text-ink/55 mb-5">{cutoffHint(cutoff)}</p>}

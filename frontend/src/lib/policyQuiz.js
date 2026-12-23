@@ -118,7 +118,7 @@ const QUESTION_BANK = [
     id: "corporate-stayback-midnight",
     tag: "corporate",
     question: "Under the revised Comp-Off SOP, which work qualifies for Comp-Off?",
-    options: ["Any overtime", "Staying past midnight on a working day", "Work on a declared public holiday or weekly off", "Any Saturday"],
+    options: ["Any overtime", "Staying until 11 PM on a working day", "Work on a declared public holiday or weekly off", "Any Saturday"],
     correctIndex: 2,
   },
   {
