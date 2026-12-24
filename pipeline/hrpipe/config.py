@@ -107,6 +107,10 @@ JOBS = {
     "deploy_salary_watch": dict(
         cmd=[PY, f"{ROOT}/deploy_salary_watch.py"], slots=_every(0, 23, 5), window_min=4, gate=None, idempotent=True, alert_missed=False,
         max_attempts=1, timeout_s=240, retry_min=5, success_re=r"baseline|commit [0-9a-f]+: \d+ drops|no change|health unreadable", log=f"{LOG}/jade-hr-deploy-watch.log", enabled=not MAINTENANCE),
+    # Off-site HR backup (2026-12-24): the office server pushes last night's backup here; this restores it in a throwaway container to prove it.
+    "office_backup_check": dict(
+        cmd=[PY, f"{ROOT}/office_backup_check.py"], slots=["21:30"], window_min=240, gate=None, idempotent=True,
+        max_attempts=4, timeout_s=900, retry_min=45, success_re=r"office_backup_check: OK", log=f"{LOG}/jade-hr-office-backup.log"),
     # Self-healing agent (code only): probes SmartOffice :92, stale punches, the WhatsApp bridge, bills, HR email, bill approvers and the
     # integrity agent; backfills attendance the moment SmartOffice returns; one consolidated alert per state change. Supabase is the only database.
     "ops_healer": dict(
