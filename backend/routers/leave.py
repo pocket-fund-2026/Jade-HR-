@@ -122,14 +122,17 @@ def _comp_off_holidays(employee: dict) -> dict:
     return _holidays_for_employee([h for h in rows if h.get("day_type") != "anniversary"], employee.get("location"))
 
 
-def _validate_comp_off_dates(employee: dict, start: date, end: date, request_id: str | None = None):
-    """Check the whole adjacent block, so splitting requests cannot bypass the cap."""
+def _validate_comp_off_dates(employee: dict, start: date, end: date, request_id: str | None = None,
+                             also_taken: tuple[date, ...] = ()):
+    """Check the whole adjacent block, so splitting requests cannot bypass the cap.
+    `also_taken`: comp-off days being booked in the same batch but not saved yet (Accounts' sheet settle)."""
     holidays = _comp_off_holidays(employee)
     weekly_off = employee.get("weekly_off_day")
     weekly_off = 6 if weekly_off is None else int(weekly_off)
     requests = (supabase.table("hr_leave_requests").select("id,start_date,end_date,status")
                 .eq("employee_id", employee["id"]).eq("leave_type", "comp_off")
                 .in_("status", ["pending", "approved"]).execute().data or [])
+    requests = list(requests) + [{"id": None, "start_date": d.isoformat(), "end_date": d.isoformat()} for d in also_taken]
     left, right = start, end
     changed = True
     while changed:

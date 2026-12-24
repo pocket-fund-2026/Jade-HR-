@@ -249,3 +249,34 @@ def test_manual_grant_refused_for_someone_paid_ot(monkeypatch, employee):
     with pytest.raises(HTTPException) as e:
         leave.grant_comp_off(CompOffGrant(employee_id='e1', earned_date=today, units=0.5, hours_worked=4), {'id': 'admin'})
     assert 'OT' in e.value.detail
+
+
+def _settle(monkeypatch, items, booked=None):
+    emp = {'id': 'e1', 'employee_code': '14728', 'weekly_off_day': 6, 'location': 'Pedder Road, Mumbai'}
+    monkeypatch.setattr(comp_off, 'supabase', FakeDB({'hr_employees': [emp], 'hr_comp_off_ledger': [], 'hr_leave_requests': []}))
+    prepare_dates(monkeypatch, requests=booked)
+    body = comp_off.CompOffSettle(items=[comp_off.CompOffSettleItem(employee_code='14728', earned_date=e, taken_date=t)
+                                         for e, t in items], dry_run=True)
+    return [r['result'] for r in comp_off.settle_comp_off(body, user={'id': 'acc', 'role': 'accounts'})['results']]
+
+
+def test_sheet_settle_cannot_club_three_comp_offs_in_one_batch(monkeypatch):
+    # 14728: the Nov sheet booked comp-off on 11, 12 and 13 Nov 2026 in one go; the third day breaks the 2-day cap.
+    results = _settle(monkeypatch, [(date(2026, 11, 8), date(2026, 11, 11)), (date(2026, 11, 9), date(2026, 11, 12)),
+                                    (date(2026, 11, 1), date(2026, 11, 13))])
+    assert results[0].startswith('credit') and results[1].startswith('credit')
+    assert results[2].startswith('not booked') and 'maximum of 2' in results[2]
+
+
+def test_sheet_settle_counts_comp_offs_already_booked(monkeypatch):
+    booked = [{'id': 'a', 'start_date': '2026-11-11', 'end_date': '2026-11-12'}]
+    assert 'maximum of 2' in _settle(monkeypatch, [(date(2026, 11, 1), date(2026, 11, 13))], booked)[0]
+
+
+def test_sheet_settle_refuses_comp_off_next_to_weekly_off(monkeypatch):
+    # Sat 14 Nov is next to the Sunday weekly off.
+    assert 'weekly offs' in _settle(monkeypatch, [(date(2026, 11, 1), date(2026, 11, 14))])[0]
+
+
+def test_sheet_settle_credit_only_is_not_checked(monkeypatch):
+    assert _settle(monkeypatch, [(date(2026, 11, 1), None)]) == ['credit']

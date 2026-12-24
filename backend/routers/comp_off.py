@@ -23,7 +23,7 @@ from config import IST
 from database import supabase
 from workflow_log import record_step
 from paging import ContextThreadPoolExecutor
-from routers.leave import COMP_OFF_VALIDITY_DAYS, _comp_off_available
+from routers.leave import COMP_OFF_VALIDITY_DAYS, _comp_off_available, _validate_comp_off_dates
 from routers.payroll import (
     _all_summaries_for_month, _fetch_all_compliance_profiles, _fetch_holidays, _pay_period_label_for,
 )
@@ -335,10 +335,13 @@ def settle_comp_off(body: CompOffSettle, user: dict = Depends(require_accounts))
     balance, the ledger and the leave record agree.  Idempotent: an earned day already in the ledger is reused,
     an already-used one is skipped, and an existing comp-off leave for the day is not duplicated.  Dry-run by default."""
     codes = sorted({i.employee_code for i in body.items})
-    emps = {
-        str(e["employee_code"]): e["id"]
-        for e in (supabase.table("hr_employees").select("id,employee_code").in_("employee_code", codes).execute().data or [])
+    emp_rows = {
+        str(e["employee_code"]): e
+        for e in (supabase.table("hr_employees").select("id,employee_code,location,weekly_off_day")
+                  .in_("employee_code", codes).execute().data or [])
     }
+    emps = {code: e["id"] for code, e in emp_rows.items()}
+    booked_in_batch: dict[str, list[date]] = {}
     out = []
     for it in body.items:
         eid = emps.get(it.employee_code)
@@ -356,6 +359,17 @@ def settle_comp_off(body: CompOffSettle, user: dict = Depends(require_accounts))
             ex = (supabase.table("hr_leave_requests").select("id,status").eq("employee_id", eid).eq("leave_type", "comp_off")
                   .eq("start_date", it.taken_date.isoformat()).execute().data) or []
             leave = next((x for x in ex if x["status"] in ("approved", "pending")), None)
+            if not leave:
+                # Same rules as a normal comp-off request: at most 2 days clubbed (counting days already booked and
+                # earlier rows of this sheet), never next to a weekly off / holiday, never on a worked day.
+                try:
+                    _validate_comp_off_dates(emp_rows[it.employee_code], it.taken_date, it.taken_date,
+                                             also_taken=tuple(booked_in_batch.get(eid, ())))
+                except HTTPException as e:
+                    out.append({"employee_code": it.employee_code, "earned": it.earned_date.isoformat(),
+                                "taken": it.taken_date.isoformat(), "result": f"not booked, skipped: {e.detail}"})
+                    continue
+                booked_in_batch.setdefault(eid, []).append(it.taken_date)
         result = {
             "employee_code": it.employee_code, "earned": it.earned_date.isoformat(),
             "taken": it.taken_date.isoformat() if it.taken_date else None,
