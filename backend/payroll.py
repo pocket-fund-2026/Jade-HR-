@@ -1063,13 +1063,20 @@ def compute_daily_attendance(
             continue
 
         reg_row = (overrides.get(d) or {}).get("register") or {}
-        if (d in diwali_days and d <= today and str(reg_row.get("shift_code") or "").upper() == "A"
+        reg_code = str(reg_row.get("shift_code") or "").upper()
+        if (d in diwali_days and d <= today
+                and (reg_code == "A" or (reg_code == "PL" and float(reg_row.get("credit") or 0) >= 1.0))
                 and not any(p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF for p in by_day.get(d, []))):
-            # The loaded register marks Diwali as Absent: Diwali is a paid holiday for everyone, so show it as one.
-            # (Other register codes such as PL, and manual corrections, are left exactly as entered.)
+            # The loaded register marks Diwali as Absent or Paid Leave: Diwali is a paid holiday for everyone, so show
+            # it as one (Laki 2026-12-24, 14728 10 Nov: PL on Diwali). A full-credit PL day was already paid in full,
+            # so pay is unchanged (the row keeps the sheet's credit, so a register-mode cycle stays in register mode);
+            # the PL ledger never charges Diwali (pl_engine). Other codes and manual corrections are left as entered.
             rows.append({
                 "date": d.isoformat(), "first_in": None, "last_out": None, "hours_worked": 0.0, "ot_hours": 0.0,
                 "status": "holiday", "late": False, "holiday_description": diwali_days[d],
+                **({"corrected": True, "register_credit": float(reg_row["credit"]),
+                    "register_late_count": reg_row.get("late_count") or 0, "register_shift": "H"}
+                   if reg_code == "PL" else {}),
             })
             d += timedelta(days=1)
             continue
