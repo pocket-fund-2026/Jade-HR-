@@ -24,7 +24,7 @@ from __future__ import annotations
 import time
 import logging
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from database import supabase
 from paging import fetch_all_paged
@@ -418,13 +418,21 @@ def is_confirmed(employee_id: str, as_of: date | None = None) -> bool:
     return c is not None and c <= (as_of or date.today())
 
 
+def _shown_until(period_end: date) -> date:
+    """The payslip box shows the ledger as it stands today: a cycle still running must not show a credit
+    that has not been given yet (14805, 24 Dec 2026: the 10-Jan credit showed as balance on 24 Dec)."""
+    return min(period_end, datetime.now(timezone(timedelta(hours=5, minutes=30))).date())
+
+
 def ledger_for_period(employee_id: str, period_start: date, period_end: date) -> dict:
-    return period_ledger(simulate_for([employee_id], period_end)[employee_id], period_start, period_end)
+    until = _shown_until(period_end)
+    return period_ledger(simulate_for([employee_id], until)[employee_id], period_start, until)
 
 
 def ledger_for_period_bulk(employee_ids: list[str], period_start: date, period_end: date) -> dict[str, dict]:
-    sims = simulate_for(None, period_end)
-    return {eid: period_ledger(sims[eid], period_start, period_end) if eid in sims
+    until = _shown_until(period_end)
+    sims = simulate_for(None, until)
+    return {eid: period_ledger(sims[eid], period_start, until) if eid in sims
             else {"opening": 0.0, "debit": 0.0, "credit": 0.0, "closing": 0.0} for eid in employee_ids}
 
 

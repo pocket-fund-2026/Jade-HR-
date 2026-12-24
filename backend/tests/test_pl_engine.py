@@ -165,3 +165,14 @@ def test_exited_without_exit_date_gets_no_new_credits():
     assert pe.simulate(gone, LEDGER, [], date(2027, 1, 31))["balance"] == 8  # ledger only, no Dec/Jan credits
     still = {**CONF, "employee_status": "Active"}
     assert pe.simulate(still, LEDGER, [], date(2027, 1, 31))["balance"] == 12
+
+
+def test_running_cycle_does_not_show_a_future_credit(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    seen = []
+    monkeypatch.setattr(pe, "simulate_for", lambda ids, horizon: seen.append(horizon) or {"e": {"events": []}})
+    pe.ledger_for_period("e", today - timedelta(days=1), today + timedelta(days=30))
+    pe.ledger_for_period_bulk(["e"], today - timedelta(days=1), today + timedelta(days=30))
+    pe.ledger_for_period("e", date(2026, 10, 23), date(2026, 11, 22))
+    assert seen == [today, today, min(today, date(2026, 11, 22))]

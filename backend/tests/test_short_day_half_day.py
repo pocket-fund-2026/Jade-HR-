@@ -67,6 +67,20 @@ def test_saturday_under_5h_is_still_half_day():
     assert r["status"] == "half_day" and r["short_hours_half_day"]
 
 
+def test_saturday_5h_on_the_clock_is_full_day_even_if_seconds_short():
+    """Laki Gupta 24 Oct 2026: 11:13:51-16:13:42 shows as 5h on the sheet; 9 seconds must not make it a half day."""
+    d = date(2026, 10, 24)
+    punches = [datetime(2026, 10, 24, 11, 13, 51, tzinfo=IST), datetime(2026, 10, 24, 16, 13, 42, tzinfo=IST)]
+    for slot in (None, "Flexible"):
+        r = _day(compute_daily_attendance(2026, 10, punches, 8.0, weekly_off_day=6, date_range=(d, d),
+                                          ot_eligible=False, time_slot=slot), d.isoformat())
+        assert r["status"] == "present" and not r.get("short_hours_half_day"), slot
+    short = [punches[0], datetime(2026, 10, 24, 16, 12, 0, tzinfo=IST)]  # 4h58m is still a half day
+    r = _day(compute_daily_attendance(2026, 10, short, 8.0, weekly_off_day=6, date_range=(d, d), ot_eligible=False),
+             d.isoformat())
+    assert r["status"] == "half_day"
+
+
 def test_saturday_before_23_oct_untouched():
     d = date(2026, 10, 17)
     assert _day(_sat(d, 10, 0, 14, 0), d.isoformat())["status"] == "present"  # no short-day rule before 23 Oct

@@ -1385,7 +1385,10 @@ def compute_daily_attendance(
         if (d >= SHORT_DAY_HALF_DAY_EFFECTIVE and d < today and row["status"] == "present"
                 # A shortened Saturday shift (5h for non-OT staff on 10:00-6:30) is a full day at 5h, not at 6h
                 # (Rushikesh Chande, 5 Dec 2026: 5h56m on a 5h Saturday was wrongly a half day).
-                and 0 < hours_worked < _short_day_threshold(d, day_standard, ot_eligible)
+                # Graded in whole minutes, as the sheet shows it: 11:13:51 to 16:13:42 is 5h on the clock, not a
+                # half day for 9 seconds (Laki Gupta, Sat 24 Oct 2026).
+                and 0 < hours_worked
+                and round(hours_worked * 60) < _short_day_threshold(d, day_standard, ot_eligible) * 60
                 and not _covers_short_saturday(d, first_in, last_out, time_slot, ot_eligible)
                 and d.weekday() != weekly_off_day
                 # An "open till 4pm" day (Choti Diwali, 7 Nov 2026) is a company-policy half day: the store is only
