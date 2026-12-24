@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./lib/auth.jsx";
+import RequestsWindowBanner from "./components/RequestsWindowBanner.jsx";
 import { canSeeHrTasks } from "./lib/hrTasksAccess.js";
 import api from "./lib/api.js";
 import MatrixLoader from "./components/MatrixLoader.jsx";
@@ -289,6 +290,7 @@ function RequireHrRole({ children }) {
 export default function App() {
   return (
     <AuthProvider>
+      <RequestsWindowBanner />
       <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/login" element={<Login />} />

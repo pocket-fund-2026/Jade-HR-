@@ -14,7 +14,7 @@ from routers import deduction_overrides as deduction_overrides_router
 from routers import (
     tds_admin,
     attendance_register,
-    absence, arrears, auth, biometric, careers, careers_recruitment, careers_schools, clocks, comp_off, confirmations, data_readiness, disputes, email_log, employee_profile, help_media, org_chart,
+    absence, applications, arrears, auth, biometric, careers, careers_recruitment, careers_schools, clocks, comp_off, confirmations, data_readiness, disputes, email_log, employee_profile, help_media, org_chart,
     employees,
     exit_procedure, hr_tasks_report, absconding, my_updates,
     celebrations, holidays, hr_actions, hr_tasks, invoice_reconciliation, invoices, late_policy, leave, leave_ledger, leave_reminders, letters, offers, loans, intern_ledger, dept_head, market_visits, new_joiner_email, nimit_requests, problems, onboarding,
@@ -78,6 +78,7 @@ async def _db_write_refused(request, exc: APIError):
 
 
 app.include_router(auth.router)
+app.include_router(applications.router)
 app.include_router(employees.router)
 app.include_router(employee_profile.router)
 app.include_router(salary_structure.router)

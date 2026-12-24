@@ -1,6 +1,7 @@
 import os
 import hashlib
 import time
+import applications_window
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -139,12 +140,13 @@ APPLICATIONS_OPEN = os.environ.get("APPLICATIONS_OPEN", "").strip().lower() in (
 
 
 def ensure_applications_open(user: dict) -> None:
-    if APPLICATIONS_OPEN or user.get("role") in CONSOLE_ROLES:
+    if user.get("role") in CONSOLE_ROLES:
         return
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="Applications are temporarily closed. Please contact HR.",
-    )
+    if not APPLICATIONS_OPEN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Applications are temporarily closed. Please contact HR.")
+    monthly = applications_window.window()
+    if monthly["locked"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=applications_window.closed_message(monthly))
 
 
 def my_report_ids(user: dict) -> list[str]:

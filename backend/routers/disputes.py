@@ -326,6 +326,7 @@ def withdraw_dispute(dispute_id: str, user: dict = Depends(get_current_user)):
 @router.put("/me/disputes/{dispute_id}")
 def edit_dispute(dispute_id: str, body: DisputeEdit, user: dict = Depends(get_current_user)):
     """Fix the reason or the claimed times of a pending dispute. The day and type are fixed: withdraw and file a new one to change them."""
+    ensure_applications_open(user)
     updates = {}
     if body.reason is not None:
         if len(body.reason.strip()) < 3:
