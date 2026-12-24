@@ -270,7 +270,7 @@ const EMPTY_CORE = {
   role: "employee", password: "", requires_selfie_checkin: false, market_visit_checkin_enabled: false,
   market_visit_checkout_enabled: false, is_active: true,
   leave_approver_id: "", employee_category: "factory_retail", standard_working_days_per_month: "",
-  is_intern: false, ot_applicable: true,
+  is_intern: false, ot_applicable: true, ot_ceiling_exempt: false,
 };
 const EMPTY_PROFILE = Object.fromEntries(
   SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.fields))

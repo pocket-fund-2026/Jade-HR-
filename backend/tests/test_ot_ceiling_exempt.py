@@ -30,6 +30,17 @@ def test_under_the_ceiling_unchanged_and_the_flag_is_off_by_default():
     assert _is_ot_eligible(emp(ot_ceiling_exempt=None)) is False and _is_ot_eligible(emp(ot_ceiling_exempt=False)) is False
 
 
+def test_employee_form_sends_the_pay_ot_above_25k_box_on_save():
+    # 2026-12-24: the box ticked but was never saved because the form only sends the keys in EMPTY_CORE.
+    import re
+    from pathlib import Path
+    from models import EmployeeUpdate
+    src = (Path(__file__).resolve().parents[2] / "frontend/src/pages/admin/EmployeeDetails.jsx").read_text()
+    core = re.search(r"const EMPTY_CORE = \{(.*?)\};", src, re.S).group(1)
+    assert "ot_ceiling_exempt:" in core
+    assert EmployeeUpdate(ot_ceiling_exempt=True).model_dump(exclude_unset=True) == {"ot_ceiling_exempt": True}
+
+
 def test_the_named_exception_still_works():
     assert _is_ot_eligible(emp(employee_code="14025")) is True
 
