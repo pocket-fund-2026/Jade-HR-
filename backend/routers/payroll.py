@@ -55,11 +55,17 @@ def _reporting_manager_emails(employee_ids: set[str]) -> dict[str, list[str]]:
         manager_email_by_id = {
             m["id"]: m["email"] for m in (mgr_resp.data or []) if m.get("email") and m.get("is_active", True)
         }
+    # The address typed on the profile can outlive the manager: never mail someone who has left (their mailbox bounces).
+    typed = [p["reporting_to_email"].strip() for p in profiles if p.get("reporting_to_email")]
+    gone: set[str] = set()
+    if typed:
+        left = supabase.table("hr_employees").select("email").in_("email", typed).eq("is_active", False).execute().data or []
+        gone = {r["email"].lower() for r in left if r.get("email")}
     result: dict[str, list[str]] = {}
     for p in profiles:
         emails = list(dict.fromkeys(e for e in [
             manager_email_by_id.get(p.get("reporting_to_id")), p.get("reporting_to_email"),
-        ] if e))
+        ] if e and e.strip().lower() not in gone))
         if emails:
             result[p["employee_id"]] = emails
     missing = employee_ids - result.keys()
