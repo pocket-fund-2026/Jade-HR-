@@ -131,14 +131,14 @@ JOBS = {
     "ops_summary": dict(
         cmd=[PY, f"{ROOT}/ops_summary.py"], slots=["03:30"], window_min=360, gate=None, idempotent=False,
         max_attempts=3, timeout_s=120, retry_min=15, success_re=r"ops-summary run finished", log=f"{LOG}/jade-hr-ops-summary.log"),
-    # Calls the key read endpoints every 30 min; a 5xx (bad deploy, migration missing on the primary, outage) raises one alert a day per endpoint.
+    # Calls the key read endpoints every 10 min; a 5xx (bad deploy, migration missing on the primary, outage) raises one alert a day per endpoint.
     # Approved-request integrity (code only, read-only): every employee with an approved dispute / paid leave in the last 45 days must NOT read
     # "absent" on those days. One alert per change in the failure set, one all-clear. Lists requests nobody has decided for 3+ days.
     "dispute_integrity_check": dict(
         cmd=[PY, f"{ROOT}/dispute_integrity_check.py"], slots=_every(0, 23, 30), window_min=25, gate=None, idempotent=True, alert_missed=False,
         max_attempts=2, timeout_s=900, retry_min=10, success_re=r"dispute_integrity_check: \d+ employees", log=f"{LOG}/jade-hr-dispute-integrity.log", enabled=not MAINTENANCE),
     "console_smoke_check": dict(
-        cmd=[PY, f"{ROOT}/console_smoke_check.py"], slots=_every(0, 23, 30), window_min=25, gate=None, idempotent=True, alert_missed=False,
+        cmd=[PY, f"{ROOT}/console_smoke_check.py"], slots=_every(0, 23, 10), window_min=9, gate=None, idempotent=True, alert_missed=False,
         max_attempts=1, timeout_s=290, retry_min=30, success_re=r"all ok|\d+ failing", log=f"{LOG}/jade-hr-smoke-check.log"),
     # Roster feed stale > 36h: say why (SmartOffice's own message) and warn ahead of the Quarter Red Card. One alert a day.
     "so_watch": dict(

@@ -2,7 +2,7 @@
 
 **Job:** Every 30 minutes call the key read endpoints (readiness, employees, disputes, leave, leave ledger, CTC report, absconding, selfie check-ins, permissions) with the service login. A 5xx or unreachable answer raises one alert per endpoint per day; 4xx (permission/data answers) are ignored. Read-only.
 **Code:** `../../console_smoke_check.py`; job `console_smoke_check`; state `/var/lib/jade-hr-pipeline/smoke_check.json`
-**Schedule (UTC):** every 30 minutes (window 25 min)
+**Schedule (UTC):** every 10 minutes (window 25 min)
 **Cost:** none (code only).
 
 ## Rules & failure behaviour
