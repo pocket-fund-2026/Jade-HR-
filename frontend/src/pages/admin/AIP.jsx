@@ -2,6 +2,7 @@ import EmptyState from "../../components/EmptyState.jsx";
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { formatDate } from "../../lib/format.js";
@@ -22,7 +23,7 @@ function StartAipForm({ onStarted }) {
   const [employees, setEmployees] = useState([]);
   const [employeeId, setEmployeeId] = useState("");
   const [duration, setDuration] = useState(30);
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -112,14 +113,21 @@ function StartAipForm({ onStarted }) {
 function CloseAipRow({ aip, onClosed }) {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const confirm = useConfirm();
   const remaining = daysRemaining(aip.end_date);
   const employee = aip.hr_employees;
 
   const close = async (status) => {
+    if (status === "failed" && !(await confirm(`Close ${employee?.first_name} ${employee?.last_name || ""}'s improvement plan as FAILED?`, { danger: true, confirmLabel: "Mark failed" }))) return;
     setBusy(true);
+    setError("");
     try {
       await api.post(`/api/late-policy/v3/aip/${aip.id}/close`, { status, notes });
+      window.dispatchEvent(new Event("jadehr:queue-changed"));
       onClosed();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not close it, try again");
     } finally {
       setBusy(false);
     }
@@ -161,6 +169,7 @@ function CloseAipRow({ aip, onClosed }) {
             Mark passed
           </button>
         </div>
+        {error && <p role="alert" className="mt-2 text-xs text-rust-500">{error}</p>}
       </td>
     </tr>
   );

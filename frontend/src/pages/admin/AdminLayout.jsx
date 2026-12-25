@@ -25,6 +25,7 @@ const POLL_MS = 25000;
 const navItems = [
   // Overview
   { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/admin/needs-you", label: "Needs you", icon: ShieldAlert, badgeKey: "needsYou", permission: "leave.manage" },
 
   // People — headcount, hiring, absence
   { to: "/admin/employees", label: "Employees", icon: Users, permission: "employees.view", group: "People" },
@@ -349,7 +350,7 @@ function SidebarContent({ user, can, logout, pendingCounts, onNavigate, bell }) 
                     <Icon size={17} strokeWidth={2} className="flex-shrink-0 opacity-90 group-hover:opacity-100" />
                     <span className="truncate">{label}</span>
                     {badgeKey && pendingCounts[badgeKey] > 0 && (
-                      <span key={pendingCounts[badgeKey]} className="t-pop ml-auto bg-ochre-500 text-ledger-900 text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center">
+                      <span key={pendingCounts[badgeKey]} className="t-pop ml-auto bg-ochre-500 text-ledger-900 text-[10px] font-bold rounded-full min-w-5 h-5 px-1 flex items-center justify-center">
                         {pendingCounts[badgeKey]}
                       </span>
                     )}
@@ -446,6 +447,7 @@ function AdminLayoutInner() {
   const [pendingNewEmployees, setPendingNewEmployees] = useState([]);
   const [pendingAccessRevoke, setPendingAccessRevoke] = useState([]);
   const [pendingNeedsYou, setPendingNeedsYou] = useState([]);
+  const [needsYouCount, setNeedsYouCount] = useState(0);
   // True once the first poll below has resolved — lets pages seed their own
   // "pending" tab from this data instead of re-fetching it themselves on
   // mount (an empty pending* array is ambiguous with "not fetched yet"
@@ -459,9 +461,10 @@ function AdminLayoutInner() {
     payslipApprovals: pendingPayslipApprovals.length, onboarding: pendingOnboarding.length,
     workAbsence: pendingWorkAbsence.length, wfh: pendingWfh.length,
     marketVisits: pendingMarketVisits.length, loans: pendingLoans.length,
-    careers: pendingCareers.length, accessRevoke: pendingAccessRevoke.length,
+    careers: pendingCareers.length, accessRevoke: pendingAccessRevoke.length, needsYou: needsYouCount,
   };
-  useAppBadge(Object.values(pendingCounts).reduce((n, v) => n + v, 0) + (pendingTeam.leave || 0) + (pendingTeam.disputes || 0) + (pendingTeam.visits || 0) + (pendingTeam.absence || 0) + (pendingTeam.exits || 0));
+  // needsYou repeats the leave/dispute queues, so it has a sidebar badge but stays out of the app-icon sum.
+  useAppBadge(Object.entries(pendingCounts).reduce((n, [k, v]) => (k === "needsYou" ? n : n + v), 0) + (pendingTeam.leave || 0) + (pendingTeam.disputes || 0) + (pendingTeam.visits || 0) + (pendingTeam.absence || 0) + (pendingTeam.exits || 0));
   const pendingByType = useMemo(() => ({
     leave: pendingLeave, disputes: pendingDisputes, payslipApprovals: pendingPayslipApprovals,
     onboarding: pendingOnboarding, workAbsence: pendingWorkAbsence, wfh: pendingWfh,
@@ -481,7 +484,9 @@ function AdminLayoutInner() {
 
   useEffect(() => {
     let cancelled = false;
+    let latest = 0; // an older poll that answers late must not bring decided items back
     const poll = () => {
+      const mine = ++latest;
       Promise.all([
         canDisputes ? api.get("/api/disputes", { params: { status: "pending" } }) : Promise.resolve({ data: [] }),
         canLeave ? api.get("/api/leave-requests", { params: { status: "pending" } }) : Promise.resolve({ data: [] }),
@@ -496,7 +501,7 @@ function AdminLayoutInner() {
         canExit ? api.get("/api/exit-records/access-pending") : Promise.resolve({ data: [] }),
       ])
         .then(([disputesRes, leaveRes, payslipApprovalsRes, onboardingRes, workAbsenceRes, wfhRes, marketVisitsRes, loansRes, careersRes, newEmployeesRes, accessRevokeRes]) => {
-          if (cancelled) return;
+          if (cancelled || mine !== latest) return;
           setPendingDisputes(disputesRes.data);
           setPendingLeave(leaveRes.data);
           setPendingPayslipApprovals(payslipApprovalsRes.data);
@@ -516,29 +521,35 @@ function AdminLayoutInner() {
     };
     poll();
     const interval = setInterval(poll, POLL_MS);
-    return () => { cancelled = true; clearInterval(interval); };
+    window.addEventListener("jadehr:queue-changed", poll);
+    return () => { cancelled = true; clearInterval(interval); window.removeEventListener("jadehr:queue-changed", poll); };
   }, [canDisputes, canLeave, canPayslipApprovals, canOnboarding, canWorkAbsence, canWfh, canMarketVisits, canLoans, canCareers, canNewEmployees]);
 
   // "Needs you" is heavier than the other queues (several queries), so it refreshes every 5 minutes, not every 25 seconds.
   useEffect(() => {
     if (!canLeave) return undefined;
     let cancelled = false;
-    const load = () => api.get("/api/hr-actions")
-      .then(({ data }) => {
-        if (cancelled) return;
+    let latest = 0;
+    const load = () => {
+      const mine = ++latest;
+      api.get("/api/hr-actions").then(({ data }) => {
+        if (cancelled || mine !== latest) return;
         // These items are old by definition (they escalated), so "new" means new to this browser: an item not
         // seen on an earlier load gets today's time and triggers the pop-up once; seen ones stay in the bell quietly.
         let seen = [];
         try { seen = JSON.parse(localStorage.getItem("jade_hr_needsyou_seen") || "[]"); } catch { seen = []; }
         const now = new Date().toISOString();
-        const items = Object.values(data?.items || {}).flat().map((a) => ({ id: a.id, name: a.who, created_at: seen.includes(a.id) ? "" : now }));
+        // The bell keeps to these four; the other sections have their own bell entries.
+        const items = ["aip", "leave", "disputes", "wfh"].flatMap((k) => data?.items?.[k] || []).map((a) => ({ id: a.id, name: a.who, created_at: seen.includes(a.id) ? "" : now }));
         try { localStorage.setItem("jade_hr_needsyou_seen", JSON.stringify(items.map((i) => i.id))); } catch { /* private mode */ }
         setPendingNeedsYou(items);
-      })
-      .catch(() => {});
+        setNeedsYouCount(data?.total || 0);
+      }).catch(() => {});
+    };
     load();
     const id = setInterval(load, 5 * 60 * 1000);
-    return () => { cancelled = true; clearInterval(id); };
+    window.addEventListener("jadehr:queue-changed", load);
+    return () => { cancelled = true; clearInterval(id); window.removeEventListener("jadehr:queue-changed", load); };
   }, [canLeave]);
 
   return (

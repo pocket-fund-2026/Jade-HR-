@@ -19,8 +19,13 @@ clocks digests:
 Sends nothing when nothing is pending. Triggered once a day by
 leave_reminder_notify.py from cron; dry_run=true computes everything and
 sends nothing.
+
+With LEAVE_REMINDER_INCLUDE_DISPUTES on, each approver's mail also lists the
+attendance disputes waiting on their team (off by default).
 """
 
+import logging
+import os
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -32,6 +37,7 @@ from config import IST
 from database import absconded_ids, supabase
 from routers.leave import _attach_reporting_manager, current_cycle_start
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/leave-reminders", tags=["leave-reminders"])
 
 CUTOFF_WARNING_DAYS = 4  # approvers get the pay-cycle warning this many days before the cutoff
@@ -95,6 +101,38 @@ def _wfh_line(w: dict, today) -> str:
     )
 
 
+def _include_disputes() -> bool:
+    return os.environ.get("LEAVE_REMINDER_INCLUDE_DISPUTES", "").strip().lower() in ("on", "1", "true", "yes")
+
+
+def _pending_disputes() -> list[dict]:
+    """Attendance disputes still waiting, oldest first, without inactive or absconded filers. A failure here
+    must not stop the leave reminders."""
+    try:
+        rows = (
+            supabase.table("hr_attendance_disputes")
+            .select("*, hr_employees!hr_attendance_disputes_employee_id_fkey(first_name,last_name,employee_code,email,is_active,leave_approver_id)")
+            .eq("status", "pending").order("created_at").execute().data
+        ) or []
+        gone = absconded_ids()
+        rows = [r for r in rows if (r.get("hr_employees") or {}).get("is_active", True) and r.get("employee_id") not in gone]
+        _attach_reporting_manager(rows)
+        return rows
+    except Exception:
+        logger.exception("leave reminder: pending disputes could not be read")
+        return []
+
+
+def _dispute_line(d: dict, today) -> str:
+    """Name, date and age only: reasons and attachments stay in the console."""
+    e = d.get("hr_employees") or {}
+    waited = _waiting_days(d, today)
+    return (
+        f"  • {_full_name(e)} ({e.get('employee_code', '')}): {str(d.get('date'))[:10]}, "
+        f"waiting {waited} day{'s' if waited != 1 else ''}"
+    )
+
+
 def _no_manager_summary() -> dict:
     """Same buckets as the Reporting Managers page (routers.employees.
     list_reporting_managers), so the weekly email and the page agree."""
@@ -129,9 +167,11 @@ def leave_reminder_digest(
     pending = [r for r in pending if r.get("employee_id") not in absconded_ids()]
     _attach_reporting_manager(pending)
     wfh_open = _open_wfh_requests(today)
+    include_disputes = _include_disputes()
+    disputes = _pending_disputes() if include_disputes else []
 
     # Approvers per request: linked reporting manager + leave approver.
-    emp_ids = list({r["employee_id"] for r in pending} | {w["employee_id"] for w in wfh_open})
+    emp_ids = list({r["employee_id"] for r in pending} | {w["employee_id"] for w in wfh_open} | {d["employee_id"] for d in disputes})
     profiles = {
         p["employee_id"]: p for p in (
             supabase.table("hr_employee_profile").select("employee_id,reporting_to_id,reporting_to_email")
@@ -139,7 +179,7 @@ def leave_reminder_digest(
         ) or []
     }
     approver_ids = {
-        i for r in [*pending, *wfh_open] for i in (
+        i for r in [*pending, *wfh_open, *disputes] for i in (
             profiles.get(r["employee_id"], {}).get("reporting_to_id"), (r.get("hr_employees") or {}).get("leave_approver_id"),
         ) if i
     }
@@ -183,6 +223,14 @@ def leave_reminder_digest(
     all_recipients = {**wfh_by_recipient, **by_recipient}
     for email, info in wfh_by_recipient.items():
         all_recipients[email] = {**info, "requests": by_recipient.get(email, {}).get("requests", [])}
+    disputes_by_recipient: dict[str, list[dict]] = {}
+    for d in disputes:
+        own = ((d.get("hr_employees") or {}).get("email") or "").lower()
+        for email, (name, role) in recipients_for(d).items():
+            if email == own:
+                continue
+            disputes_by_recipient.setdefault(email, []).append(d)
+            all_recipients.setdefault(email, {"name": name, "role": role, "requests": []})
 
     overdue = [r for r in pending if _waiting_days(r, today) > OVERDUE_DAYS]
     past = [r for r in pending if r["end_date"] < today.isoformat()]
@@ -208,7 +256,8 @@ def leave_reminder_digest(
         reqs = info["requests"]
         n = len(reqs)
         wfh_reqs = wfh_by_recipient.get(email, {}).get("requests", [])
-        if not n and not wfh_reqs:
+        team_disputes = disputes_by_recipient.get(email, [])
+        if not n and not wfh_reqs and not team_disputes:
             continue
         base = f"{CONSOLE}/{'admin' if info['role'] in ('hr', 'accounts') else 'employee'}"
         lines = [f"Hi {info['name'].split(' ')[0] or 'there'},", ""]
@@ -238,16 +287,25 @@ def leave_reminder_digest(
                     "(no action needed from you yet; you confirm completion once approved):", "",
                     *(_wfh_line(w, today) for w in waiting), "",
                 ]
+        if team_disputes:
+            lines += [
+                f"Attendance disputes waiting ({len(team_disputes)}), oldest first:", "",
+                *(_dispute_line(d, today) for d in team_disputes), "",
+                f"Decide them here: {base}/team-disputes", "",
+            ]
         parts = []
         if n:
             parts.append(f"{n} leave request{'s' if n != 1 else ''}")
         if wfh_reqs:
             parts.append(f"{len(wfh_reqs)} WFH request{'s' if len(wfh_reqs) != 1 else ''}")
+        if team_disputes:
+            parts.append(f"{len(team_disputes)} attendance dispute{'s' if len(team_disputes) != 1 else ''}")
         subject = f"{' and '.join(parts)} waiting for you"
         ok, err = (None, "dry_run") if dry_run else email_service.send_email_detailed(
             email, subject, "\n".join(lines), kind="leave_reminder",
         )
-        results.append({"recipient": email, "name": info["name"], "count": n, "wfh_count": len(wfh_reqs), "emailed": ok, "email_error": err})
+        results.append({"recipient": email, "name": info["name"], "count": n, "wfh_count": len(wfh_reqs), "emailed": ok, "email_error": err,
+                        **({"dispute_count": len(team_disputes)} if include_disputes else {})})
 
     hr_lines = [
         f"Pending leave as of {today.isoformat()}: {len(pending)} request{'s' if len(pending) != 1 else ''}.",
