@@ -1,15 +1,21 @@
 import EmptyState from "../../components/EmptyState.jsx";
 import DisputeDayFacts from "../../components/DisputeDayFacts.jsx";
+import DisputeHint from "../../components/DisputeHint.jsx";
+import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import { AddEvidence, AttachmentLinks } from "../../components/EvidenceFiles.jsx";
 import ShadowTrial from "../../components/ShadowTrial.jsx";
 import { Check, CheckCircle2, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../../lib/auth.jsx";
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { formatDate, nextDayIso } from "../../lib/format.js";
+import {
+  CYCLE_OPTIONS, canBulkApproveDispute, disputeApproveBody, inCycle, isNextDayClaim, notifyQueueChanged,
+  useStickyState, useTabGuard, withSelected,
+} from "../../lib/queueFilters.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 import TimeAmPm from "../../components/TimeAmPm.jsx";
 
@@ -83,10 +89,10 @@ function DelayAndResponse({ dispute }) {
   );
 }
 
-function ResolveRow({ dispute, onResolved }) {
+function ResolveRow({ dispute, onResolved, selectable, picked, onToggle }) {
   const [firstIn, setFirstIn] = useState(dispute.claimed_in?.slice(0, 5) || "");
   const [lastOut, setLastOut] = useState(dispute.claimed_out?.slice(0, 5) || "");
-  const [outNextDay, setOutNextDay] = useState(!!dispute.claimed_out_date && String(dispute.claimed_out_date).slice(0, 10) > String(dispute.date).slice(0, 10));
+  const [outNextDay, setOutNextDay] = useState(() => isNextDayClaim(dispute));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,6 +110,7 @@ function ResolveRow({ dispute, onResolved }) {
         status_override: dispute.issue_type === "weekly_off" ? "weekoff" : "present",
       });
       const who = `${dispute.hr_employees?.first_name || ""} ${dispute.hr_employees?.last_name || ""}`.trim();
+      notifyQueueChanged();
       onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${who ? `${who}’s` : "the"} dispute for ${formatDate(dispute.date)}.`);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not settle this dispute. Nothing changed, try again.");
@@ -118,6 +125,11 @@ function ResolveRow({ dispute, onResolved }) {
 
   return (
     <tr className="border-b border-ink/[0.06] last:border-0 align-top">
+      <td className="pl-5 pr-0 py-3.5 w-8">
+        {selectable && (
+          <input type="checkbox" checked={picked} onChange={() => onToggle(dispute.id)} aria-label={`Select ${employee?.first_name || "dispute"} for bulk approval`} />
+        )}
+      </td>
       <td className="px-5 py-3.5">
         <span className="text-ink font-medium">{employee?.first_name} {employee?.last_name}</span>
         <div className="text-xs text-ink/70 font-nums">{employee?.employee_code}</div>
@@ -137,14 +149,7 @@ function ResolveRow({ dispute, onResolved }) {
         )}
         <AttachmentLinks attachments={dispute.attachments} />
         <DisputeDayFacts d={dispute} />
-        {dispute.hint && (
-          <div className="mt-1.5 text-[11px]" title="Advice only, based on punches, leave and proof. You decide.">
-            <span className={`inline-block rounded-sm px-2 py-0.5 font-semibold ${dispute.hint.verdict === "supports" ? "bg-jade-500/15 text-jade-700" : dispute.hint.verdict === "against" ? "bg-rust-500/10 text-rust-500" : "bg-ochre-500/15 text-ochre-700"}`}>
-              Suggested: {dispute.hint.verdict === "supports" ? "records support this" : dispute.hint.verdict === "against" ? "records contradict this" : "check before deciding"}
-            </span>
-            <ul className="mt-1 text-ink/65 list-disc pl-4">{dispute.hint.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
-          </div>
-        )}
+        <DisputeHint hint={dispute.hint} />
         <AddEvidence disputeId={dispute.id} canCctv onDone={onResolved} />
         {dispute.claims_store_visit && (
           <div className={`text-[11px] mt-1.5 font-semibold ${dispute.store_visit_verified ? "text-jade-700" : (dispute.movement || []).length ? "text-ochre-700" : "text-rust-500"}`}>
@@ -216,27 +221,39 @@ export default function Disputes() {
   const [tab, setTab] = useState("pending");
   const [disputes, setDisputes] = useState(() => (hasLayoutData ? layoutPendingDisputes : []));
   const [loading, setLoading] = useState(!hasLayoutData);
-  const [location, setLocation] = useState("all");
-  const [search, setSearch] = useState("");
-  const [department, setDepartment] = useState("all");
-  const [issueType, setIssueType] = useState("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  // ?q=<employee code> (a link from elsewhere) searches for that person with every other filter open.
+  const [params] = useSearchParams();
+  const linked = params.get("q") || undefined;
+  const [search, setSearch] = useStickyState("disputes.search", "", linked);
+  const [location, setLocation] = useStickyState("disputes.location", "all", linked && "all");
+  const [department, setDepartment] = useStickyState("disputes.department", "all", linked && "all");
+  const [issueType, setIssueType] = useStickyState("disputes.issue", "all", linked && "all");
+  const [dateFrom, setDateFrom] = useStickyState("disputes.from", "", linked && "");
+  const [dateTo, setDateTo] = useStickyState("disputes.to", "", linked && "");
+  const [cycle, setCycle] = useStickyState("disputes.cycle", "all", linked && "all");
+  const { user } = useAuth();
+  const confirm = useConfirm();
+  const [picked, setPicked] = useState(() => new Set());
+  const [bulkNote, setBulkNote] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkReport, setBulkReport] = useState(null);
   const [flash, setFlash] = useState("");
   const [moreFilters, setMoreFilters] = useState(false);
-  const skipNextLoad = useRef(hasLayoutData);
+  const seeded = useRef(hasLayoutData);
 
+  const startFetch = useTabGuard(tab);
   const load = (silent) => {
     if (!silent) setLoading(true);
-    api.get("/api/disputes", { params: { status: tab } }).then(({ data }) => setDisputes(data)).finally(() => setLoading(false));
+    const request = startFetch();
+    api.get("/api/disputes", { params: { status: tab } })
+      .then(({ data }) => { if (request.accept()) setDisputes(data); })
+      .finally(() => { if (request.sameTab()) setLoading(false); });
   };
 
+  // The layout's copy gives the first paint; always fetch on mount so decided rows do not linger.
   useEffect(() => {
-    if (skipNextLoad.current) {
-      skipNextLoad.current = false;
-    } else {
-      load();
-    }
+    load(seeded.current);
+    seeded.current = false;
     if (tab !== "pending") return;
     const interval = setInterval(() => load(true), POLL_MS);
     return () => clearInterval(interval);
@@ -247,6 +264,11 @@ export default function Disputes() {
     const t = setTimeout(() => setFlash(""), 8000);
     return () => clearTimeout(t);
   }, [flash]);
+
+  useEffect(() => {
+    if (!linked) return;
+    setSearch(linked); setLocation("all"); setDepartment("all"); setIssueType("all"); setDateFrom(""); setDateTo(""); setCycle("all");
+  }, [linked]);
 
   const locations = useMemo(
     () => [...new Set(disputes.map((d) => d.hr_employees?.location).filter(Boolean))].sort(),
@@ -266,6 +288,7 @@ export default function Disputes() {
       if (issueType !== "all" && d.issue_type !== issueType) return false;
       if (dateFrom && d.date < dateFrom) return false;
       if (dateTo && d.date > dateTo) return false;
+      if (!inCycle(d.date, d.date, cycle)) return false;
       if (q && !`${e.first_name || ""} ${e.last_name || ""} ${e.employee_code || ""}`.toLowerCase().includes(q)) return false;
       return true;
     }).sort((a, b) => (tab === "pending"
@@ -273,10 +296,66 @@ export default function Disputes() {
       // payroll cut-off are settled first.
       ? (a.date || "").localeCompare(b.date || "")
       : (b.date || "").localeCompare(a.date || "")));
-  }, [tab, disputes, location, department, issueType, dateFrom, dateTo, search]);
+  }, [tab, disputes, location, department, issueType, dateFrom, dateTo, cycle, search]);
   const advancedActive = department !== "all" || issueType !== "all" || dateFrom || dateTo;
-  const hasFilters = search || location !== "all" || department !== "all" || issueType !== "all" || dateFrom || dateTo;
-  const clearFilters = () => { setSearch(""); setLocation("all"); setDepartment("all"); setIssueType("all"); setDateFrom(""); setDateTo(""); };
+  const hasFilters = search || location !== "all" || department !== "all" || issueType !== "all" || dateFrom || dateTo || cycle !== "all";
+  const clearFilters = () => { setSearch(""); setLocation("all"); setDepartment("all"); setIssueType("all"); setDateFrom(""); setDateTo(""); setCycle("all"); };
+  const hidden = hasFilters && disputes.length > 0;
+
+  // Bulk approval: only rows on screen can be picked, so changing tab or filter drops the rest.
+  const eligible = tab === "pending" && !loading ? filtered.filter((d) => canBulkApproveDispute(d, user?.id)) : [];
+  const selected = eligible.filter((d) => picked.has(d.id));
+  const eligibleKey = eligible.map((d) => d.id).join(",");
+  useEffect(() => {
+    setPicked((s) => {
+      const visible = new Set(eligibleKey.split(","));
+      const next = new Set([...s].filter((id) => visible.has(String(id))));
+      return next.size === s.size ? s : next;
+    });
+  }, [eligibleKey]);
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const who = (d) => `${d.hr_employees?.first_name || ""} ${d.hr_employees?.last_name || ""}`.trim() || "Employee";
+
+  const bulkApprove = async () => {
+    const rows = selected;
+    const many = rows.length === 1 ? "dispute" : "disputes";
+    const message = (
+      <span className="block">
+        <span className="block mb-2">Approve {rows.length} {many}? The employee’s claimed times will be used.</span>
+        <span className="block max-h-56 overflow-y-auto text-xs font-nums">
+          {rows.map((d) => <span key={d.id} className="block">{who(d)} · {formatDate(d.date)}</span>)}
+        </span>
+      </span>
+    );
+    if (!(await confirm(message, { confirmLabel: "Approve them" }))) return;
+    setBulkBusy(true);
+    setBulkReport(null);
+    setFlash("");
+    const report = { approved: 0, skipped: [], stopped: "" };
+    for (let i = 0; i < rows.length; i += 1) {
+      const d = rows[i];
+      try {
+        await api.put(`/api/disputes/${d.id}`, disputeApproveBody(d, bulkNote));
+        report.approved += 1;
+      } catch (err) {
+        const detail = err.response?.data?.detail;
+        const why = typeof detail === "string" ? detail : err.message || "Could not save";
+        const status = err.response?.status;
+        if (!status || status >= 500) {
+          const left = rows.length - i - 1;
+          report.stopped = `Stopped at ${who(d)}, ${formatDate(d.date)}: ${why}. Check that dispute before trying again.${left ? ` ${left} more not sent.` : ""}`;
+          break;
+        }
+        report.skipped.push({ id: d.id, label: `${who(d)}, ${formatDate(d.date)}`, why });
+      }
+    }
+    setPicked(new Set());
+    setBulkNote("");
+    setBulkReport(report);
+    setBulkBusy(false);
+    load(true);
+    notifyQueueChanged();
+  };
   const inputCls = "rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
 
   return (
@@ -293,7 +372,7 @@ export default function Disputes() {
       <SlidingTabs
         tabs={TABS.map((t) => (t.key === "pending" && tab === "pending" && !loading ? { ...t, label: `Pending · ${disputes.length}` } : t))}
         value={tab}
-        onChange={(t) => { setTab(t); setFlash(""); }}
+        onChange={(t) => { setTab(t); setFlash(""); setBulkReport(null); setPicked(new Set()); }}
         className="flex gap-1 mb-4"
       />
 
@@ -308,7 +387,10 @@ export default function Disputes() {
           onChange={(e) => setSearch(e.target.value)} className={`${inputCls} w-64`} />
         <select aria-label="Filter by location" value={location} onChange={(e) => setLocation(e.target.value)} className={inputCls}>
           <option value="all">All locations</option>
-          {locations.map((x) => <option key={x} value={x}>{x}</option>)}
+          {withSelected(locations, location).map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+        <select aria-label="Filter by pay cycle" value={cycle} onChange={(e) => setCycle(e.target.value)} className={inputCls}>
+          {CYCLE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
         <button type="button" onClick={() => setMoreFilters((v) => !v)} aria-expanded={moreFilters || !!advancedActive}
           className="flex items-center gap-1 text-sm text-ink/70 hover:text-ink pb-2">
@@ -319,11 +401,11 @@ export default function Disputes() {
           <>
         <select aria-label="Filter by department" value={department} onChange={(e) => setDepartment(e.target.value)} className={inputCls}>
           <option value="all">All departments</option>
-          {departments.map((x) => <option key={x} value={x}>{x}</option>)}
+          {withSelected(departments, department).map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
         <select aria-label="Filter by issue" value={issueType} onChange={(e) => setIssueType(e.target.value)} className={inputCls}>
           <option value="all">All issues</option>
-          {issueTypes.map((x) => <option key={x} value={x}>{x.replace(/_/g, " ")}</option>)}
+          {withSelected(issueTypes, issueType).map((x) => <option key={x} value={x}>{x.replace(/_/g, " ")}</option>)}
         </select>
         <label className="text-xs text-ink/70">From <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className={`${inputCls} ml-1`} /></label>
         <label className="text-xs text-ink/70">To <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className={`${inputCls} ml-1`} /></label>
@@ -333,10 +415,33 @@ export default function Disputes() {
         {hasFilters && !loading && <span className="text-xs text-ink/60 pb-2.5">Showing {filtered.length} of {disputes.length}</span>}
       </div>
 
+      {bulkReport && (
+        <div role="status" className="mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-ink">
+          <p>Approved {bulkReport.approved}.{bulkReport.skipped.length ? ` Skipped ${bulkReport.skipped.length}.` : ""}</p>
+          {bulkReport.skipped.map((s) => <p key={s.id} className="text-xs text-rust-500 mt-0.5">{s.label}: {s.why}</p>)}
+          {bulkReport.stopped && <p className="text-xs text-rust-500 mt-0.5">{bulkReport.stopped}</p>}
+          <button type="button" onClick={() => setBulkReport(null)} className="text-xs text-jade-700 hover:underline mt-1">Dismiss</button>
+        </div>
+      )}
+
+      {eligible.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 mb-3 rounded-sm border border-jade-500/30 bg-jade-500/[0.06] px-4 py-2.5 text-sm">
+          <span className="text-ink">{eligible.length} backed by records</span>
+          <button type="button" disabled={bulkBusy} onClick={() => setPicked(new Set(eligible.map((d) => d.id)))} className="text-xs font-semibold text-jade-700 hover:underline">Select all</button>
+          {selected.length > 0 && <button type="button" disabled={bulkBusy} onClick={() => setPicked(new Set())} className="text-xs text-ink/70 hover:underline">Clear</button>}
+          <input value={bulkNote} onChange={(e) => setBulkNote(e.target.value)} aria-label="Remark for all selected (optional)" placeholder="Remark for all selected (optional)" className={`${inputCls} ml-auto w-64 max-w-full !py-1.5 text-xs`} />
+          <button type="button" disabled={!selected.length || bulkBusy} onClick={bulkApprove}
+            className="flex items-center gap-1 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-jade-700 disabled:opacity-50 transition-colors">
+            <Check size={13} /> {bulkBusy ? "Approving…" : `Approve selected (${selected.length})`}
+          </button>
+        </div>
+      )}
+
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left sticky top-0 z-10 bg-paper shadow-edge">
             <tr className="border-b-2 border-ink/10">
+              {tab === "pending" && <th className="pl-5 pr-0 py-3 w-8"><span className="sr-only">Select</span></th>}
               <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Employee</th>
               <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Location</th>
               <th className="px-5 py-3 font-semibold text-[11px] text-ink/70">Date</th>
@@ -348,14 +453,17 @@ export default function Disputes() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={6}>Loading ledger…</td></tr>
+              <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={7}>Loading ledger…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={6}><EmptyState title={hasFilters ? "No disputes match these filters" : tab === "pending" ? "All caught up" : `No ${tab} disputes`} action={hasFilters ? { label: "Clear filters", onClick: clearFilters } : tab !== "pending" ? { label: "Show pending disputes", onClick: () => setTab("pending") } : { label: "Open attendance report", to: "/admin/reports/attendance" }}>{hasFilters ? "Try widening the search or removing a filter." : tab === "pending" ? "Employees report missed punches from their own attendance page." : `Disputes you ${tab} will be listed here.`}</EmptyState></td></tr>
+              <tr><td colSpan={7}><EmptyState title={hidden ? "No disputes match these filters" : tab === "pending" ? "All caught up" : `No ${tab} disputes`} action={hidden ? { label: "Clear filters", onClick: clearFilters } : tab !== "pending" ? { label: "Show pending disputes", onClick: () => setTab("pending") } : { label: "Open attendance report", to: "/admin/reports/attendance" }}>{hidden ? `The search or filters are hiding ${disputes.length} ${tab} dispute${disputes.length === 1 ? "" : "s"}.` : tab === "pending" ? "Employees report missed punches from their own attendance page." : `Disputes you ${tab} will be listed here.`}</EmptyState></td></tr>
             ) : tab === "pending" ? (
               filtered.map((d) => (
                 <ResolveRow
                   key={d.id}
                   dispute={d}
+                  selectable={!bulkBusy && canBulkApproveDispute(d, user?.id)}
+                  picked={picked.has(d.id)}
+                  onToggle={toggle}
                   onResolved={(msg) => {
                     if (typeof msg === "string") {
                       const left = Math.max(0, disputes.length - 1);
@@ -394,7 +502,7 @@ export default function Disputes() {
                     )}
                     {d.admin_note && <p className="text-xs text-ink/70 mt-1.5"><strong>Decision note:</strong> {d.admin_note}</p>}
                     <DelayAndResponse dispute={d} />
-                    <RespondBox dispute={d} onDone={() => load(true)} />
+                    <RespondBox dispute={d} onDone={() => { load(true); notifyQueueChanged(); }} />
                   </td>
                   <td className="px-5 py-3.5"><StampBadge status={d.status}>{d.status}</StampBadge>{d.resolved_by_role && <div className="text-[11px] text-ink/60 mt-1">by {d.resolved_by_role === "manager" ? "reporting manager" : d.resolved_by_role === "ai" ? "AI policy review (auto)" : d.resolved_by_role === "policy" ? "attendance policy (auto)" : "HR"}</div>}</td>
                 </tr>

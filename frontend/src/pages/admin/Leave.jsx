@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowDownUp, CalendarDays, Check, CheckCircle2, ShieldAlert, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 
@@ -10,6 +10,7 @@ import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { formatDate } from "../../lib/format.js";
 import { LEAVE_LABELS } from "../../lib/leaveTypes.js";
+import { CYCLE_OPTIONS, inCycle, notifyQueueChanged, todayIst, useStickyState, useTabGuard, withSelected } from "../../lib/queueFilters.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
 import EmptyState from "../../components/EmptyState.jsx";
@@ -19,10 +20,9 @@ const NO_DEPT = "No department";
 const dayCount = (r) => (new Date(r.end_date) - new Date(r.start_date)) / 86400000 + 1;
 const fullName = (r) => `${r.hr_employees?.first_name || ""} ${r.hr_employees?.last_name || ""}`.trim();
 const OVERDUE_DAYS = 3; // keep in step with routers/leave_reminders.py
-const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-const waitingDays = (r) => (r.created_at ? Math.floor((Date.parse(todayIso()) - Date.parse(r.created_at.slice(0, 10))) / 86400000) : 0);
+const waitingDays = (r) => (r.created_at ? Math.floor((Date.parse(todayIst()) - Date.parse(r.created_at.slice(0, 10))) / 86400000) : 0);
 const isOverdue = (r) => r.status === "pending" && waitingDays(r) > OVERDUE_DAYS;
-const isPastDate = (r) => r.status === "pending" && r.end_date < todayIso();
+const isPastDate = (r) => r.status === "pending" && r.end_date < todayIst();
 
 function AgeFlags({ request }) {
   const waited = waitingDays(request);
@@ -59,7 +59,7 @@ const filterCls = "rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm te
 // view; a card click filters the table to that team.
 function TeamSummary({ requests, groupBy, setGroupBy, active, onPick }) {
   const teams = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIst();
     const byTeam = new Map();
     requests.forEach((r) => {
       const key = groupBy === "manager" ? managerOf(r) : deptOf(r);
@@ -69,7 +69,7 @@ function TeamSummary({ requests, groupBy, setGroupBy, active, onPick }) {
       if (isPastDate(r)) t.past += 1;
       t.days += dayCount(r);
       t.people.add(r.employee_id);
-      if (r.start_date <= today && r.end_date >= today) t.onLeaveToday.add(r.employee_id);
+      if (r.status === "approved" && r.start_date <= today && r.end_date >= today) t.onLeaveToday.add(r.employee_id);
       const label = LEAVE_LABELS[r.leave_type] || r.leave_type;
       t.types[label] = (t.types[label] || 0) + 1;
       byTeam.set(key, t);
@@ -199,6 +199,7 @@ function ResolveRow({ request, onResolved, picked, onToggle }) {
     setError("");
     try {
       const { data } = await api.put(`/api/leave-requests/${request.id}`, { action, admin_note: note });
+      notifyQueueChanged();
       onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${fullName(request) ? `${fullName(request)}’s` : "the"} ${LEAVE_LABELS[request.leave_type] || "leave"} (${formatDate(request.start_date)}–${formatDate(request.end_date)}).${data?.pl_warning ? ` WARNING: ${data.pl_warning}` : ""}`);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not save this decision. Nothing changed, try again.");
@@ -325,16 +326,23 @@ export default function Leave() {
   const [tab, setTab] = useState("pending");
   const [requests, setRequests] = useState(() => (hasLayoutData ? layoutPendingLeave : []));
   const [loading, setLoading] = useState(!hasLayoutData);
-  const [location, setLocation] = useState("all");
+  // ?q=<employee code> (a link from elsewhere) searches for that person with every other filter open.
+  const [params] = useSearchParams();
+  const linked = params.get("q") || undefined;
+  const [location, setLocation] = useStickyState("leave.location", "all", linked && "all");
+  const [cycle, setCycle] = useStickyState("leave.cycle", "all", linked && "all");
   // Pending opens oldest-first (waiting longest = most urgent); decided tabs
-  // open most-recent-first.
-  const [sort, setSort] = useState("oldest");
+  // open most-recent-first. Each keeps its own choice.
+  const [pendingSort, setPendingSort] = useStickyState("leave.sort", "oldest");
+  const [decidedSort, setDecidedSort] = useStickyState("leave.sortDecided", "newest");
+  const sort = tab === "pending" ? pendingSort : decidedSort;
+  const setSort = tab === "pending" ? setPendingSort : setDecidedSort;
   const [flash, setFlash] = useState("");
-  const [groupBy, setGroupBy] = useState("manager");
+  const [groupBy, setGroupBy] = useStickyState("leave.groupBy", "manager");
   const [team, setTeam] = useState("");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useStickyState("leave.search", "", linked);
   const [attention, setAttention] = useState("");
-  const skipNextLoad = useRef(hasLayoutData);
+  const seeded = useRef(hasLayoutData);
   const confirm = useConfirm();
   const [picked, setPicked] = useState(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -345,29 +353,37 @@ export default function Leave() {
     return () => clearTimeout(t);
   }, [flash]);
 
+  const startFetch = useTabGuard(tab);
   const load = (silent) => {
     if (!silent) setLoading(true);
-    api.get("/api/leave-requests", { params: { status: tab } }).then(({ data }) => setRequests(data)).finally(() => setLoading(false));
+    const request = startFetch();
+    api.get("/api/leave-requests", { params: { status: tab } })
+      .then(({ data }) => { if (request.accept()) setRequests(data); })
+      .finally(() => { if (request.sameTab()) setLoading(false); });
   };
 
+  // The layout's copy gives the first paint; always fetch on mount so decided rows do not linger.
   useEffect(() => {
-    if (skipNextLoad.current) {
-      skipNextLoad.current = false;
-    } else {
-      load();
-    }
+    load(seeded.current);
+    seeded.current = false;
     if (tab !== "pending") return;
     const interval = setInterval(() => load(true), POLL_MS);
     return () => clearInterval(interval);
   }, [tab]);
 
+  useEffect(() => {
+    if (!linked) return;
+    setQ(linked); setLocation("all"); setCycle("all"); setTeam(""); setAttention("");
+  }, [linked]);
+
   const locations = useMemo(
     () => [...new Set(requests.map((r) => r.hr_employees?.location).filter(Boolean))].sort(),
     [requests],
   );
+  // Location and pay cycle narrow everything on the page, including the team cards and the attention counts.
   const byLocation = useMemo(
-    () => (location === "all" ? requests : requests.filter((r) => r.hr_employees?.location === location)),
-    [requests, location],
+    () => requests.filter((r) => (location === "all" || r.hr_employees?.location === location) && inCycle(r.start_date, r.end_date, cycle)),
+    [requests, location, cycle],
   );
   const filtered = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -385,6 +401,8 @@ export default function Leave() {
   const overdueCount = byLocation.filter(isOverdue).length;
   const pastCount = byLocation.filter(isPastDate).length;
   const changeGroupBy = (v) => { setGroupBy(v); setTeam(""); };
+  const hasFilters = !!(q || team || attention || location !== "all" || cycle !== "all");
+  const clearFilters = () => { setTeam(""); setQ(""); setAttention(""); setLocation("all"); setCycle("all"); };
   const cleanIds = filtered.filter((r) => r.insight?.clean).map((r) => r.id);
   const pickedVisible = cleanIds.filter((id) => picked.has(id));
 
@@ -396,6 +414,7 @@ export default function Leave() {
       setFlash(`Approved ${data.approved.length}.${data.skipped.length ? ` Skipped ${data.skipped.length}: ${data.skipped.map((s) => s.why).slice(0, 2).join("; ")}` : ""}`);
       setPicked(new Set());
       load(true);
+      notifyQueueChanged();
     } catch (err) {
       setFlash(err.response?.data?.detail || "Bulk approval failed. Nothing was changed.");
     } finally { setBulkBusy(false); }
@@ -416,9 +435,12 @@ export default function Leave() {
             className={filterCls}
           >
             <option value="all">All locations</option>
-            {locations.map((loc) => (
+            {withSelected(locations, location).map((loc) => (
               <option key={loc} value={loc}>{loc}</option>
             ))}
+          </select>
+          <select aria-label="Filter by pay cycle" value={cycle} onChange={(e) => { setCycle(e.target.value); setTeam(""); }} className={filterCls}>
+            {CYCLE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           <Link to="/admin/leave-calendar" className="inline-flex items-center gap-1.5 text-sm font-semibold text-jade-700 hover:underline"><CalendarDays size={15} /> Leave calendar</Link>
           <RedCardExceptionTrigger onFiled={() => load(true)} />
@@ -428,7 +450,7 @@ export default function Leave() {
       <SlidingTabs
         tabs={TABS.map((t) => (t.key === "pending" && tab === "pending" && !loading ? { ...t, label: `Pending · ${requests.length}` } : t))}
         value={tab}
-        onChange={(t) => { setTab(t); setTeam(""); setAttention(""); setFlash(""); setSort(t === "pending" ? "oldest" : "newest"); }}
+        onChange={(t) => { setTab(t); setTeam(""); setAttention(""); setFlash(""); }}
         className="flex gap-1 mb-4"
       />
 
@@ -472,7 +494,8 @@ export default function Leave() {
             <button onClick={() => setTeam("")} aria-label="Clear team filter"><X size={14} /></button>
           </span>
         )}
-        {(team || q || attention) && <span className="text-xs text-ink/60">Showing {filtered.length} of {byLocation.length}</span>}
+        {hasFilters && <button type="button" onClick={clearFilters} className="text-sm text-jade-700 hover:underline">Clear filters</button>}
+        {hasFilters && !loading && <span className="text-xs text-ink/60">Showing {filtered.length} of {requests.length}</span>}
       </div>
 
       {tab === "pending" && cleanIds.length > 0 && (
@@ -507,12 +530,12 @@ export default function Leave() {
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={8}>Loading ledger…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={8}>{(team || q || attention || location !== "all") && requests.length > 0 ? (
-                <EmptyState title="No leave requests match" action={{ label: "Clear filters", onClick: () => { setTeam(""); setQ(""); setAttention(""); setLocation("all"); } }}>The search, location or team filter is hiding {requests.length} {tab} request{requests.length === 1 ? "" : "s"}.</EmptyState>
+              <tr><td colSpan={8}>{hasFilters && requests.length > 0 ? (
+                <EmptyState title="No leave requests match" action={{ label: "Clear filters", onClick: clearFilters }}>The search or filters are hiding {requests.length} {tab} request{requests.length === 1 ? "" : "s"}.</EmptyState>
               ) : tab === "pending" ? (
-                <EmptyState title="All caught up" action={{ label: "View approved", onClick: () => { setTab("approved"); setSort("newest"); } }}>No leave request is waiting for a decision.</EmptyState>
+                <EmptyState title="All caught up" action={{ label: "View approved", onClick: () => setTab("approved") }}>No leave request is waiting for a decision.</EmptyState>
               ) : (
-                <EmptyState title={`No ${tab} leave requests`} action={{ label: "View pending", onClick: () => { setTab("pending"); setSort("oldest"); } }}>Requests show here once an employee applies.</EmptyState>
+                <EmptyState title={`No ${tab} leave requests`} action={{ label: "View pending", onClick: () => setTab("pending") }}>Requests show here once an employee applies.</EmptyState>
               )}</td></tr>
             ) : tab === "pending" ? (
               filtered.map((r) => (

@@ -1,9 +1,10 @@
-import { Check, MapPin, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, CheckCircle2, MapPin, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { formatFullDate, formatTime } from "../../lib/format.js";
+import { notifyQueueChanged, todayIst, useStickyState, useTabGuard, withSelected } from "../../lib/queueFilters.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
 import EmptyState from "../../components/EmptyState.jsx";
@@ -28,7 +29,9 @@ function ResolveRow({ visit, onResolved }) {
     setError("");
     try {
       await api.post(`/api/market-visits/${visit.id}/resolve`, { action, note });
-      onResolved();
+      notifyQueueChanged();
+      const who = `${visit.hr_employees?.first_name || ""} ${visit.hr_employees?.last_name || ""}`.trim();
+      onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${who ? `${who}’s` : "the"} ${visit.visit_type === "check_out" ? "check-out" : "check-in"} of ${formatDateTime(visit.captured_at)}.`);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not save — try again");
     } finally {
@@ -147,16 +150,52 @@ export default function MarketVisits() {
   const [visits, setVisits] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const [flash, setFlash] = useState("");
+  const [search, setSearch] = useStickyState("visits.search", "");
+  const [location, setLocation] = useStickyState("visits.location", "all");
+  const [visitType, setVisitType] = useStickyState("visits.type", "all");
+  const [dateFrom, setDateFrom] = useStickyState("visits.from", "");
+  const [dateTo, setDateTo] = useStickyState("visits.to", "");
+
+  useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(""), 8000);
+    return () => clearTimeout(t);
+  }, [flash]);
+
   // Pending: oldest first, so the longest wait is decided first. After a decision
   // the list refreshes quietly instead of flashing "Loading…".
+  const startFetch = useTabGuard(tab);
   const load = (silent) => {
     if (!silent) setLoading(true);
+    const request = startFetch();
     api.get("/api/market-visits", { params: { status: tab } })
-      .then(({ data }) => setVisits(tab === "pending" ? [...data].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at))) : data))
-      .finally(() => setLoading(false));
+      .then(({ data }) => {
+        if (request.accept()) setVisits(tab === "pending" ? [...data].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at))) : data);
+      })
+      .finally(() => { if (request.sameTab()) setLoading(false); });
   };
 
   useEffect(() => { load(); }, [tab]);
+
+  const locations = useMemo(
+    () => [...new Set(visits.map((v) => v.hr_employees?.location).filter(Boolean))].sort(),
+    [visits],
+  );
+  const q = search.trim().toLowerCase();
+  const filtered = visits.filter((v) => {
+    const e = v.hr_employees || {};
+    if (location !== "all" && e.location !== location) return false;
+    if (visitType !== "all" && (v.visit_type === "check_out" ? "check_out" : "check_in") !== visitType) return false;
+    // The calendar day in India on which the photo was taken.
+    const day = v.captured_at ? todayIst(new Date(v.captured_at)) : "";
+    if (dateFrom && day < dateFrom) return false;
+    if (dateTo && day > dateTo) return false;
+    return !q || `${e.first_name || ""} ${e.last_name || ""} ${e.employee_code || ""}`.toLowerCase().includes(q);
+  });
+  const hasFilters = !!(search || location !== "all" || visitType !== "all" || dateFrom || dateTo);
+  const clearFilters = () => { setSearch(""); setLocation("all"); setVisitType("all"); setDateFrom(""); setDateTo(""); };
+  const inputCls = "rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
 
   return (
     <div>
@@ -167,7 +206,31 @@ export default function MarketVisits() {
 
       <GeofencePanel />
 
-      <SlidingTabs tabs={TABS} value={tab} onChange={setTab} className="flex gap-1 mb-4" />
+      <SlidingTabs tabs={TABS} value={tab} onChange={(t) => { setTab(t); setFlash(""); }} className="flex gap-1 mb-4" />
+
+      {flash && (
+        <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
+          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-4 mb-4">
+        <input type="search" aria-label="Search employee" placeholder="Search name or employee code" value={search}
+          onChange={(e) => setSearch(e.target.value)} className={`${inputCls} w-64`} />
+        <select aria-label="Filter by location" value={location} onChange={(e) => setLocation(e.target.value)} className={inputCls}>
+          <option value="all">All locations</option>
+          {withSelected(locations, location).map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+        <select aria-label="Filter by check-in type" value={visitType} onChange={(e) => setVisitType(e.target.value)} className={inputCls}>
+          <option value="all">Check-ins and check-outs</option>
+          <option value="check_in">Check-ins only</option>
+          <option value="check_out">Check-outs only</option>
+        </select>
+        <label className="text-xs text-ink/70">From <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className={`${inputCls} ml-1`} /></label>
+        <label className="text-xs text-ink/70">To <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className={`${inputCls} ml-1`} /></label>
+        {hasFilters && <button type="button" onClick={clearFilters} className="text-sm text-jade-700 hover:underline">Clear filters</button>}
+        {hasFilters && !loading && <span className="text-xs text-ink/60">Showing {filtered.length} of {visits.length}</span>}
+      </div>
 
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
@@ -185,12 +248,14 @@ export default function MarketVisits() {
           <tbody>
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={6}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
+            ) : filtered.length === 0 && hasFilters && visits.length > 0 ? (
+              <tr><td colSpan={6}><EmptyState title="No check-ins match these filters" action={{ label: "Clear filters", onClick: clearFilters }}>The filters are hiding {visits.length} {tab} record{visits.length === 1 ? "" : "s"}.</EmptyState></td></tr>
             ) : visits.length === 0 ? (
               <tr><td colSpan={6}><EmptyState title={`No ${tab} check-ins`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Check-ins show here once an employee checks in at a market visit.</EmptyState></td></tr>
             ) : tab === "pending" ? (
-              visits.map((v) => <ResolveRow key={v.id} visit={v} onResolved={() => load(true)} />)
+              filtered.map((v) => <ResolveRow key={v.id} visit={v} onResolved={(msg) => { setFlash(msg); load(true); }} />)
             ) : (
-              visits.map((v) => (
+              filtered.map((v) => (
                 <tr key={v.id} className="border-b border-ink/[0.06] last:border-0">
                   <td className="px-5 py-3.5">
                     {v.photo_url ? (

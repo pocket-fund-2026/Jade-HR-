@@ -1,9 +1,11 @@
 import { Check, CircleCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { formatDate } from "../../lib/format.js";
+import { notifyQueueChanged, useStickyState, useTabGuard, withSelected } from "../../lib/queueFilters.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
 import EmptyState from "../../components/EmptyState.jsx";
@@ -25,6 +27,7 @@ function ResolveRow({ request, onResolved }) {
     setError("");
     try {
       await api.put(`/api/loan-requests/${request.id}`, { action, admin_note: note });
+      notifyQueueChanged();
       onResolved({
         action,
         name: `${employee?.first_name || request.first_name || ""} ${employee?.last_name || request.last_name || ""}`.trim() || request.employee_code || "Employee",
@@ -156,16 +159,46 @@ function LoanEditor({ row, onClose, onSaved }) {
   );
 }
 
-function RunningLoans() {
+// Running-loan rows carry `location` themselves; request rows carry it on the joined employee.
+const locationOf = (r) => r.location || r.hr_employees?.location || "";
+const nameAndCode = (r) => `${r.first_name || r.hr_employees?.first_name || ""} ${r.last_name || r.hr_employees?.last_name || ""} ${r.employee_code || r.hr_employees?.employee_code || ""}`.toLowerCase();
+
+function applyFilters(rows, { search, location }) {
+  const q = search.trim().toLowerCase();
+  return rows.filter((r) => (location === "all" || locationOf(r) === location) && (!q || nameAndCode(r).includes(q)));
+}
+
+function LoanFilters({ rows, shown, loading, filters }) {
+  const { search, setSearch, location, setLocation, hasFilters, clear } = filters;
+  const locations = [...new Set(rows.map(locationOf).filter(Boolean))].sort();
+  const cls = "rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
+  return (
+    <div className="flex flex-wrap items-center gap-4 mb-4">
+      <input type="search" aria-label="Search employee" placeholder="Search name or employee code" value={search}
+        onChange={(e) => setSearch(e.target.value)} className={`${cls} w-64`} />
+      <select aria-label="Filter by location" value={location} onChange={(e) => setLocation(e.target.value)} className={cls}>
+        <option value="all">All locations</option>
+        {withSelected(locations, location).map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+      {hasFilters && <button type="button" onClick={clear} className="text-sm text-jade-700 hover:underline">Clear filters</button>}
+      {hasFilters && !loading && <span className="text-xs text-ink/60">Showing {shown} of {rows.length}</span>}
+    </div>
+  );
+}
+
+function RunningLoans({ filters }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
   const [picker, setPicker] = useState([]);
   const [saved, setSaved] = useState("");
-  const load = () => { setLoading(true); api.get("/api/loans/active").then(({ data }) => setRows(data)).finally(() => setLoading(false)); };
+  // Only the first load shows "Loading…"; after a save the table refreshes in place.
+  const load = () => { api.get("/api/loans/active").then(({ data }) => setRows(data)).finally(() => setLoading(false)); };
   useEffect(() => { load(); api.get("/api/loans/employees").then(({ data }) => setPicker(data)); }, []);
   const onSaved = () => { setSaved(`Saved ${editing?.first_name || ""}’s loan.`); setEditing(null); load(); };
   const addFor = (id) => { const e = picker.find((p) => p.id === id); if (e) setEditing({ ...e, standing_loan_emi: 0 }); };
+
+  const filtered = applyFilters(rows, filters);
 
   return (
     <div>
@@ -178,6 +211,7 @@ function RunningLoans() {
         {saved && <span role="status" className="text-xs text-jade-600 font-semibold">{saved}</span>}
       </div>
       {editing && <LoanEditor key={editing.id} row={editing} onClose={() => setEditing(null)} onSaved={onSaved} />}
+      <LoanFilters rows={rows} shown={filtered.length} loading={loading} filters={filters} />
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left bg-paper shadow-edge">
@@ -190,7 +224,9 @@ function RunningLoans() {
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={9}>Loading…</td></tr>
             ) : rows.length === 0 ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={9}>No running loans. Use “Add a loan for…” above.</td></tr>
-            ) : rows.map((r) => (
+            ) : filtered.length === 0 ? (
+              <tr><td colSpan={9}><EmptyState title="No loans match these filters" action={{ label: "Clear filters", onClick: filters.clear }}>The search or location filter is hiding {rows.length} running loan{rows.length === 1 ? "" : "s"}.</EmptyState></td></tr>
+            ) : filtered.map((r) => (
               <tr key={r.id} className="border-b border-ink/[0.06] last:border-0">
                 <td className="px-5 py-3.5"><span className="text-ink font-medium">{r.first_name} {r.last_name}</span><div className="text-xs text-ink/70 font-nums">{r.employee_code}</div></td>
                 <td className="px-5 py-3.5 text-ink/70">{r.location || "—"}</td>
@@ -211,22 +247,41 @@ function RunningLoans() {
 }
 
 export default function Loans() {
-  const [tab, setTab] = useState("running");
+  // ?q=<employee code> (a link from elsewhere) opens Pending, searches for that person and opens the location filter.
+  const [params] = useSearchParams();
+  const linked = params.get("q") || undefined;
+  const [tab, setTab] = useState(linked ? "pending" : "running");
+  const [search, setSearch] = useStickyState("loans.search", "", linked);
+  const [location, setLocation] = useStickyState("loans.location", "all", linked && "all");
+  const filters = {
+    search, setSearch, location, setLocation,
+    hasFilters: !!(search || location !== "all"),
+    clear: () => { setSearch(""); setLocation("all"); },
+  };
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [lastDone, setLastDone] = useState(null);
 
-  const load = () => {
+  const startFetch = useTabGuard(tab);
+  const load = (silent) => {
     if (tab === "running") { setLoading(false); return; }
-    setLoading(true);
-    api.get("/api/loan-requests", { params: { status: tab } }).then(({ data }) => setRequests(data)).finally(() => setLoading(false));
+    if (!silent) setLoading(true);
+    const request = startFetch();
+    api.get("/api/loan-requests", { params: { status: tab } })
+      .then(({ data }) => { if (request.accept()) setRequests(data); })
+      .finally(() => { if (request.sameTab()) setLoading(false); });
   };
 
-  useEffect(load, [tab]);
+  useEffect(() => { load(); }, [tab]);
+  useEffect(() => {
+    if (!linked) return;
+    setTab("pending"); setSearch(linked); setLocation("all");
+  }, [linked]);
+  const filtered = applyFilters(requests, filters);
 
   const onResolved = (done) => {
     setLastDone(done);
-    load();
+    load(true);
   };
 
   return (
@@ -251,7 +306,9 @@ export default function Loans() {
         </div>
       )}
 
-      {tab === "running" && <RunningLoans />}
+      {tab === "running" && <RunningLoans filters={filters} />}
+
+      {tab !== "running" && <LoanFilters rows={requests} shown={filtered.length} loading={loading} filters={filters} />}
 
       {tab !== "running" && <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
@@ -270,12 +327,14 @@ export default function Loans() {
           <tbody>
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={7}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
+            ) : filtered.length === 0 && requests.length > 0 ? (
+              <tr><td colSpan={7}><EmptyState title="No loan requests match these filters" action={{ label: "Clear filters", onClick: filters.clear }}>The search or location filter is hiding {requests.length} {tab} request{requests.length === 1 ? "" : "s"}.</EmptyState></td></tr>
             ) : requests.length === 0 ? (
               <tr><td colSpan={7}><EmptyState title={`No ${tab} loan requests`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Loan requests show here once an employee applies.</EmptyState></td></tr>
             ) : tab === "pending" ? (
-              requests.map((r) => <ResolveRow key={r.id} request={r} onResolved={onResolved} />)
+              filtered.map((r) => <ResolveRow key={r.id} request={r} onResolved={onResolved} />)
             ) : (
-              requests.map((r) => (
+              filtered.map((r) => (
                 <tr key={r.id} className="border-b border-ink/[0.06] last:border-0">
                   <td className="px-5 py-3.5">
                     <span className="text-ink font-medium">{r.hr_employees?.first_name || r.first_name} {r.hr_employees?.last_name || r.last_name}</span>
