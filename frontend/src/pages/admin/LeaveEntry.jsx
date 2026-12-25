@@ -1,5 +1,5 @@
 import { CheckCircle2, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import api from "../../lib/api.js";
@@ -77,7 +77,7 @@ function EntryForm({ employees, onAdded }) {
             <option value="">Select an employee…</option>
             {employees.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.employee_code} — {e.first_name} {e.last_name}{!e.is_active ? " (Inactive)" : ""}
+                {e.employee_code} — {e.first_name} {e.last_name}
               </option>
             ))}
           </select>
@@ -163,7 +163,8 @@ export default function LeaveEntry() {
   const [pageSize, setPageSize] = useState(20);
 
   useEffect(() => {
-    api.get("/api/employees", { params: { lite: true } }).then(({ data }) => {
+    // Inactive people are needed for the ledger filter below; the entry form only offers active ones.
+    api.get("/api/employees", { params: { lite: true, include_inactive: true } }).then(({ data }) => {
       setEmployees([...data].sort((a, b) => (a.is_active === b.is_active ? 0 : a.is_active ? -1 : 1)));
     });
   }, []);
@@ -192,6 +193,12 @@ export default function LeaveEntry() {
     load();
   };
 
+  const activeEmployees = useMemo(() => employees.filter((e) => e.is_active), [employees]);
+  const listed = useMemo(
+    () => (status === "both" ? employees : employees.filter((e) => e.is_active === (status === "active"))),
+    [employees, status],
+  );
+
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
@@ -199,7 +206,7 @@ export default function LeaveEntry() {
       <h2 className="font-display text-2xl text-ink mb-1">Leave entry</h2>
       <p className="text-sm text-ink/70 mb-6">Manually credit, debit, or adjust an employee’s leave balance.</p>
 
-      <EntryForm employees={employees} onAdded={(msg) => { setFlash(msg); setPage(1); load(); }} />
+      <EntryForm employees={activeEmployees} onAdded={(msg) => { setFlash(msg); setPage(1); load(); }} />
 
       {flash && (
         <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
@@ -217,7 +224,13 @@ export default function LeaveEntry() {
             {["active", "inactive", "both"].map((s) => (
               <button
                 key={s}
-                onClick={() => { setStatus(s); setPage(1); }}
+                onClick={() => {
+                  setStatus(s);
+                  setPage(1);
+                  // Drop a chosen person who is not in the newly selected group.
+                  const chosen = employees.find((e) => e.id === employeeFilter);
+                  if (chosen && s !== "both" && chosen.is_active !== (s === "active")) setEmployeeFilter("");
+                }}
                 className={`px-3 py-1.5 font-semibold capitalize transition-colors ${status === s ? "bg-ledger-800 text-manila" : "bg-paper text-ink/70 hover:text-ink"}`}
               >
                 {s}
@@ -230,7 +243,7 @@ export default function LeaveEntry() {
             className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
           >
             <option value="">All employees</option>
-            {employees.map((e) => (
+            {listed.map((e) => (
               <option key={e.id} value={e.id}>{e.employee_code} — {e.first_name} {e.last_name}</option>
             ))}
           </select>

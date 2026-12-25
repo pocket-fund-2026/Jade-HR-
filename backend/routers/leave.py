@@ -664,14 +664,6 @@ def create_leave_request(body: LeaveRequestCreate, user: dict = Depends(get_curr
             raise HTTPException(status_code=400, detail="Half Day leave covers a single date — set From and To to the same day")
         if body.half_day_session not in ("first", "second"):
             raise HTTPException(status_code=400, detail="Choose which half of the day: first half or second half")
-        clash = (
-            supabase.table("hr_leave_requests").select("id")
-            .eq("employee_id", target["id"]).in_("status", ["pending", "approved"])
-            .lte("start_date", body.start_date.isoformat()).gte("end_date", body.start_date.isoformat())
-            .execute().data
-        )
-        if clash:
-            raise HTTPException(status_code=400, detail="You already have a leave request covering that date")
         requested_days = 0.5
 
     # Paid Leave is never refused for balance, probation or a missing confirmation date (owner, 23 Dec 2026): that left
@@ -712,12 +704,26 @@ def create_leave_request(body: LeaveRequestCreate, user: dict = Depends(get_curr
             raise HTTPException(status_code=400, detail="Invalid attachment")
         row["attachment_path"] = body.attachment_path
         row["attachment_filename"] = body.attachment_filename
-    dup = find_recent_duplicate("hr_leave_requests", {
+    match = {
         "employee_id": row["employee_id"], "leave_type": row["leave_type"],
         "start_date": row["start_date"], "end_date": row["end_date"], "reason": row["reason"],
-    })
+    }
+    if body.leave_type == "half_day":
+        match["half_day_session"] = row["half_day_session"]  # the other half is a different request, not a re-send
+    dup = find_recent_duplicate("hr_leave_requests", match)
     if dup:
         return dup  # double-submit: already filed (and approvers already emailed)
+    # One pending or approved request per date, whatever the leave type. Runs after the duplicate check so a
+    # double-click still gets the original request back instead of an error.
+    clash = (
+        supabase.table("hr_leave_requests").select("id,start_date,end_date")
+        .eq("employee_id", target["id"]).in_("status", ["pending", "approved"])
+        .lte("start_date", row["end_date"]).gte("end_date", row["start_date"])
+        .execute().data
+    )
+    dates = ", ".join(sorted(f"{c['start_date']} to {c['end_date']}" for c in clash or [] if c.get("start_date")))
+    if dates:
+        raise HTTPException(status_code=400, detail=f"You already have a leave request covering that date ({dates})")
     inserted = supabase.table("hr_leave_requests").insert(row).execute()
 
     # Notification is best-effort: the request is already saved, so a failure

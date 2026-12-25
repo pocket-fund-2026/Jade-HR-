@@ -1,10 +1,11 @@
 import { Check, CheckCircle2, Paperclip, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 
 import StampBadge from "../../components/StampBadge.jsx";
 import api from "../../lib/api.js";
 import { formatDate } from "../../lib/format.js";
+import { notifyQueueChanged, useStickyState, useTabGuard, withSelected } from "../../lib/queueFilters.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
 import EmptyState from "../../components/EmptyState.jsx";
@@ -25,6 +26,7 @@ function ResolveRow({ request, onResolved }) {
     try {
       await api.put(`/api/absence-requests/${request.id}`, { action, admin_note: note });
       const who = `${request.hr_employees?.first_name || request.first_name || ""} ${request.hr_employees?.last_name || request.last_name || ""}`.trim();
+      notifyQueueChanged();
       onResolved(`${action === "approve" ? "Approved" : "Rejected"} ${who ? `${who}’s` : "the"} work absence for ${formatDate(request.start_date)}–${formatDate(request.end_date)}.`);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not save this decision. Nothing changed, try again.");
@@ -97,21 +99,27 @@ export default function WorkAbsence() {
   const [tab, setTab] = useState("pending");
   const [requests, setRequests] = useState(() => (hasLayoutData ? layoutPending : []));
   const [loading, setLoading] = useState(!hasLayoutData);
-  const [location, setLocation] = useState("all");
+  // ?q=<employee code> (a link from elsewhere) searches for that person with every other filter open.
+  const [params] = useSearchParams();
+  const linked = params.get("q") || undefined;
+  const [search, setSearch] = useStickyState("absence.search", "", linked);
+  const [location, setLocation] = useStickyState("absence.location", "all", linked && "all");
   const [flash, setFlash] = useState("");
-  const skipNextLoad = useRef(hasLayoutData);
+  const seeded = useRef(hasLayoutData);
 
+  const startFetch = useTabGuard(tab);
   const load = (silent) => {
     if (!silent) setLoading(true);
-    api.get("/api/absence-requests", { params: { status: tab } }).then(({ data }) => setRequests(data)).finally(() => setLoading(false));
+    const request = startFetch();
+    api.get("/api/absence-requests", { params: { status: tab } })
+      .then(({ data }) => { if (request.accept()) setRequests(data); })
+      .finally(() => { if (request.sameTab()) setLoading(false); });
   };
 
+  // The layout's copy gives the first paint; always fetch on mount so decided rows do not linger.
   useEffect(() => {
-    if (skipNextLoad.current) {
-      skipNextLoad.current = false;
-    } else {
-      load();
-    }
+    load(seeded.current);
+    seeded.current = false;
     if (tab !== "pending") return;
     const interval = setInterval(() => load(true), POLL_MS);
     return () => clearInterval(interval);
@@ -123,14 +131,25 @@ export default function WorkAbsence() {
     return () => clearTimeout(t);
   }, [flash]);
 
+  useEffect(() => {
+    if (!linked) return;
+    setSearch(linked); setLocation("all");
+  }, [linked]);
+
   const locations = useMemo(
     () => [...new Set(requests.map((r) => r.hr_employees?.location).filter(Boolean))].sort(),
     [requests],
   );
-  const filtered = useMemo(
-    () => (location === "all" ? requests : requests.filter((r) => r.hr_employees?.location === location)),
-    [requests, location],
-  );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return requests.filter((r) => {
+      const e = r.hr_employees || {};
+      if (location !== "all" && e.location !== location) return false;
+      return !q || `${e.first_name || r.first_name || ""} ${e.last_name || r.last_name || ""} ${r.employee_code || e.employee_code || ""}`.toLowerCase().includes(q);
+    });
+  }, [requests, location, search]);
+  const hasFilters = !!(search || location !== "all");
+  const clearFilters = () => { setSearch(""); setLocation("all"); };
 
   return (
     <div>
@@ -139,6 +158,10 @@ export default function WorkAbsence() {
           <h2 className="font-display text-2xl text-ink">Work absence requests</h2>
           <p className="text-xs text-ink/70 font-nums mt-0.5">Work-related absences, notified to the employee’s own named approver</p>
         </div>
+        <div className="flex flex-wrap items-center gap-4">
+        <input type="search" aria-label="Search employee" placeholder="Search name or employee code" value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-64 rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500" />
         <select
           aria-label="Filter by location"
           value={location}
@@ -146,10 +169,13 @@ export default function WorkAbsence() {
           className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
         >
           <option value="all">All locations</option>
-          {locations.map((loc) => (
+          {withSelected(locations, location).map((loc) => (
             <option key={loc} value={loc}>{loc}</option>
           ))}
         </select>
+        {hasFilters && <button type="button" onClick={clearFilters} className="text-sm text-jade-700 hover:underline">Clear filters</button>}
+        {hasFilters && !loading && <span className="text-xs text-ink/60">Showing {filtered.length} of {requests.length}</span>}
+        </div>
       </div>
 
       <SlidingTabs
@@ -183,8 +209,8 @@ export default function WorkAbsence() {
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={7}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={7}>{location !== "all" && requests.length > 0 ? (
-                <EmptyState title="No requests at this location" action={{ label: "Show all locations", onClick: () => setLocation("all") }}>The location filter is hiding {requests.length} {tab} request{requests.length === 1 ? "" : "s"}.</EmptyState>
+              <tr><td colSpan={7}>{hasFilters && requests.length > 0 ? (
+                <EmptyState title="No requests match these filters" action={{ label: "Clear filters", onClick: clearFilters }}>The search or location filter is hiding {requests.length} {tab} request{requests.length === 1 ? "" : "s"}.</EmptyState>
               ) : (
                 <EmptyState title={tab === "pending" ? "All caught up" : `No ${tab} absence requests`} action={tab === "pending" ? { label: "View approved", onClick: () => setTab("approved") } : { label: "View pending", onClick: () => setTab("pending") }}>Requests show here once an employee files one.</EmptyState>
               )}</td></tr>
