@@ -385,7 +385,7 @@ COMPLIANCE_COLUMNS = (
     "employee_id,pf_applicable,eps_applicable,pf_gross_limit,esic_applicable,"
     "pt_applicable,pt_monthly_amount,lwf_applicable,gender,pan_no,uan_no,aadhar_no,pf_no,esic_no,payment_mode,"
     "bank_name,bank_account_no,bank_ifsc,exit_date,date_of_birth,grade,cost_center,time_slot,"
-    "flexible_reference_time_slot,employee_status"
+    "flexible_reference_time_slot,employee_status,salary_hold"
 )
 
 
@@ -666,6 +666,10 @@ def payroll_for_month(
         # approved hr_arrears already folded in by apply_arrears; add the
         # legacy salary-structure revision arrear on top.
         summary["arrear"] = round(summary.get("arrear", 0) + period_items.get("earn_arrear", 0), 2)
+        # The structure's own share, the only part the Lumpsum report may edit: saving `arrear` back into the
+        # structure would count the approved hr_arrears a second time.
+        summary["structure_arrear"] = round(period_items.get("earn_arrear", 0), 2)
+        summary["salary_hold"] = bool((profiles_by_employee.get(employee["id"]) or {}).get("salary_hold"))
         for field in SALARY_STRUCTURE_PERIOD_FIELDS:
             if field != "earn_arrear":
                 summary[field] = round(period_items.get(field, 0), 2)
@@ -1147,6 +1151,7 @@ def payroll_for_range(
                 agg = {f: summary[f] for f in RANGE_CARRY_FIELDS}
                 agg["employee_id"] = summary["employee_id"]
                 agg["months_included"] = 0
+                agg["arrear_paid"] = agg["arrear_paid_tds"] = 0
                 for f in RANGE_SUM_FIELDS:
                     agg[f] = 0
                 aggregated[summary["employee_id"]] = agg
@@ -1155,6 +1160,10 @@ def payroll_for_range(
                 agg["calc_error"] = summary["calc_error"]  # totals are incomplete for this employee
             for f in RANGE_SUM_FIELDS:
                 agg[f] = round(agg[f] + summary[f], 2)
+            # Only arrears that are part of that month's total_payable, so gross - deductions still equals net.
+            if summary.get("arrear_in_net") and not summary.get("calc_error"):
+                agg["arrear_paid"] = round(agg["arrear_paid"] + summary.get("arrear", 0), 2)
+                agg["arrear_paid_tds"] = round(agg["arrear_paid_tds"] + summary.get("arrear_tds", 0), 2)
 
     return list(aggregated.values())
 

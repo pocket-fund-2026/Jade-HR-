@@ -15,6 +15,11 @@ import { formatHoursMins, formatTime, lateAllowanceInfo } from "../../../lib/for
 import EmptyState from "../../../components/EmptyState.jsx";
 import TimeAmPm from "../../../components/TimeAmPm.jsx";
 
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
 const STATUS_CLASS = {
   present: "bg-jade-50 text-jade-700", absent: "bg-rust-50 text-rust-600", weekoff: "bg-ink/5 text-ink/70",
   // Present, but worked their declared weekly off — same jade background as
@@ -317,7 +322,11 @@ export default function AttendanceReport() {
       .sort((a, b) => storeOf(a).localeCompare(storeOf(b)) || (a.name || "").localeCompare(b.name || "")),
     [rows, store],
   );
-  const exportLabel = mode === "range" && appliedRange ? `${appliedRange.from}_to_${appliedRange.to}` : undefined;
+  const periodLabel = mode === "range" && appliedRange ? `${appliedRange.from}_to_${appliedRange.to}` : undefined;
+  // With a store picked the files hold that store only, and say so in the name.
+  const exportLabel = store
+    ? `${periodLabel || `${MONTH_NAMES[month - 1]}-${year}`}-${store.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}`
+    : periodLabel;
 
   return (
     <div>
@@ -343,8 +352,8 @@ export default function AttendanceReport() {
               <Upload size={15} /> Import attendance
             </button>
           )}
-          <ExportButton onExport={() => exportAttendanceExcel(rows, year, month, exportLabel)} disabled={!rows.length} />
-          <ExportButton onExport={() => exportAttendanceTimingsExcel(rows, year, month, exportLabel)} disabled={!rows.length} label="Export Timings (Datewise)" variant="secondary" />
+          <ExportButton onExport={() => exportAttendanceExcel(visibleRows, year, month, exportLabel)} disabled={!visibleRows.length} />
+          <ExportButton onExport={() => exportAttendanceTimingsExcel(visibleRows, year, month, exportLabel)} disabled={!visibleRows.length} label="Export Timings (Datewise)" variant="secondary" />
         </div>
       </div>
 

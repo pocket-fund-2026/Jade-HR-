@@ -29,11 +29,17 @@ async function exportExcel(rows, scope, periods) {
   XLSX.writeFile(wb, `jade-hr-punctuality-${scope}-${periods.join("_")}.xlsx`);
 }
 
+// April-March, so January to March still belongs to the year that started the April before.
+function currentFinancialYear() {
+  const startYear = today.getMonth() + 1 >= 4 ? today.getFullYear() : today.getFullYear() - 1;
+  return `${startYear}-${String(startYear + 1).slice(2)}`;
+}
+
 export default function PunctualityReport() {
   const [scope, setScope] = useState("month");
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
-  const [financialYear, setFinancialYear] = useState(`${today.getFullYear()}-${String((today.getFullYear() + 1) % 100).padStart(2, "0")}`);
+  const [financialYear, setFinancialYear] = useState(currentFinancialYear);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 
 import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
 import ExportButton from "../../../components/ExportButton.jsx";
+import ReportFilter, { useReportFilter } from "../../../components/ReportFilter.jsx";
 import api from "../../../lib/api.js";
 import { formatFullDate, formatINR } from "../../../lib/format.js";
 
@@ -26,9 +27,13 @@ function otherAllowRate(r) {
 function totalErn(r) {
   return r.basic + r.hra + r.conveyance + otherAllow(r) + (r.arrear || 0) + r.ot_amount + r.incentive;
 }
+// The standing loan EMI is already off total_payable; the one-off loan line comes from the salary structure.
+function loanDed(r) {
+  return (r.ded_loan || 0) + (r.ded_standing_loan || 0);
+}
 function totalDed(r) {
   return (
-    r.ded_pf + r.ded_pt + r.ded_esic + r.ded_tds + (r.ded_loan || 0) + (r.ded_loan_int || 0)
+    r.ded_pf + r.ded_pt + r.ded_esic + r.ded_tds + loanDed(r) + (r.ded_loan_int || 0)
     + (r.ded_lwf || 0) + (r.ded_other_ded || 0) + (r.arrear_tds || 0)
   );
 }
@@ -104,7 +109,7 @@ const COLUMNS = [
   { label: "PT", get: (r) => r.ded_pt, money: true },
   { label: "ESIC", get: (r) => r.ded_esic, money: true },
   { label: "TDS", get: (r) => r.ded_tds, money: true },
-  { label: "Loan", get: (r) => r.ded_loan || 0, money: true },
+  { label: "Loan", get: loanDed, money: true },
   { label: "Loan_Int", get: (r) => r.ded_loan_int || 0, money: true },
   { label: "LWF", get: (r) => r.ded_lwf || 0, money: true },
   { label: "TotalDed", get: totalDed, money: true, strong: true },
@@ -129,7 +134,7 @@ function cellValue(col, r, i) {
   return v ?? "";
 }
 
-async function exportExcel(rows, year, month) {
+async function exportExcel(rows, year, month, suffix = "") {
   const XLSX = await import("xlsx");
   const title = `Salary Sheet for ${MONTH_NAMES[month - 1]} ${year}`;
   const headerRow = COLUMNS.map((c) => c.label);
@@ -152,7 +157,7 @@ async function exportExcel(rows, year, month) {
   });
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
-  XLSX.writeFile(wb, `jade-hr-salary-sheet-${MONTH_NAMES[month - 1]}-${year}.xlsx`);
+  XLSX.writeFile(wb, `jade-hr-salary-sheet-${MONTH_NAMES[month - 1]}-${year}${suffix}.xlsx`);
 }
 
 function round2(n) {
@@ -163,20 +168,19 @@ export default function SalarySheetReport() {
   const [year, month, setPeriod] = usePayMonth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [location, setLocation] = useState("all");
 
   useEffect(() => {
+    let live = true;
     setLoading(true);
     api.get("/api/payroll", { params: { year, month, only_active: true } })
-      .then(({ data }) => setRows(data))
-      .finally(() => setLoading(false));
+      .then(({ data }) => live && setRows(data))
+      .catch(() => live && setRows([]))
+      .finally(() => live && setLoading(false));
+    return () => { live = false; };
   }, [year, month]);
 
-  const locations = useMemo(() => [...new Set(rows.map((r) => r.location).filter(Boolean))].sort(), [rows]);
-  const filtered = useMemo(
-    () => (location === "all" ? rows : rows.filter((r) => r.location === location)),
-    [rows, location],
-  );
+  const filter = useReportFilter(rows);
+  const { filtered } = filter;
   const totals = useMemo(
     () => filtered.reduce((acc, r) => ({
       gross: acc.gross + totalErn(r),
@@ -195,18 +199,11 @@ export default function SalarySheetReport() {
         <h2 className="font-display text-2xl text-ink">Salary sheet</h2>
         <div className="flex flex-wrap items-center gap-4">
           <MonthPicker year={year} month={month} onChange={setPeriod} />
-          <select
-            aria-label="Filter by location"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
-          >
-            <option value="all">All locations</option>
-            {locations.map((loc) => <option key={loc} value={loc}>{loc}</option>)}
-          </select>
-          <ExportButton onExport={() => exportExcel(filtered, year, month)} disabled={!filtered.length} />
+          <ExportButton onExport={() => exportExcel(filtered, year, month, filter.fileSuffix)} disabled={loading || !filtered.length} label={filter.exportLabel()} />
         </div>
       </div>
+
+      <ReportFilter filter={filter} />
 
       <div className="grid grid-cols-3 gap-4 mb-6">
         <div className="bg-paper rounded-sm shadow-card px-5 py-4 border-t-2 border-ink/10">
@@ -238,7 +235,7 @@ export default function SalarySheetReport() {
             {loading ? (
               <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={COLUMNS.length}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={COLUMNS.length}><EmptyState title="No salary rows for this month" action={{ label: "Open payroll", to: "/admin/payroll" }}>Rows appear once payroll is processed for the month, or for the chosen location.</EmptyState></td></tr>
+              <tr><td colSpan={COLUMNS.length}><EmptyState title="No salary rows for this month" action={filter.active ? { label: "Clear filters", onClick: filter.clear } : { label: "Open payroll", to: "/admin/payroll" }}>Rows appear once payroll is processed for the month, or for the chosen name and location.</EmptyState></td></tr>
             ) : (
               filtered.map((r, i) => (
                 <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">

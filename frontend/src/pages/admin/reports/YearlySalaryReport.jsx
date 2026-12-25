@@ -15,10 +15,12 @@ const MONTH_NAMES = [
 ];
 
 function grossEarnings(r) {
-  return r.basic + r.hra + r.conveyance + r.other_allowance + r.monthly_bonus + r.retention + r.incentive + r.ot_amount;
+  return r.basic + r.hra + r.conveyance + r.other_allowance + r.monthly_bonus + r.retention + r.incentive + r.ot_amount
+    + (r.arrear_paid || 0);
 }
 function totalDeductions(r) {
-  return r.ded_pf + r.ded_esic + r.ded_pt + r.ded_lwf;
+  return r.ded_pf + r.ded_esic + r.ded_pt + r.ded_lwf + (r.ded_tds || 0) + (r.ded_standing_loan || 0)
+    + (r.arrear_paid_tds || 0);
 }
 
 async function exportExcel(rows, fromYear, fromMonth, toYear, toMonth) {
@@ -36,11 +38,15 @@ async function exportExcel(rows, fromYear, fromMonth, toYear, toMonth) {
     "Retention": r.retention,
     "Incentive": r.incentive,
     "OT Amount": r.ot_amount,
+    "Arrears": r.arrear_paid || 0,
     "Gross Earnings": grossEarnings(r),
     "PF": r.ded_pf,
     "ESIC": r.ded_esic,
     "PT": r.ded_pt,
     "LWF": r.ded_lwf,
+    "TDS": r.ded_tds || 0,
+    "Loan EMI": r.ded_standing_loan || 0,
+    "Arrear TDS": r.arrear_paid_tds || 0,
     "Total Deductions": totalDeductions(r),
     "Net Salary": r.total_payable,
   }));
@@ -136,19 +142,23 @@ export default function YearlySalaryReport() {
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70">Conv</th>
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70">Other</th>
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70"><abbr className="acr">OT</abbr></th>
+              <th className="px-4 py-3 font-semibold text-[11px] text-ink/70">Arrears</th>
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70">Gross</th>
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70"><abbr className="acr">PF</abbr></th>
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70"><abbr className="acr">ESIC</abbr></th>
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70"><abbr className="acr">PT</abbr></th>
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70"><abbr className="acr">LWF</abbr></th>
+              <th className="px-4 py-3 font-semibold text-[11px] text-ink/70">TDS</th>
+              <th className="px-4 py-3 font-semibold text-[11px] text-ink/70">Loan <abbr className="acr">EMI</abbr></th>
+              <th className="px-4 py-3 font-semibold text-[11px] text-ink/70">Arrear <abbr className="acr">TDS</abbr></th>
               <th className="px-4 py-3 font-semibold text-[11px] text-ink/70">Net salary</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={13}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
+              <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={17}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={13}><EmptyState title="No salary data in this range" action={{ label: "Open payroll", to: "/admin/payroll" }}>Try another location or date range, or process payroll first.</EmptyState></td></tr>
+              <tr><td colSpan={17}><EmptyState title="No salary data in this range" action={{ label: "Open payroll", to: "/admin/payroll" }}>Try another location or date range, or process payroll first.</EmptyState></td></tr>
             ) : (
               filtered.map((r) => (
                 <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">
@@ -162,11 +172,15 @@ export default function YearlySalaryReport() {
                   <td className="px-4 py-3 font-nums">{formatINR(r.conveyance)}</td>
                   <td className="px-4 py-3 font-nums">{formatINR(r.other_allowance)}</td>
                   <td className="px-4 py-3 font-nums text-ochre-700">{formatINR(r.ot_amount)}</td>
+                  <td className="px-4 py-3 font-nums">{r.arrear_paid > 0 ? formatINR(r.arrear_paid) : "—"}</td>
                   <td className="px-4 py-3 font-nums font-semibold">{formatINR(grossEarnings(r))}</td>
                   <td className="px-4 py-3 font-nums">{r.ded_pf > 0 ? formatINR(r.ded_pf) : "—"}</td>
                   <td className="px-4 py-3 font-nums">{r.ded_esic > 0 ? formatINR(r.ded_esic) : "—"}</td>
                   <td className="px-4 py-3 font-nums">{r.ded_pt > 0 ? formatINR(r.ded_pt) : "—"}</td>
                   <td className="px-4 py-3 font-nums">{r.ded_lwf > 0 ? formatINR(r.ded_lwf) : "—"}</td>
+                  <td className="px-4 py-3 font-nums">{r.ded_tds > 0 ? formatINR(r.ded_tds) : "—"}</td>
+                  <td className="px-4 py-3 font-nums">{r.ded_standing_loan > 0 ? formatINR(r.ded_standing_loan) : "—"}</td>
+                  <td className="px-4 py-3 font-nums">{r.arrear_paid_tds > 0 ? formatINR(r.arrear_paid_tds) : "—"}</td>
                   <td className="px-4 py-3 font-nums font-semibold text-jade-700">{formatINR(r.total_payable)}</td>
                 </tr>
               ))

@@ -1,9 +1,11 @@
 import { ArrowLeft, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import AddArrearModal from "../../../components/AddArrearModal.jsx";
+import { useConfirm } from "../../../components/ConfirmDialog.jsx";
 import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
+import ReportFilter, { useReportFilter } from "../../../components/ReportFilter.jsx";
 import api from "../../../lib/api.js";
 import { formatDate } from "../../../lib/format.js";
 
@@ -15,25 +17,73 @@ export default function SalaryPaidReport() {
   const [loading, setLoading] = useState(true);
   const [arrearFor, setArrearFor] = useState(null);
 
+  const [error, setError] = useState("");
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [marking, setMarking] = useState(false);
+  const confirm = useConfirm();
+  // The month on screen right now, so a slow reply for another month is never applied to it.
+  const period = `${year}-${month}`;
+  const shownPeriod = useRef(period);
+  shownPeriod.current = period;
+
   const load = () => {
     setLoading(true);
+    setError("");
     api.get("/api/reports/salary-paid", { params: { year, month } })
-      .then(({ data }) => setRows(data))
-      .finally(() => setLoading(false));
+      .then(({ data }) => { if (shownPeriod.current === period) setRows(data); })
+      .catch(() => { if (shownPeriod.current === period) { setRows([]); setError("Could not load this month"); } })
+      .finally(() => { if (shownPeriod.current === period) setLoading(false); });
   };
 
   useEffect(load, [year, month]);
 
+  const setPaid = (employeeId, paid) => {
+    if (shownPeriod.current !== period) return;
+    setRows((rs) => rs.map((r) => (r.employee_id === employeeId ? { ...r, paid } : r)));
+  };
+  const save = (row, paid) => api.put(`/api/reports/salary-paid/${row.employee_id}`, { year, month, paid });
+  const failure = (row, err) => `Could not save ${row.name} (${row.employee_code})${err.response?.data?.detail ? `: ${err.response.data.detail}` : ""}`;
+
   const togglePaid = async (row) => {
-    setRows((rs) => rs.map((r) => (r.employee_id === row.employee_id ? { ...r, paid: !row.paid } : r)));
+    setError("");
+    setPaid(row.employee_id, !row.paid);
     try {
-      await api.put(`/api/reports/salary-paid/${row.employee_id}`, { year, month, paid: !row.paid });
-    } catch {
-      setRows((rs) => rs.map((r) => (r.employee_id === row.employee_id ? { ...r, paid: row.paid } : r)));
+      await save(row, !row.paid);
+    } catch (err) {
+      setPaid(row.employee_id, row.paid);
+      setError(failure(row, err));
     }
   };
 
-  const paidCount = rows.filter((r) => r.paid).length;
+  const filter = useReportFilter(rows);
+  const view = unpaidOnly ? filter.filtered.filter((r) => !r.paid) : filter.filtered;
+  const toMark = view.filter((r) => !r.paid && !r.salary_hold);
+  const paidCount = filter.filtered.filter((r) => r.paid).length;
+  const monthName = new Date(year, month - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
+
+  // One at a time, stopping at the first failure, so it is always clear how far it got.
+  const markShown = async () => {
+    const list = toMark;
+    const ok = await confirm(
+      `Mark ${list.length} ${list.length === 1 ? "person" : "people"} as paid for ${monthName}? People on salary hold are skipped.`,
+      { confirmLabel: "Mark as paid" },
+    );
+    if (!ok) return;
+    setError("");
+    setMarking(true);
+    let done = 0;
+    for (const row of list) {
+      try {
+        await save(row, true);
+        done += 1;
+        setPaid(row.employee_id, true);
+      } catch (err) {
+        setError(`${failure(row, err)}. Stopped after ${done} of ${list.length}.`);
+        break;
+      }
+    }
+    setMarking(false);
+  };
 
   return (
     <div>
@@ -50,11 +100,30 @@ export default function SalaryPaidReport() {
         <MonthPicker year={year} month={month} onChange={setPeriod} />
       </div>
 
+      <ReportFilter filter={filter} />
+
+      <div className="flex flex-wrap items-center gap-4 mb-4">
+        <label className="flex items-center gap-2 text-sm text-ink/70">
+          <input type="checkbox" checked={unpaidOnly} onChange={(e) => setUnpaidOnly(e.target.checked)} className="w-4 h-4 accent-jade-600" />
+          Unpaid only
+        </label>
+        <button
+          type="button"
+          onClick={markShown}
+          disabled={loading || marking || !toMark.length}
+          className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors disabled:opacity-40"
+        >
+          {marking ? "Marking…" : `Mark all shown as paid (${toMark.length})`}
+        </button>
+      </div>
+
+      {error && <p role="alert" className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mb-4">{error}</p>}
+
       <div className="bg-ledger-800 rounded-sm shadow-card p-6 relative overflow-hidden mb-6">
         <div className="pointer-events-none absolute inset-0 bg-ledger-weave" />
         <div className="relative flex justify-between items-baseline">
           <span className="font-display text-manila text-lg">Paid this month</span>
-          <span className="font-nums font-semibold text-3xl text-manila">{paidCount} / {rows.length}</span>
+          <span className="font-nums font-semibold text-3xl text-manila">{paidCount} / {filter.filtered.length}</span>
         </div>
       </div>
 
@@ -73,13 +142,16 @@ export default function SalaryPaidReport() {
           <tbody>
             {loading ? (
               <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={6}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
+            ) : rows.length > 0 && view.length === 0 ? (
+              <tr><td colSpan={6}><EmptyState title={unpaidOnly && filter.filtered.length ? "Everyone shown is paid" : "No employees match"} action={{ label: "Show everyone", onClick: () => { filter.clear(); setUnpaidOnly(false); } }}>Change the name, location or Unpaid only choice.</EmptyState></td></tr>
             ) : rows.length === 0 ? (
               <tr><td colSpan={6}><EmptyState title="No active employees" action={{ label: "Open employees", to: "/admin/employees" }}>Employees show here once they are added and active.</EmptyState></td></tr>
             ) : (
-              rows.map((r) => (
+              view.map((r) => (
                 <tr key={r.employee_id} className={`border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors ${!r.paid ? "bg-rust-50/40" : ""}`}>
                   <td className="px-4 py-3">
                     <span className="text-ink font-medium">{r.name}</span>
+                    {r.salary_hold && <span className="ml-1.5 text-[10px] font-semibold text-rust-500 bg-rust-50 border border-rust-500/40 rounded-sm px-1.5 py-0.5">On hold</span>}
                     <div className="text-xs text-ink/70 font-nums">{r.employee_code}</div>
                   </td>
                   <td className="px-4 py-3 text-ink/70">{r.location || "—"}</td>
@@ -96,6 +168,7 @@ export default function SalaryPaidReport() {
                       type="checkbox"
                       checked={r.paid}
                       onChange={() => togglePaid(r)}
+                      disabled={marking}
                       aria-label={`Mark ${r.name} paid for this month`}
                       className="w-4 h-4 accent-jade-600 cursor-pointer"
                     />
