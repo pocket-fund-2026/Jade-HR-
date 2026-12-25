@@ -27,10 +27,9 @@ async function exportExcel(rows) {
 }
 
 export default function GratuityReport() {
-  const [asOf, setAsOf] = useState(new Date().toISOString().slice(0, 10));
+  const [asOf, setAsOf] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()));
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showActiveOnly, setShowActiveOnly] = useState(true);
 
   useEffect(() => {
     setLoading(true);
@@ -39,8 +38,7 @@ export default function GratuityReport() {
       .finally(() => setLoading(false));
   }, [asOf]);
 
-  const filtered = showActiveOnly ? rows.filter((r) => r.is_active) : rows;
-  const eligible = filtered.filter((r) => r.eligible);
+  const eligible = rows.filter((r) => r.eligible);
   const totalGratuity = eligible.reduce((s, r) => s + r.gratuity_amount, 0);
 
   return (
@@ -54,10 +52,6 @@ export default function GratuityReport() {
           <p className="text-xs text-ink/70 font-nums mt-0.5">15/26 x last-drawn Basic x years of service, capped at ₹20,00,000 — active employees shown “as of” the date below; separated employees use their recorded Exit Date</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-2 text-sm text-ink/70">
-            <input type="checkbox" checked={showActiveOnly} onChange={(e) => setShowActiveOnly(e.target.checked)} className="w-4 h-4 accent-jade-600" />
-            Active only
-          </label>
           <input
             type="date"
             aria-label="As of date"
@@ -65,14 +59,14 @@ export default function GratuityReport() {
             onChange={(e) => setAsOf(e.target.value)}
             className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm font-nums text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
           />
-          <ExportButton onExport={() => exportExcel(filtered)} disabled={!filtered.length} />
+          <ExportButton onExport={() => exportExcel(rows)} disabled={!rows.length} />
         </div>
       </div>
 
       <div className="bg-ledger-800 rounded-sm shadow-card p-6 relative overflow-hidden mb-6">
         <div className="pointer-events-none absolute inset-0 bg-ledger-weave" />
         <div className="relative flex justify-between items-baseline">
-          <span className="font-display text-manila text-lg">Total accrued/payable gratuity ({eligible.length} of {filtered.length} eligible)</span>
+          <span className="font-display text-manila text-lg">Total accrued/payable gratuity ({eligible.length} of {rows.length} eligible)</span>
           <span className="font-nums font-semibold text-3xl text-manila">{formatINR(totalGratuity)}</span>
         </div>
       </div>
@@ -91,10 +85,10 @@ export default function GratuityReport() {
           <tbody>
             {loading ? (
               <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={5}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
-            ) : filtered.length === 0 ? (
+            ) : rows.length === 0 ? (
               <tr><td colSpan={5}><EmptyState title="No employees found" action={{ label: "Open employees", to: "/admin/employees" }}>Employees show here once they are added and active.</EmptyState></td></tr>
             ) : (
-              filtered.map((r) => (
+              rows.map((r) => (
                 <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">
                   <td className="px-4 py-3">
                     <span className="text-ink font-medium">{r.name}</span>

@@ -2,6 +2,7 @@ import { Ban, Check, ChevronDown, ChevronRight, Plus, Search } from "lucide-reac
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import AddArrearModal, { ARREAR_REASONS, MONTHS } from "../../components/AddArrearModal.jsx";
+import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import EmptyState from "../../components/EmptyState.jsx";
 import ExportButton from "../../components/ExportButton.jsx";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
@@ -101,6 +102,9 @@ export default function Arrears() {
   const [cancelling, setCancelling] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState(() => new Set());
+  const [bulkResult, setBulkResult] = useState("");
+  const confirm = useConfirm();
 
   const load = () => {
     setLoading(true);
@@ -121,6 +125,17 @@ export default function Arrears() {
       && (!q || `${r.name} ${r.employee_code}`.toLowerCase().includes(q)));
   }, [rows, payYear, payMonth, reason, location, search]);
   const shown = useMemo(() => (tab === "all" ? filtered : filtered.filter((r) => r.status === tab)), [filtered, tab]);
+
+  // Only what is on screen: a row the filters or tab hide is never part of a bulk approval.
+  const pendingShown = canEdit ? shown.filter((r) => r.status === "pending") : [];
+  const picked = pendingShown.filter((r) => selected.has(r.id));
+  const allPicked = pendingShown.length > 0 && picked.length === pendingShown.length;
+  const toggle = (id) => setSelected((prev) => {
+    const next_ = new Set(prev);
+    if (!next_.delete(id)) next_.add(id);
+    return next_;
+  });
+  const columns = 8 + (canEdit ? 2 : 0);
 
   const sum = (list, st) => list.filter((r) => r.status === st).reduce((s, r) => s + r.net_effect, 0);
   const cnt = (list, st) => list.filter((r) => r.status === st).length;
@@ -147,6 +162,34 @@ export default function Arrears() {
   const approve = async (r) => {
     setError(""); setBusy(true);
     try { await api.post(`/api/arrears/${r.id}/approve`, {}); load(); } catch (err) { setError(err.response?.data?.detail || "Could not approve"); } finally { setBusy(false); }
+  };
+  const approveSelected = async () => {
+    const list = picked;
+    const net = canSeeMoney ? `, net total ${formatINR(list.reduce((s, r) => s + (r.net_effect || 0), 0))}` : "";
+    const ok = await confirm(`Approve ${list.length} arrear${list.length === 1 ? "" : "s"}${net}? Approved arrears are paid in their pay month.`, { confirmLabel: "Approve" });
+    if (!ok) return;
+    setError(""); setBulkResult(""); setBusy(true);
+    let approved = 0;
+    const skipped = [];
+    let stopped = "";
+    for (const r of list) {
+      try {
+        await api.post(`/api/arrears/${r.id}/approve`, {});
+        approved += 1;
+      } catch (err) {
+        const status = err.response?.status;
+        const why = err.response?.data?.detail || "Could not approve";
+        // No answer, no permission or a server fault would fail the rest too; anything else is about this one row.
+        if (!status || status === 403 || status >= 500) { stopped = `${r.name} (${r.employee_code}): ${why}`; break; }
+        skipped.push(`${r.name} (${r.employee_code}): ${why}`);
+      }
+    }
+    setBulkResult(`Approved ${approved} of ${list.length}.${skipped.length ? ` Skipped ${skipped.length}: ${skipped.join("; ")}.` : ""}`);
+    if (stopped) setError(`Stopped at ${stopped}`);
+    setSelected(new Set());
+    setBusy(false);
+    load();
+    window.dispatchEvent(new Event("jadehr:queue-changed"));
   };
   const confirmCancel = async () => {
     setError(""); setBusy(true);
@@ -230,23 +273,42 @@ export default function Arrears() {
       </div>
 
       {error && <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5 mb-3">{error}</p>}
+      {bulkResult && <p role="status" className="text-sm text-ink/80 border-l-2 border-jade-500 pl-2.5 py-0.5 mb-3">{bulkResult}</p>}
+
+      {pendingShown.length > 0 && (
+        <div className="flex flex-wrap items-center gap-4 mb-3">
+          <label className="flex items-center gap-2 text-sm text-ink/70">
+            <input type="checkbox" checked={allPicked} disabled={busy} onChange={() => setSelected(allPicked ? new Set() : new Set(pendingShown.map((r) => r.id)))} className="w-4 h-4 accent-jade-600" />
+            Select all shown ({pendingShown.length})
+          </label>
+          <button type="button" onClick={approveSelected} disabled={busy || loading || !picked.length} className="flex items-center gap-2 bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors disabled:opacity-40">
+            <Check size={15} /> Approve selected ({picked.length})
+          </button>
+        </div>
+      )}
 
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left sticky top-0 z-10 bg-paper shadow-edge">
             <tr className="border-b-2 border-ink/10">
+              {canEdit && <th className={th}><span className="sr-only">Select</span></th>}
               <th className={th}></th><th className={th}>Employee</th><th className={th}>Relates to</th><th className={th}>Paid in</th><th className={th}>Reason</th>
               <th className={`${th} text-right`}>Arrear</th><th className={`${th} text-right`}>Net</th><th className={th}>Status</th>{canEdit && <th className={th}></th>}
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={9}>Loading…</td></tr>
+              <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={columns}>Loading…</td></tr>
             ) : shown.length === 0 ? (
-              <tr><td colSpan={9}><EmptyState title={tab === "pending" ? "Nothing awaiting approval" : "No arrears match these filters"} action={{ label: "Clear filters", onClick: () => { clear(); setTab("all"); } }}>{tab === "pending" ? "New arrears, including approved late attendance disputes, appear here for approval." : "Try a different month, reason or name."}</EmptyState></td></tr>
+              <tr><td colSpan={columns}><EmptyState title={tab === "pending" ? "Nothing awaiting approval" : "No arrears match these filters"} action={{ label: "Clear filters", onClick: () => { clear(); setTab("all"); } }}>{tab === "pending" ? "New arrears, including approved late attendance disputes, appear here for approval." : "Try a different month, reason or name."}</EmptyState></td></tr>
             ) : shown.map((r) => (
               <Fragment key={r.id}>
                 <tr className="border-b border-ink/[0.06] hover:bg-manila/50 transition-colors align-top">
+                  {canEdit && (
+                    <td className="pl-3 py-3">
+                      {r.status === "pending" && <input type="checkbox" checked={selected.has(r.id)} disabled={busy} onChange={() => toggle(r.id)} aria-label={`Select arrear for ${r.name}`} className="w-4 h-4 accent-jade-600 cursor-pointer" />}
+                    </td>
+                  )}
                   <td className="pl-3 py-3"><button type="button" aria-label={open === r.id ? "Hide details" : "Show details"} onClick={() => setOpen(open === r.id ? null : r.id)} className="text-ink/50 hover:text-ink">{open === r.id ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button></td>
                   <td className="px-4 py-3"><span className="text-ink font-medium">{r.name}</span><div className="text-xs text-ink/70 font-nums">{r.employee_code} · {r.location}</div></td>
                   <td className="px-4 py-3 text-xs">{r.period_from ? `${formatFullDate(r.period_from)}${r.period_to && r.period_to !== r.period_from ? ` – ${formatFullDate(r.period_to)}` : ""}` : "—"}</td>
@@ -262,9 +324,9 @@ export default function Arrears() {
                     </td>
                   )}
                 </tr>
-                {open === r.id && <tr className="border-b border-ink/[0.06] bg-manila/30"><td></td><td colSpan={8} className="px-4 py-3"><Detail r={r} /></td></tr>}
+                {open === r.id && <tr className="border-b border-ink/[0.06] bg-manila/30">{canEdit && <td></td>}<td></td><td colSpan={columns - (canEdit ? 2 : 1)} className="px-4 py-3"><Detail r={r} /></td></tr>}
                 {cancelling?.id === r.id && (
-                  <tr className="border-b border-ink/[0.06] bg-rust-50/40"><td></td><td colSpan={8} className="px-4 py-3">
+                  <tr className="border-b border-ink/[0.06] bg-rust-50/40">{canEdit && <td></td>}<td></td><td colSpan={columns - (canEdit ? 2 : 1)} className="px-4 py-3">
                     <p className="text-xs text-ink/80 mb-2">Cancel the {r.arrear_amount == null ? "" : formatINR(r.arrear_amount) + " "}arrear for {r.name}? It will not be paid.</p>
                     <div className="flex flex-wrap gap-3 items-center">
                       <input aria-label="Cancel reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason (optional)" className="flex-1 min-w-[220px] rounded-sm border border-ink/15 bg-paper px-3 py-1.5 text-sm" />

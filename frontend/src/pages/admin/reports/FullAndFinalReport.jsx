@@ -6,6 +6,11 @@ import api from "../../../lib/api.js";
 import { formatFullDate, formatINR } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
+// Exited and On Notice are the people a settlement is normally wanted for, so they are listed (and picked) first.
+function leavingRank(e) {
+  return ["exited", "on notice"].includes(String(e.employee_status || "").trim().toLowerCase()) ? 0 : 1;
+}
+
 export default function FullAndFinalReport() {
   const [employees, setEmployees] = useState([]);
   const [search, setSearch] = useState("");
@@ -17,23 +22,9 @@ export default function FullAndFinalReport() {
 
   useEffect(() => {
     api.get("/api/reports/full-and-final/employees")
-      .then(({ data }) => {
-        setEmployees(data);
-        if (data.length) setEmployeeId(data[0].employee_id);
-      })
+      .then(({ data }) => setEmployees([...data].sort((a, b) => leavingRank(a) - leavingRank(b))))
       .finally(() => setLoadingList(false));
   }, []);
-
-  useEffect(() => {
-    if (!employeeId) return;
-    setLoadingSettlement(true);
-    setError("");
-    setSettlement(null);
-    api.get(`/api/reports/full-and-final/${employeeId}`)
-      .then(({ data }) => setSettlement(data))
-      .catch((err) => setError(err.response?.data?.detail || "Failed to load settlement"))
-      .finally(() => setLoadingSettlement(false));
-  }, [employeeId]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -42,6 +33,27 @@ export default function FullAndFinalReport() {
       (e) => e.name.toLowerCase().includes(q) || e.employee_code.toLowerCase().includes(q),
     );
   }, [employees, search]);
+
+  // The person picked must be one the select is showing, otherwise it displays one name over another's settlement.
+  const activeId = filtered.some((e) => e.employee_id === employeeId) ? employeeId : filtered[0]?.employee_id || "";
+
+  useEffect(() => {
+    if (activeId !== employeeId) setEmployeeId(activeId);
+  }, [activeId, employeeId]);
+
+  useEffect(() => {
+    let live = true;
+    setSettlement(null);
+    setError("");
+    setLoadingSettlement(Boolean(activeId));
+    if (activeId) {
+      api.get(`/api/reports/full-and-final/${activeId}`)
+        .then(({ data }) => { if (live) setSettlement(data); })
+        .catch((err) => { if (live) setError(err.response?.data?.detail || "Failed to load settlement"); })
+        .finally(() => { if (live) setLoadingSettlement(false); });
+    }
+    return () => { live = false; };
+  }, [activeId]);
 
   return (
     <div>
@@ -68,7 +80,7 @@ export default function FullAndFinalReport() {
             <div>
               <label htmlFor="fld-69" className="block text-xs font-semibold text-ink/70 mb-1.5">Employee</label>
               <select id="fld-69"
-                value={employeeId}
+                value={activeId}
                 onChange={(e) => setEmployeeId(e.target.value)}
                 className="w-full rounded-sm border border-ink/15 bg-paper px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
               >
@@ -89,7 +101,7 @@ export default function FullAndFinalReport() {
             <p className="text-ink/70">Computing settlement…</p>
           ) : error ? (
             <p className="text-sm text-rust-500 border-l-2 border-rust-500 pl-2.5 py-0.5">{error}</p>
-          ) : settlement ? (
+          ) : settlement && settlement.employee_id === activeId ? (
             <div className="space-y-6 max-w-2xl">
               {settlement.is_estimate && (
                 <div className="bg-ochre-50 border border-ochre-400/40 rounded-sm px-4 py-3 text-sm text-ink/80">

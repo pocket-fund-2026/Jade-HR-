@@ -56,7 +56,13 @@ export function usePayMonth() {
   return [period.year, period.month, setPeriod];
 }
 
-export default function MonthPicker({ year, month, onChange }) {
+// "Dec 1 – Dec 31, 2026": for the returns that run on the calendar month rather than the 23rd-22nd cycle.
+function calendarMonthLabel(year, month) {
+  const short = MONTHS[month - 1].slice(0, 3);
+  return `${short} 1 – ${short} ${new Date(year, month, 0).getDate()}, ${year}`;
+}
+
+export default function MonthPicker({ year, month, onChange, calendar = false }) {
   const shift = (delta) => {
     let m = month + delta;
     let y = year;
@@ -82,7 +88,7 @@ export default function MonthPicker({ year, month, onChange }) {
           {MONTHS[month - 1]} {year}
         </span>
         <span className="block font-nums text-[10px] text-ink/70">
-          {payPeriodLabel(year, month)}
+          {calendar ? calendarMonthLabel(year, month) : payPeriodLabel(year, month)}
         </span>
       </span>
       <button

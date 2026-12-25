@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
 import StatutoryFlagsImportModal from "../../../components/StatutoryFlagsImportModal.jsx";
 import ExportButton from "../../../components/ExportButton.jsx";
+import ReportFilter, { useReportFilter } from "../../../components/ReportFilter.jsx";
 import api from "../../../lib/api.js";
 import { formatFullDate, formatINR } from "../../../lib/format.js";
 import { useAuth } from "../../../lib/auth.jsx";
@@ -26,7 +27,7 @@ function pfRow(r) {
   return { ...r, fpf: 0, employeeTotal, employerTotal, edliAdminCharges: 0 };
 }
 
-async function exportExcel(rows, year, month) {
+async function exportExcel(rows, year, month, suffix = "") {
   const XLSX = await import("xlsx");
   const data = rows.map((r, i) => {
     const row = pfRow(r);
@@ -58,7 +59,7 @@ async function exportExcel(rows, year, month) {
   const ws = XLSX.utils.json_to_sheet(data);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "PF Sheet");
-  XLSX.writeFile(wb, `jade-hr-pf-sheet-${MONTH_NAMES[month - 1]}-${year}.xlsx`);
+  XLSX.writeFile(wb, `jade-hr-pf-sheet-${MONTH_NAMES[month - 1]}-${year}${suffix}.xlsx`);
 }
 
 export default function PfReport() {
@@ -70,13 +71,19 @@ export default function PfReport() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
+    let live = true;
     setLoading(true);
     api.get("/api/payroll", { params: { year, month } })
-      .then(({ data }) => setRows(data.filter((r) => r.pf_wages > 0)))
-      .finally(() => setLoading(false));
+      .then(({ data }) => live && setRows(data.filter((r) => r.pf_wages > 0)))
+      .catch(() => live && setRows([]))
+      .finally(() => live && setLoading(false));
+    return () => { live = false; };
   }, [year, month, refreshKey]);
 
-  const totals = rows.reduce((acc, r) => ({
+  const filter = useReportFilter(rows);
+  const shown = filter.filtered;
+
+  const totals = shown.reduce((acc, r) => ({
     wages: acc.wages + r.pf_wages,
     employeePf: acc.employeePf + r.ded_pf,
     vpf: acc.vpf + r.ded_vpf,
@@ -104,14 +111,16 @@ export default function PfReport() {
               <Settings2 size={15} /> Set applicability
             </button>
           )}
-          <ExportButton onExport={() => exportExcel(rows, year, month)} disabled={!rows.length} />
+          <ExportButton onExport={() => exportExcel(shown, year, month, filter.fileSuffix)} disabled={loading || !shown.length} label={filter.exportLabel()} />
         </div>
       </div>
+
+      <ReportFilter filter={filter} />
 
       <div className="bg-ledger-800 rounded-sm shadow-card p-6 relative overflow-hidden mb-6">
         <div className="pointer-events-none absolute inset-0 bg-ledger-weave" />
         <div className="relative space-y-2">
-          <p className="text-xs font-semibold text-manila/60 mb-3">Challan — {rows.length} employees</p>
+          <p className="text-xs font-semibold text-manila/60 mb-3">Challan — {shown.length} employees</p>
           <div className="flex justify-between text-sm text-manila/60"><span>Employee <abbr className="acr">PF</abbr> (12%)</span><span className="font-nums text-manila">{formatINR(totals.employeePf)}</span></div>
           <div className="flex justify-between text-sm text-manila/60"><span>VPF</span><span className="font-nums text-manila">{formatINR(totals.vpf)}</span></div>
           <div className="flex justify-between text-sm text-manila/60"><span>Employer EPS (8.33%, capped ₹15,000)</span><span className="font-nums text-manila">{formatINR(totals.eps)}</span></div>
@@ -155,10 +164,12 @@ export default function PfReport() {
           <tbody>
             {loading ? (
               <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={21}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
-            ) : rows.length === 0 ? (
+            ) : shown.length === 0 && filter.active ? (
+              <tr><td colSpan={21}><EmptyState title="No employees match" action={{ label: "Clear filters", onClick: filter.clear }}>Try a different name or location.</EmptyState></td></tr>
+            ) : shown.length === 0 ? (
               <tr><td colSpan={21}><EmptyState title="No PF-applicable employees this month" action={{ label: "Open employees", to: "/admin/employees" }}>Turn <abbr className="acr">PF</abbr> on for an employee in their statutory settings.</EmptyState></td></tr>
             ) : (
-              rows.map((raw, i) => {
+              shown.map((raw, i) => {
                 const r = pfRow(raw);
                 return (
                   <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">

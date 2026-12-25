@@ -90,6 +90,7 @@ def test_punch_days_counts_only_this_cycle(monkeypatch):
 
 
 class _Table:
+    count = None
     def __init__(self, rows): self.data = rows
     def __getattr__(self, name): return lambda *a, **k: self
     def execute(self): return self

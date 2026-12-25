@@ -42,6 +42,15 @@ async function exportExcel(rows, year, month) {
   XLSX.writeFile(wb, `jade-hr-payroll-${MONTH_NAMES[month - 1]}-${year}.xlsx`);
 }
 
+// Location and search survive opening someone's Details and coming back (this tab only).
+const FILTERS_KEY = "jadehr.payroll.filters";
+function readFilters() {
+  try {
+    const { location, query } = JSON.parse(window.sessionStorage.getItem(FILTERS_KEY)) || {};
+    return { location: typeof location === "string" ? location : "all", query: typeof query === "string" ? query : "" };
+  } catch { return { location: "all", query: "" }; }
+}
+
 // On-screen columns, in the same order as before. `extra` columns are the
 // supporting detail (rates, week-offs, WFH...) — hidden until HR asks for
 // them, so the default view reads attendance -> OT -> payable at a glance.
@@ -213,8 +222,8 @@ export default function Payroll() {
   const [year, month, setPeriod] = usePayMonth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [location, setLocation] = useState("all");
-  const [query, setQuery] = useState("");
+  const [location, setLocation] = useState(() => readFilters().location);
+  const [query, setQuery] = useState(() => readFilters().query);
   const [showAll, setShowAll] = useState(readShowAll);
 
   // Arriving from "Back to payroll" (or a shared link) with ?year&month opens
@@ -234,9 +243,16 @@ export default function Payroll() {
       .finally(() => setLoading(false));
   }, [year, month]);
 
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(FILTERS_KEY, JSON.stringify({ location, query }));
+    } catch { /* storage unavailable: nothing to remember */ }
+  }, [location, query]);
+
+  // The saved location stays in the list even before rows arrive, or in a month where nobody is there.
   const locations = useMemo(
-    () => [...new Set(rows.map((r) => r.location).filter(Boolean))].sort(),
-    [rows],
+    () => [...new Set([...rows.map((r) => r.location), location === "all" ? "" : location].filter(Boolean))].sort(),
+    [rows, location],
   );
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

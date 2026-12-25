@@ -16,7 +16,7 @@ from routers.leave import fetch_all_approved_leaves_by_employee, fetch_approved_
 from routers.payroll import (
     _all_summaries_for_month, _fetch_all_compliance_profiles, _fetch_all_overrides_by_employee,
     _fetch_all_overrides_by_employee_range, _fetch_all_punches_by_employee, _fetch_all_punches_by_employee_range,
-    _fetch_holidays, _fetch_overrides, _fetch_punch_times,
+    _fetch_holidays, _fetch_overrides, _fetch_punch_times, drop_left_before_cycle,
 )
 from routers.wfh import fetch_all_confirmed_wfh_by_employee, fetch_confirmed_wfh
 from tds import DEFAULT_DECLARATION, project_annual_tax
@@ -565,6 +565,7 @@ def attendance_report(
         employees = drop_dummy_accounts(employees_future.result(), (year, month))
         profiles_by_employee = profiles_future.result()
         holidays = holidays_future.result()
+    employees = drop_left_before_cycle(employees, profiles_by_employee, year, month)
     summaries = _all_summaries_for_month(employees, profiles_by_employee, holidays, year, month, keep_daily=True)
     out = [
         {
@@ -646,7 +647,7 @@ def attendance_final_sheet(
         profiles_future = pool.submit(_fetch_all_compliance_profiles)
         holidays_future = pool.submit(_fetch_holidays)
         employees, profiles, holidays = employees_future.result(), profiles_future.result(), holidays_future.result()
-    employees = drop_dummy_accounts(employees, (year, month))
+    employees = drop_dummy_accounts(drop_left_before_cycle(employees, profiles, year, month), (year, month))
     summaries = _all_summaries_for_month(employees, profiles, holidays, year, month, keep_daily=True)
     rows = []
     for sm in summaries:

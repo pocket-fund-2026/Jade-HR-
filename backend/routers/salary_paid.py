@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, Query
 from auth import require_permission
 from database import supabase
 from models import SalaryPaidUpdate
+from paging import fetch_all_paged
 from pay_checks import drop_dummy_accounts
+from routers.payroll import drop_left_before_cycle
 
 router = APIRouter(prefix="/api/reports/salary-paid", tags=["salary-paid"])
 
@@ -28,6 +30,12 @@ def salary_paid_status(
         .execute()
         .data
     )
+    # Same leavers rule as the payroll register, or the month's checklist could never be completed.
+    profiles = {
+        p["employee_id"]: p
+        for p in fetch_all_paged("hr_employee_profile", "employee_id,exit_date,salary_hold", ("employee_id",))
+    }
+    employees = drop_left_before_cycle(employees, profiles, year, month)
     paid_rows = (
         supabase.table("hr_salary_paid_status")
         .select("employee_id,paid,marked_at")
@@ -67,6 +75,7 @@ def salary_paid_status(
             "marked_at": status["marked_at"] if status else None,
             "arrear_this_month": round(arrears_by_employee.get(e["id"], 0), 2),
             "arrears_pending": pending_by_employee.get(e["id"], 0),
+            "salary_hold": bool((profiles.get(e["id"]) or {}).get("salary_hold")),
         })
     return result
 

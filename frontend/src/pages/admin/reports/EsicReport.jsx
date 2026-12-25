@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
 import StatutoryFlagsImportModal from "../../../components/StatutoryFlagsImportModal.jsx";
 import ExportButton from "../../../components/ExportButton.jsx";
+import ReportFilter, { useReportFilter } from "../../../components/ReportFilter.jsx";
 import api from "../../../lib/api.js";
 import { formatINR } from "../../../lib/format.js";
 import { useAuth } from "../../../lib/auth.jsx";
@@ -27,7 +28,7 @@ function esicRow(r) {
   return { ...r, daysPaid: 0, dailyWages };
 }
 
-async function exportExcel(rows, year, month) {
+async function exportExcel(rows, year, month, suffix = "") {
   const XLSX = await import("xlsx");
   const data = rows.map((raw) => {
     const r = esicRow(raw);
@@ -48,7 +49,7 @@ async function exportExcel(rows, year, month) {
   const ws = XLSX.utils.json_to_sheet(data);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "ESIC Sheet");
-  XLSX.writeFile(wb, `jade-hr-esic-sheet-${MONTH_NAMES[month - 1]}-${year}.xlsx`);
+  XLSX.writeFile(wb, `jade-hr-esic-sheet-${MONTH_NAMES[month - 1]}-${year}${suffix}.xlsx`);
 }
 
 export default function EsicReport() {
@@ -60,13 +61,19 @@ export default function EsicReport() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
+    let live = true;
     setLoading(true);
     api.get("/api/esic-report", { params: { year, month } })
-      .then(({ data }) => setRows(data))
-      .finally(() => setLoading(false));
+      .then(({ data }) => live && setRows(data))
+      .catch(() => live && setRows([]))
+      .finally(() => live && setLoading(false));
+    return () => { live = false; };
   }, [year, month, refreshKey]);
 
-  const totals = rows.reduce((acc, r) => ({
+  const filter = useReportFilter(rows);
+  const shown = filter.filtered;
+
+  const totals = shown.reduce((acc, r) => ({
     wages: acc.wages + r.esic_wages,
     employee: acc.employee + r.ded_esic,
     employer: acc.employer + r.esic_employer,
@@ -81,7 +88,7 @@ export default function EsicReport() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mt-2 mb-6">
         <h2 className="font-display text-2xl text-ink"><abbr className="acr">ESIC</abbr> Sheet &amp; Challan</h2>
         <div className="flex flex-wrap items-center gap-4">
-          <MonthPicker year={year} month={month} onChange={setPeriod} />
+          <MonthPicker year={year} month={month} onChange={setPeriod} calendar />
           {can("salary.edit") && (
             <button
               onClick={() => setShowFlagsImport(true)}
@@ -90,14 +97,16 @@ export default function EsicReport() {
               <Settings2 size={15} /> Set applicability
             </button>
           )}
-          <ExportButton onExport={() => exportExcel(rows, year, month)} disabled={!rows.length} />
+          <ExportButton onExport={() => exportExcel(shown, year, month, filter.fileSuffix)} disabled={loading || !shown.length} label={filter.exportLabel()} />
         </div>
       </div>
+
+      <ReportFilter filter={filter} />
 
       <div className="bg-ledger-800 rounded-sm shadow-card p-6 relative overflow-hidden mb-6">
         <div className="pointer-events-none absolute inset-0 bg-ledger-weave" />
         <div className="relative space-y-2">
-          <p className="text-xs font-semibold text-manila/60 mb-3">Challan — {rows.length} ESIC-covered employees · {MONTH_NAMES[month - 1]} {year} (calendar month)</p>
+          <p className="text-xs font-semibold text-manila/60 mb-3">Challan — {shown.length} ESIC-covered employees · {MONTH_NAMES[month - 1]} {year} (calendar month)</p>
           <div className="flex justify-between text-sm text-manila/60"><span>Employee <abbr className="acr">ESIC</abbr> (0.75%)</span><span className="font-nums text-manila">{formatINR(totals.employee)}</span></div>
           <div className="flex justify-between text-sm text-manila/60"><span>Employer <abbr className="acr">ESIC</abbr> (3.25%)</span><span className="font-nums text-manila">{formatINR(totals.employer)}</span></div>
           <div className="flex justify-between items-baseline pt-4 mt-2 border-t border-manila/15">
@@ -126,10 +135,12 @@ export default function EsicReport() {
           <tbody>
             {loading ? (
               <tr><td className="px-4 py-8 text-ink/70 text-center" colSpan={10}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
-            ) : rows.length === 0 ? (
+            ) : shown.length === 0 && filter.active ? (
+              <tr><td colSpan={10}><EmptyState title="No employees match" action={{ label: "Clear filters", onClick: filter.clear }}>Try a different name or location.</EmptyState></td></tr>
+            ) : shown.length === 0 ? (
               <tr><td colSpan={10}><EmptyState title="No ESIC-applicable employees this month" action={{ label: "Open employees", to: "/admin/employees" }}>Employees appear here when <abbr className="acr">ESIC</abbr> applies to their pay.</EmptyState></td></tr>
             ) : (
-              rows.map((raw) => {
+              shown.map((raw) => {
                 const r = esicRow(raw);
                 return (
                   <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">
