@@ -616,7 +616,7 @@ function FieldInput({ token, value, onChange }) {
   return <input aria-label="Field value" value={value} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
 }
 
-function LetterGenerator({ template, onClose, onIssued, candidateId = null, submissionId = null }) {
+function LetterGenerator({ template, onClose, onIssued, candidateId = null, submissionId = null, initialEmployeeId = null }) {
   const { user, can } = useAuth();
   const confirm = useConfirm();
   const todayLabel = formatOrdinalDate(new Date().toISOString());
@@ -706,6 +706,20 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
     // Same as applySubmission: drop a stale hand-edit snapshot so the filled details show.
     setEditedHtml(null);
   };
+
+  // Arrived from "Prepare letter" (?employee=): fill in that person once. Only prefills; issuing stays a click.
+  const prefilled = useRef(false);
+  const [prefillError, setPrefillError] = useState("");
+  useEffect(() => {
+    if (!initialEmployeeId || mode !== "existing" || prefilled.current) return;
+    prefilled.current = true;
+    const unknown = () => {
+      setEmployeeId("");
+      setPrefillError("Could not find that employee. Pick one from the list.");
+    };
+    if (!/^[\w-]+$/.test(initialEmployeeId)) { unknown(); return; }
+    applyEmployee(initialEmployeeId).catch(unknown);
+  }, [initialEmployeeId]);
 
   const setField = (key, value) => setFieldValues((prev) => ({ ...prev, [key]: value }));
 
@@ -848,7 +862,7 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
                 <p className="text-xs text-ink/60 mt-2">The candidate’s joining-form details fill in below. Add pay and anything else, then generate and send for approval.</p>
               </>
             ) : mode === "existing" ? (
-              <label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Employee</span><select value={employeeId} onChange={(e) => applyEmployee(e.target.value)} className={inputCls}>
+              <><label className="block"><span className="block text-xs font-semibold text-ink/70 mb-1">Employee</span><select value={employeeId} onChange={(e) => { setPrefillError(""); applyEmployee(e.target.value); }} className={inputCls}>
                 <option value="">Select an employee…</option>
                 {employees.map((e) => (
                   <option key={e.id} value={e.id}>
@@ -856,6 +870,7 @@ function LetterGenerator({ template, onClose, onIssued, candidateId = null, subm
                   </option>
                 ))}
               </select></label>
+              {prefillError && <p role="alert" className="text-xs text-rust-500 mt-2">{prefillError}</p>}</>
             ) : (
               <p className="text-xs text-ink/60">Type the candidate’s details below. Add their email so the letter can be sent to them.</p>
             )}
@@ -1740,6 +1755,8 @@ export default function Letters() {
   const [issuedId, setIssuedId] = useState(null);
   const [params] = useSearchParams();
   const wantType = params.get("type"), candidateId = params.get("candidate"), submissionId = params.get("submission");
+  const employeeParam = params.get("employee");
+  const [employeeUsed, setEmployeeUsed] = useState(false); // prefill only the first letter opened from the link
   const [autoOpened, setAutoOpened] = useState(false);
 
   const load = () => {
@@ -1800,7 +1817,8 @@ export default function Letters() {
   }
 
   if (view === "generate" && active) {
-    return <LetterGenerator template={active} candidateId={candidateId} submissionId={submissionId} onClose={() => setView("hub")} onIssued={(id) => {
+    return <LetterGenerator template={active} candidateId={candidateId} submissionId={submissionId} initialEmployeeId={employeeUsed ? null : employeeParam} onClose={() => { setEmployeeUsed(true); setView("hub"); }} onIssued={(id) => {
+      setEmployeeUsed(true);
       if (candidateId) api.post(`/api/careers/applications/${candidateId}/notes`, { body: `Offer letter created in Letters (${active.title}). Review it there and send it for approval.` }).catch(() => {});
       openIssued(id);
     }} />;

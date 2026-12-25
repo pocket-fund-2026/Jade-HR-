@@ -20,7 +20,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from auth import get_current_user, get_permission_overrides, require_permission
-from database import supabase
+from config import IST
+from database import absconded_ids, supabase
 
 router = APIRouter(prefix="/api/confirmations", tags=["confirmations"])
 
@@ -29,6 +30,12 @@ router = APIRouter(prefix="/api/confirmations", tags=["confirmations"])
 # every long-tenured employee is obviously past probation and was never
 # going to be confirmed retrospectively.
 UNSET_LOOKBACK_DAYS = 270
+# Profile statuses that rule someone out of the due / unset / month lists and backfill.
+GONE_STATUSES = ("Absconded", "Terminated")
+
+
+def _today() -> date:
+    return datetime.now(IST).date()
 
 
 @router.get("")
@@ -42,10 +49,11 @@ def list_confirmations(
       confirmed — already confirmed, most recent first
       month     — everyone whose probation ends in `month`, confirmed or not,
                   so HR sees the whole month's list at a glance
-      unset     — joined within UNSET_LOOKBACK_DAYS with NO probation date on
-                  file, which is the state essentially the whole roster is
-                  in today; without this HR has no way to get anyone INTO
-                  the due list from here.
+      unset     — joined within UNSET_LOOKBACK_DAYS (or with no joining date
+                  at all) with NO probation date on file, which is the state
+                  essentially the whole roster is in today; without this HR
+                  has no way to get anyone INTO the due list from here.
+    Absconded and terminated people are only ever listed under `confirmed`.
     """
     employees = (
         supabase.table("hr_employees")
@@ -63,7 +71,8 @@ def list_confirmations(
         ) or []
     }
 
-    today = date.today()
+    today = _today()
+    absconded = set() if status == "confirmed" else absconded_ids()
     if status == "month":
         month = month or today.strftime("%Y-%m")
         try:
@@ -77,6 +86,8 @@ def list_confirmations(
         # Someone already on the way out isn't a confirmation candidate.
         if p.get("employee_status") in ("Exited", "On Notice"):
             continue
+        if status != "confirmed" and (e["id"] in absconded or p.get("employee_status") in GONE_STATUSES):
+            continue
         probation_date = p.get("probation_completion_date")
         confirmed_on = p.get("confirmation_date")
 
@@ -89,8 +100,9 @@ def list_confirmations(
         elif status == "unset":
             if probation_date or confirmed_on:
                 continue
-            # Only recent joiners — see UNSET_LOOKBACK_DAYS.
-            if not e.get("date_of_joining") or e["date_of_joining"] < cutoff:
+            # Only recent joiners — see UNSET_LOOKBACK_DAYS. A missing joining date is kept:
+            # otherwise that person shows up on no list at all.
+            if e.get("date_of_joining") and e["date_of_joining"] < cutoff:
                 continue
         else:  # due
             if not probation_date or confirmed_on:
@@ -128,7 +140,8 @@ DEFAULT_PROBATION_DAYS = 126
 
 
 def _backfill_candidates(probation_days: int) -> list[dict]:
-    today = date.today()
+    today = _today()
+    absconded = absconded_ids()
     employees = (
         supabase.table("hr_employees")
         .select("id,employee_code,first_name,last_name,department,designation,location,date_of_joining,is_active")
@@ -144,7 +157,8 @@ def _backfill_candidates(probation_days: int) -> list[dict]:
     rows = []
     for e in employees:
         p = profiles.get(e["id"]) or {}
-        if p.get("confirmation_date") or p.get("employee_status") in ("Exited", "On Notice", "Absconded", "Terminated"):
+        if (p.get("confirmation_date") or p.get("employee_status") in ("Exited", "On Notice", *GONE_STATUSES)
+                or e["id"] in absconded):
             continue
         doj = e.get("date_of_joining")
         if not doj:
@@ -211,10 +225,11 @@ def _is_notice_recipient(user: dict) -> bool:
 def my_confirmation_notices(user: dict = Depends(get_current_user)):
     if not _is_notice_recipient(user):
         return []
-    since = (date.today() - timedelta(days=NOTICE_WINDOW_DAYS)).isoformat()
+    today = _today()
+    since = (today - timedelta(days=NOTICE_WINDOW_DAYS)).isoformat()
     profiles = (
         supabase.table("hr_employee_profile").select("employee_id,confirmation_date")
-        .gte("confirmation_date", since).lte("confirmation_date", date.today().isoformat()).execute().data
+        .gte("confirmation_date", since).lte("confirmation_date", today.isoformat()).execute().data
     ) or []
     if not profiles:
         return []

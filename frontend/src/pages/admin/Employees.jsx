@@ -11,6 +11,9 @@ import { useAuth } from "../../lib/auth.jsx";
 import { formatINR } from "../../lib/format.js";
 
 const PAGE_SIZE = 20;
+const NO_DEPARTMENT = "__none__";
+
+const statusLabel = (e) => (e.absconded_at ? "Absconded" : e.is_active === false ? "Inactive" : "Working");
 
 // Full employee master — every field available at the caller's permission
 // level (the API already strips salary columns server-side when the caller
@@ -26,7 +29,7 @@ async function exportMasterExcel(rows, canViewSalary) {
       "Department": e.department,
       "Designation": e.designation,
       "Category": e.employee_category,
-      "Status": e.is_active ? "Working" : "Inactive",
+      "Status": statusLabel(e),
       "Intern": e.is_intern ? "Yes" : "No",
       "Role": e.role,
     };
@@ -129,7 +132,7 @@ async function exportCompleteDetailsExcel() {
       let v = e[key];
       if (key === "reporting_to_id" || key === "leave_approver_id") v = v ? idToName[v] || v : "";
       else if (typeof v === "boolean") v = v ? "Yes" : "No";
-      else if (key === "is_active") v = v === false ? "Inactive" : "Working";
+      else if (key === "is_active") v = statusLabel(e);
       else if (v == null) v = "";
       out[label] = v;
     }
@@ -147,9 +150,9 @@ async function exportCompleteDetailsExcel() {
 // mode: "active" = Employees (working only), "master" = Master Data (everyone),
 // "deactivated" = Deactivated Employees (inactive only).
 const MODES = {
-  active: { title: "Employees", sub: (n, t) => `${n} working · ${t - n} deactivated hidden` },
-  master: { title: "Master Data", sub: (n, t) => `${t} employees in total · ${n} working · ${t - n} deactivated` },
-  deactivated: { title: "Deactivated Employees", sub: (n, t) => `${t - n} deactivated` },
+  active: { title: "Employees", sub: (c) => `${c.working} working${c.absconded ? ` · ${c.absconded} absconded` : ""} · ${c.inactive} deactivated hidden` },
+  master: { title: "Master Data", sub: (c) => `${c.total} employees in total · ${c.working} working${c.absconded ? ` · ${c.absconded} absconded` : ""} · ${c.inactive} deactivated` },
+  deactivated: { title: "Deactivated Employees", sub: (c) => `${c.inactive} deactivated` },
 };
 
 // Search + filters survive opening an employee and coming back (per tab
@@ -171,6 +174,8 @@ export default function Employees({ mode = "active" }) {
   const [query, setQuery] = useState(saved.query || "");
   const [location, setLocation] = useState(saved.location || "all");
   const [category, setCategory] = useState(saved.category || "all");
+  const [department, setDepartment] = useState(saved.department || "all");
+  const [work, setWork] = useState(saved.work || "all"); // active view only: all | working | absconded
   const status = mode === "master" ? "all" : mode === "deactivated" ? "inactive" : "active";
   const [page, setPage] = useState(saved.page || 1);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -205,10 +210,10 @@ export default function Employees({ mode = "active" }) {
   useEffect(() => {
     if (firstRun.current) { firstRun.current = false; return; }
     setPage(1);
-  }, [query, location, category, mode]);
+  }, [query, location, category, department, work, mode]);
   useEffect(() => {
-    try { sessionStorage.setItem(`jadehr.employees.${mode}`, JSON.stringify({ query, location, category, page })); } catch { /* private mode */ }
-  }, [mode, query, location, category, page]);
+    try { sessionStorage.setItem(`jadehr.employees.${mode}`, JSON.stringify({ query, location, category, department, work, page })); } catch { /* private mode */ }
+  }, [mode, query, location, category, department, work, page]);
   useEffect(() => {
     if (!moreOpen) return undefined;
     const close = (e) => { if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false); };
@@ -216,10 +221,23 @@ export default function Employees({ mode = "active" }) {
     return () => document.removeEventListener("mousedown", close);
   }, [moreOpen]);
 
+  // A saved choice stays in its dropdown even when no row matches it any more.
   const locations = useMemo(
-    () => [...new Set(employees.map((e) => e.location).filter(Boolean))].sort(),
-    [employees],
+    () => [...new Set([...employees.map((e) => e.location), location !== "all" ? location : null].filter(Boolean))].sort(),
+    [employees, location],
   );
+  const departments = useMemo(
+    () => [...new Set([...employees.map((e) => e.department), department !== "all" && department !== NO_DEPARTMENT ? department : null]
+      .filter((d) => d && d.trim()))].sort(),
+    [employees, department],
+  );
+  const counts = useMemo(() => {
+    const active = employees.filter((e) => e.is_active !== false);
+    const absconded = active.filter((e) => e.absconded_at).length;
+    return { total: employees.length, working: active.length - absconded, absconded, inactive: employees.length - active.length };
+  }, [employees]);
+  const narrowed = !!query || location !== "all" || category !== "all" || department !== "all" || (mode === "active" && work !== "all");
+  const clearFilters = () => { setQuery(""); setLocation("all"); setCategory("all"); setDepartment("all"); setWork("all"); setPage(1); };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -228,6 +246,8 @@ export default function Employees({ mode = "active" }) {
       if (category !== "all" && e.employee_category !== category) return false;
       if (status === "active" && e.is_active === false) return false;
       if (status === "inactive" && e.is_active !== false) return false;
+      if (department === NO_DEPARTMENT ? !!e.department?.trim() : department !== "all" && e.department !== department) return false;
+      if (mode === "active" && work !== "all" && !!e.absconded_at !== (work === "absconded")) return false;
       if (!q) return true;
       return (
         `${e.first_name} ${e.last_name}`.toLowerCase().includes(q) ||
@@ -236,7 +256,7 @@ export default function Employees({ mode = "active" }) {
         (e.department || "").toLowerCase().includes(q)
       );
     });
-  }, [employees, query, location, category, status]);
+  }, [employees, query, location, category, department, work, mode, status]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageSafe = Math.min(page, totalPages);
@@ -250,7 +270,7 @@ export default function Employees({ mode = "active" }) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h2 className="font-display text-2xl text-ink">{MODES[mode].title}</h2>
-          <p className="text-xs text-ink/70 font-nums mt-0.5">{MODES[mode].sub(employees.filter((e) => e.is_active !== false).length, employees.length)}</p>
+          <p className="text-xs text-ink/70 font-nums mt-0.5">{MODES[mode].sub(counts)}</p>
         </div>
         <div className="flex flex-wrap gap-4">
           <button
@@ -318,7 +338,7 @@ export default function Employees({ mode = "active" }) {
         />
       )}
 
-      <div className="flex flex-col sm:flex-row gap-4 mb-4">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-4 mb-4">
         <div className="relative sm:max-w-xs flex-1">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/65" />
           <input
@@ -350,6 +370,30 @@ export default function Employees({ mode = "active" }) {
           <option value="corporate">Corporate</option>
           <option value="factory_retail">Retail</option>
         </select>
+        <select
+          aria-label="Filter by department"
+          value={department}
+          onChange={(e) => setDepartment(e.target.value)}
+          className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
+        >
+          <option value="all">All departments</option>
+          <option value={NO_DEPARTMENT}>No department</option>
+          {departments.map((d) => (
+            <option key={d} value={d}>{d}</option>
+          ))}
+        </select>
+        {mode === "active" && (
+          <select
+            aria-label="Filter by status"
+            value={work}
+            onChange={(e) => setWork(e.target.value)}
+            className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500"
+          >
+            <option value="all">All active</option>
+            <option value="working">Working</option>
+            <option value="absconded">Absconded</option>
+          </select>
+        )}
       </div>
 
       <div className="bg-paper rounded-sm shadow-card overflow-hidden overflow-x-auto">
@@ -371,7 +415,7 @@ export default function Employees({ mode = "active" }) {
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={7}>Loading ledger…</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={7}><EmptyState title="No employees match" action={query || location !== "all" || category !== "all" ? { label: "Clear filters", onClick: () => { setQuery(""); setLocation("all"); setCategory("all"); setPage(1); } } : mode === "deactivated" ? undefined : { label: "Add an employee", to: "/admin/employees/new" }}>{query || location !== "all" || category !== "all" ? "Try widening the search or removing a filter." : mode === "deactivated" ? "Nobody has been deactivated." : "No employees are on file yet."}</EmptyState></td></tr>
+              <tr><td colSpan={7}><EmptyState title="No employees match" action={narrowed ? { label: "Clear filters", onClick: clearFilters } : mode === "deactivated" ? undefined : { label: "Add an employee", to: "/admin/employees/new" }}>{narrowed ? "Try widening the search or removing a filter." : mode === "deactivated" ? "Nobody has been deactivated." : "No employees are on file yet."}</EmptyState></td></tr>
             ) : (
               pageItems.map((e) => (
                 <tr key={e.id} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">
@@ -396,8 +440,8 @@ export default function Employees({ mode = "active" }) {
                     <td className="px-5 py-3.5 font-nums">{formatINR(Number(e.basic) + Number(e.hra) + Number(e.conveyance))}</td>
                   )}
                   <td className="px-5 py-3.5">
-                    <StampBadge status={e.is_active ? "active" : "inactive"}>
-                      {e.is_active ? "Working" : "Inactive"}
+                    <StampBadge status={e.absconded_at ? "absent" : e.is_active ? "active" : "inactive"}>
+                      {statusLabel(e)}
                     </StampBadge>
                   </td>
                   <td className="px-5 py-3.5">

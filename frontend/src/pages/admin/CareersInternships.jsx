@@ -148,9 +148,9 @@ export default function CareersInternships() {
   };
   const filtered = !!q || Object.keys(BLANK).some((k) => f[k] !== BLANK[k]);
   const clear = () => { setQ(""); setF(BLANK); };
-  const exportCsv = () => downloadCsv("jade-internships.csv", [
+  const exportCsv = (list, file) => downloadCsv(file, [
     ["Name", "Email", "Phone", "City", "Came from", "Applied", "Track", "Looking for", "College", "Course", "Year", "Available from", "Length", "Criteria", "Criteria notes", "Status"],
-    ...matched.map((a) => [a.full_name, a.email, a.phone, a.city, isForm(a) ? "Page form" : "Email", when(a.mail_date || a.created_at), a.intern_track, a.intern_type, a.education, a.course, a.study_stage, a.intern_from, a.intern_duration, INTERN_VERDICT_LABEL[a.screen_verdict] || "", a.screen_reasons, a.status]),
+    ...list.map((a) => [a.full_name, a.email, a.phone, a.city, isForm(a) ? "Page form" : "Email", when(a.mail_date || a.created_at), a.intern_track, a.intern_type, a.education, a.course, a.study_stage, a.intern_from, a.intern_duration, INTERN_VERDICT_LABEL[a.screen_verdict] || "", a.screen_reasons, a.status]),
   ]);
 
   return (
@@ -183,7 +183,8 @@ export default function CareersInternships() {
           <option value="form">Page form ({counts.form})</option>
           <option value="email">Email ({counts.email})</option>
         </select>
-        <button type="button" disabled={!matched.length} onClick={exportCsv} className="px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold border border-ink/15 text-ink hover:bg-manila/40 disabled:opacity-40">Export CSV</button>
+        <button type="button" disabled={!shown.length} onClick={() => exportCsv(chosen.length ? chosen : shown, `jade-internships-${stage}.csv`)} className="px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold border border-ink/15 text-ink hover:bg-manila/40 disabled:opacity-40">{chosen.length ? `Export selected (${chosen.length})` : "Export CSV"}</button>
+        <button type="button" disabled={!matched.length} onClick={() => exportCsv(matched, "jade-internships.csv")} className="px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold border border-ink/15 text-ink hover:bg-manila/40 disabled:opacity-40">Export all stages</button>
         <button type="button" disabled={busy} onClick={backfill} className="px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold border border-jade-500/40 text-jade-700 hover:bg-jade-500/10 disabled:opacity-40">Search whole mailbox</button>
         {note && <span className="text-xs text-ink/70">{note}</span>}
       </div>

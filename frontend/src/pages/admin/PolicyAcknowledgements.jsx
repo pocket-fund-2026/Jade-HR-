@@ -47,6 +47,8 @@ export default function PolicyAcknowledgements() {
   const [data, setData] = useState(null);
   const [status, setStatus] = useState("all");
   const [includeInactive, setIncludeInactive] = useState(false);
+  const [location, setLocation] = useState("all");
+  const [department, setDepartment] = useState("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -55,20 +57,28 @@ export default function PolicyAcknowledgements() {
     setLoading(true);
     setError("");
     api
-      .get("/api/policy/acknowledgements", { params: { status, include_inactive: includeInactive } })
+      // Always everyone: the server counts after filtering, so asking for one status would skew the totals.
+      .get("/api/policy/acknowledgements", { params: { status: "all", include_inactive: includeInactive } })
       .then(({ data }) => setData(data))
       .catch((err) => setError(err.response?.data?.detail || "Could not load the acknowledgement register"))
       .finally(() => setLoading(false));
-  }, [status, includeInactive]);
+  }, [includeInactive]);
+
+  // The counts follow location and department only; status and search narrow the list below.
+  const scoped = useMemo(() => (data?.employees || []).filter((r) =>
+    (location === "all" || r.location === location) && (department === "all" || r.department === department)),
+  [data, location, department]);
+  const signed = scoped.filter((r) => r.acknowledged).length;
+  const options = (key, current) => [...new Set([...(data?.employees || []).map((r) => r[key]), current !== "all" ? current : null].filter(Boolean))].sort();
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const all = data?.employees || [];
-    if (!q) return all;
-    return all.filter((r) =>
-      [r.name, r.employee_code, r.department, r.designation, r.location]
-        .some((v) => (v || "").toLowerCase().includes(q)));
-  }, [data, search]);
+    return scoped.filter((r) =>
+      (status === "all" || r.acknowledged === (status === "acknowledged"))
+      && (!q || [r.name, r.employee_code, r.department, r.designation, r.location]
+        .some((v) => (v || "").toLowerCase().includes(q))));
+  }, [scoped, status, search]);
+  const clearFilters = () => { setStatus("all"); setSearch(""); setLocation("all"); setDepartment("all"); setIncludeInactive(false); };
 
   const exportCsv = () => {
     const header = ["Employee Code", "Name", "Department", "Designation", "Location", "Status", "Quiz Score", "Quiz Attempts", "Acknowledged At (IST)", "Last Login (IST)"];
@@ -134,19 +144,19 @@ export default function PolicyAcknowledgements() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             <div className="bg-paper rounded-sm shadow-card p-4">
               <p className="text-xs font-semibold text-ink/70">On roster</p>
-              <p className="font-display text-2xl text-ink font-nums mt-1">{data.total}</p>
+              <p className="font-display text-2xl text-ink font-nums mt-1">{scoped.length}</p>
             </div>
             <div className="bg-paper rounded-sm shadow-card p-4">
               <p className="text-xs font-semibold text-ink/70 flex items-center gap-1">
                 <CheckCircle2 size={12} className="text-jade-600" /> Acknowledged
               </p>
-              <p className="font-display text-2xl text-jade-700 font-nums mt-1">{data.acknowledged}</p>
+              <p className="font-display text-2xl text-jade-700 font-nums mt-1">{signed}</p>
             </div>
             <div className="bg-paper rounded-sm shadow-card p-4">
               <p className="text-xs font-semibold text-ink/70 flex items-center gap-1">
                 <Clock size={12} className="text-rust-500" /> Pending
               </p>
-              <p className="font-display text-2xl text-rust-500 font-nums mt-1">{data.pending}</p>
+              <p className="font-display text-2xl text-rust-500 font-nums mt-1">{scoped.length - signed}</p>
             </div>
           </div>
 
@@ -162,6 +172,16 @@ export default function PolicyAcknowledgements() {
             <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)}
               className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-jade-500">
               {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <select aria-label="Filter by location" value={location} onChange={(e) => setLocation(e.target.value)}
+              className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-jade-500">
+              <option value="all">All locations</option>
+              {options("location", location).map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <select aria-label="Filter by department" value={department} onChange={(e) => setDepartment(e.target.value)}
+              className="rounded-sm border border-ink/15 bg-paper px-4 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-jade-500">
+              <option value="all">All departments</option>
+              {options("department", department).map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
             <label className="flex items-center gap-1.5 text-xs text-ink/70">
               <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)}
@@ -190,7 +210,7 @@ export default function PolicyAcknowledgements() {
               </thead>
               <tbody>
                 {rows.length === 0 ? (
-                  <tr><td colSpan={7}><EmptyState title="No employees match" action={{ label: "Clear filters", onClick: () => { setStatus("all"); setSearch(""); } }}>Try a different status or name.</EmptyState></td></tr>
+                  <tr><td colSpan={7}><EmptyState title="No employees match" action={{ label: "Clear filters", onClick: clearFilters }}>Try a different status, location, department or name.</EmptyState></td></tr>
                 ) : (
                   rows.map((r) => (
                     <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0 hover:bg-manila/50 transition-colors">
