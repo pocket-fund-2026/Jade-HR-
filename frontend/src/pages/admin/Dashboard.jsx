@@ -91,7 +91,7 @@ function AccessRevokePanel({ items }) {
             <span className={i.overdue ? "text-rust-600 font-semibold" : "text-ink/70"}>
               {i.overdue ? "Last day passed: " : "Last day: "}{formatDate(i.last_working_day)}
             </span>
-            <Link to="/admin/exit" className="ml-auto text-jade-700 hover:underline">Open exit checklist</Link>
+            <Link to={`/admin/exit/${i.id}`} className="ml-auto text-jade-700 hover:underline">Open exit checklist</Link>
           </li>
         ))}
       </ul>
