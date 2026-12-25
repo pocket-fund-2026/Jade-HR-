@@ -1,8 +1,9 @@
 """No LWF without earnings, dummy accounts kept out of payroll reports, and the check-before-paying flags."""
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
+import deduction_overrides
 import pay_checks
 import routers.payroll as rp
 import routers.reports as reports
@@ -42,6 +43,16 @@ def test_an_arrear_counts_as_an_earning():
     assert (s["ded_lwf"], s["lwf_employer"], s["total_payable"]) == (25, 75, 975)
     none = apply_arrears(_summary(2026, 12), [], 2026, 12)
     assert (none["ded_lwf"], none["total_payable"]) == (0, 0)
+
+
+@pytest.mark.parametrize("amount", [25, 0])
+def test_hand_set_lwf_keeps_the_employer_share_without_earnings(monkeypatch, amount):
+    monkeypatch.setattr(deduction_overrides, "_load", lambda y, m: {"e1": {"ded_lwf": amount}})
+    s = _summary(2026, 12)
+    assert (s["ded_lwf"], s["lwf_employer"], s["total_payable"]) == (amount, 75, -amount)
+    assert "lwf_skipped" not in s
+    paid = apply_arrears(s, [{"arrear_amount": 1000}], 2026, 12)
+    assert (paid["ded_lwf"], paid["lwf_employer"], paid["total_payable"]) == (amount, 75, 1000 - amount)
 
 
 def _keys(**row):
@@ -121,3 +132,46 @@ def test_dummy_accounts_are_left_out_of_payroll_and_reports(db):
     }
     for name, rows in outputs.items():
         assert len(rows) == 1, name
+
+
+def test_reports_for_paid_periods_still_list_the_dummy_accounts(db):
+    outputs = {
+        "payroll": rp.payroll_for_month(2026, 11, False, user={}),
+        "range": rp.payroll_for_range(2026, 11, 2026, 11, user={}),
+        "esic": rp.esic_report(2026, 11, user={}),
+        "tds": reports.tds_projection_report("2025-26", user={}),
+        "bonus": reports.bonus_report("2025-26", 0.0833, user={}),
+        "gratuity": reports.gratuity_report(date(2026, 11, 22), user={}),
+        "final": reports.attendance_final_sheet(2026, 11, user={})["rows"],
+        "paid": salary_paid.salary_paid_status(2026, 11, user={}),
+    }
+    for name, rows in outputs.items():
+        assert len(rows) == 3, name
+
+
+def test_range_leaves_dummy_accounts_out_of_the_new_months_only(db):
+    rows = rp.payroll_for_range(2026, 11, 2026, 12, user={})
+    assert {r["employee_id"]: r["months_included"] for r in rows} == {"14001": 2, "99001": 1, "99002": 1}
+
+
+@pytest.mark.parametrize("month,listed", [(11, 3), (12, 1)])
+def test_daily_attendance_exports_follow_the_same_cut_off(db, monkeypatch, month, listed):
+    monkeypatch.setattr(reports, "_attach_manual_remarks", lambda *a: None)
+    monkeypatch.setattr(reports, "_attach_disputes", lambda *a: None)
+    monkeypatch.setattr(reports, "compute_attendance_for_range", lambda *a, **k: [])
+    for name in ("_fetch_all_punches_by_employee_range", "_fetch_all_overrides_by_employee_range",
+                 "fetch_all_approved_leaves_by_employee", "fetch_all_confirmed_wfh_by_employee"):
+        monkeypatch.setattr(reports, name, lambda *a, **k: {})
+    monkeypatch.setattr(reports, "_all_summaries_for_month", lambda employees, *a, **k: [
+        {**{f: "" for f in rp.RANGE_CARRY_FIELDS}, "employee_id": e["id"], "daily": []} for e in employees])
+    assert len(reports.attendance_report(2026, month, user={})) == listed
+    assert len(reports.attendance_report_range(date(2026, month, 1), date(2026, month, 10), user={})) == listed
+
+
+@pytest.mark.parametrize("effective,listed", [("2026-11-01", 2), ("2026-12-01", 1)])
+def test_arrear_report_follows_the_same_cut_off(monkeypatch, effective, listed):
+    tables = {"hr_employees": PEOPLE[:2], "hr_salary_structure": [],
+              "hr_arrears": [{"id": c, "employee_id": c, "effective_date": effective, "arrear_amount": 1}
+                             for c in ("14001", "99001")]}
+    monkeypatch.setattr(reports.supabase, "table", lambda name: _Table(tables[name]))
+    assert len(reports.arrear_details(None, None, user={})) == listed

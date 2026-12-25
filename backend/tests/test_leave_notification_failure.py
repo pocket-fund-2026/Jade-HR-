@@ -1,7 +1,16 @@
 """A broken email must never fail or lose a leave request: the row is saved first."""
 from datetime import date, timedelta
 
+import pytest
+
+import applications_window
 from routers import leave
+
+
+@pytest.fixture(autouse=True)
+def _outside_the_monthly_lock(monkeypatch):
+    """These tests must not depend on the day they run; the lock itself is covered in test_applications_window.py."""
+    monkeypatch.setattr(applications_window, "window", lambda now=None: {"locked": False})
 
 
 class _Any:

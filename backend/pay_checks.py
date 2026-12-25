@@ -2,8 +2,11 @@
 import re
 
 # Test logins created for trying the app out (dummy salary and punches). They stay in the database and keep their own
-# payslip, but are left out of every payroll total, export and bank/statutory report.
+# payslip, but are left out of payroll totals, exports and bank/statutory reports.
 DUMMY_EMPLOYEE_CODES = {"99001", "99002"}
+# Payroll (year, month): the 23 Nov - 22 Dec 2026 cycle. Reports for earlier, already-paid periods keep listing them,
+# so a re-run matches what was paid from.
+DUMMY_EXCLUDED_FROM = (2026, 12)
 
 _RATE_FIELDS = (
     "basic_rate", "hra_rate", "conveyance_rate", "other_allowance_rate", "monthly_bonus_rate", "retention_rate",
@@ -17,7 +20,10 @@ def is_dummy(employee: dict) -> bool:
     return str(employee.get("employee_code") or "").strip() in DUMMY_EMPLOYEE_CODES
 
 
-def drop_dummy_accounts(employees: list[dict]) -> list[dict]:
+def drop_dummy_accounts(employees: list[dict], period: tuple[int, int] | None = None) -> list[dict]:
+    """`period` is the report's (year, month); leave it out for a report of the current position."""
+    if period and period < DUMMY_EXCLUDED_FROM:
+        return list(employees)
     return [e for e in employees if not is_dummy(e)]
 
 

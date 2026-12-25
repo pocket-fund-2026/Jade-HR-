@@ -641,7 +641,7 @@ def payroll_for_month(
         profiles_by_employee = profiles_future.result()
         holidays = holidays_future.result()
 
-    employees = drop_dummy_accounts(drop_left_before_cycle(employees, profiles_by_employee, year, month))
+    employees = drop_dummy_accounts(drop_left_before_cycle(employees, profiles_by_employee, year, month), (year, month))
     if only_active:
         gone = {"inactive", "exited", "resigned", "terminated", "absconded", "left"}
         employees = [e for e in employees if str((profiles_by_employee.get(e["id"]) or {}).get("employee_status") or "").strip().lower() not in gone]
@@ -695,7 +695,7 @@ def esic_report(
         holidays = holidays_future.result()
 
     summaries = _all_summaries_for_month(
-        drop_dummy_accounts(employees), profiles_by_employee, holidays, year, month, calendar_month=True
+        drop_dummy_accounts(employees, (year, month)), profiles_by_employee, holidays, year, month, calendar_month=True
     )
     return [s for s in summaries if (s.get("esic_wages") or 0) > 0]
 
@@ -1119,7 +1119,7 @@ def payroll_for_range(
         )
         profiles_future = pool.submit(_fetch_all_compliance_profiles)
         holidays_future = pool.submit(_fetch_holidays)
-        employees = drop_dummy_accounts(employees_future.result())
+        employees = employees_future.result()
         profiles_by_employee = profiles_future.result()
         holidays = holidays_future.result()
 
@@ -1132,7 +1132,9 @@ def payroll_for_range(
     with ContextThreadPoolExecutor(max_workers=4) as pool:
         month_summaries = list(
             pool.map(
-                lambda ym: _all_summaries_for_month(employees, profiles_by_employee, holidays, ym[0], ym[1]),
+                lambda ym: _all_summaries_for_month(
+                    drop_dummy_accounts(employees, ym), profiles_by_employee, holidays, ym[0], ym[1]
+                ),
                 months,
             )
         )

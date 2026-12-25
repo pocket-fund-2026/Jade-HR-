@@ -19,7 +19,7 @@ import re
 from datetime import date, datetime, time, timedelta
 
 from config import IST
-from deduction_overrides import apply_overrides as _apply_ded_overrides
+from deduction_overrides import apply_overrides as _apply_ded_overrides, for_employee as _ded_override_row
 from statutory import ZERO_ESIC, ZERO_PF, compute_esic, esic_applies, esic_wages as esic_wage_base, compute_lwf, compute_pf, compute_pt, location_to_state
 
 LWF_NEEDS_EARNINGS_FROM = (2026, 12)  # payroll (year, month): the 23 Nov - 22 Dec 2026 cycle
@@ -1908,7 +1908,9 @@ def compute_monthly_summary(
     # 2026 are already paid and keep computing as they did.
     lwf_skipped = None
     has_earnings = basic + hra + conveyance + other_allowance + monthly_bonus + retention + incentive + ot_amount > 0
-    if ded_lwf and not has_earnings and (year, month) >= LWF_NEEDS_EARNINGS_FROM:
+    # An LWF amount set by hand by Accounts is left alone, along with the employer's share.
+    if (ded_lwf and not has_earnings and (year, month) >= LWF_NEEDS_EARNINGS_FROM
+            and (_ded_override_row(employee.get("id"), year, month) or {}).get("ded_lwf") is None):
         lwf_skipped = lwf
         lwf, ded_lwf = {"ded_lwf": 0.0, "oth_lwf_wages": 0.0}, 0.0
 
@@ -2039,6 +2041,6 @@ def compute_monthly_summary(
         ),
         "daily": daily,
     }
-    if lwf_skipped and "ded_lwf" not in (ded_overridden or ()):
+    if lwf_skipped:
         result["lwf_skipped"] = lwf_skipped  # apply_arrears charges it if an arrear is this month's only earning
     return result
