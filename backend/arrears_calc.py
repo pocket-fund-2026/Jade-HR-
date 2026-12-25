@@ -90,4 +90,8 @@ def apply_arrears(summary: dict, items: list[dict], year: int, month: int) -> di
     summary["arrear_in_net"] = bool(items) and (year, month) >= ARREAR_NET_PAY_FROM
     if summary["arrear_in_net"] and not summary.get("calc_error"):
         summary["total_payable"] = round(summary["total_payable"] + gross - tds, 2)
+        lwf = summary.pop("lwf_skipped", None) if gross > 0 else None
+        if lwf:  # the arrear is an earning, so the half-yearly LWF is due after all
+            summary["ded_lwf"], summary["lwf_employer"] = lwf["ded_lwf"], lwf["oth_lwf_wages"]
+            summary["total_payable"] = round(summary["total_payable"] - lwf["ded_lwf"], 2)
     return summary

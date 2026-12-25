@@ -22,6 +22,8 @@ from config import IST
 from deduction_overrides import apply_overrides as _apply_ded_overrides
 from statutory import ZERO_ESIC, ZERO_PF, compute_esic, esic_applies, esic_wages as esic_wage_base, compute_lwf, compute_pf, compute_pt, location_to_state
 
+LWF_NEEDS_EARNINGS_FROM = (2026, 12)  # payroll (year, month): the 23 Nov - 22 Dec 2026 cycle
+
 # ── Late-coming policy generations ──────────────────────────────────────────
 # JADE HR's Sept 2026 policy change (w.e.f. 22 Sept 2026) widens the grace
 # window, gives a 3-late Yellow Card allowance and splits the deduction into
@@ -1870,6 +1872,15 @@ def compute_monthly_summary(
     # attendance (user rule 2026-12-15, matches Accounts' own salary sheet).
     incentive = round(incentive_rate, 2)
 
+    # OT divisor always uses the full monthly rate, never the prorated actual
+    # (a partial-attendance month doesn't change what an hour of OT is worth).
+    rate_gross_for_ot = basic_rate + hra_rate + conveyance_rate
+    # Nimit-style per-employee override: divide by a fixed working-days/month
+    # figure instead of the calendar length of the pay period.
+    rate_divisor = float(employee.get("standard_working_days_per_month") or 0) or total_days
+    per_day_salary = rate_gross_for_ot / rate_divisor if rate_divisor else 0
+    per_hour_salary = per_day_salary / standard_hours if standard_hours else 0
+    ot_amount = per_hour_salary * total_ot_hours if employee.get("ot_applicable", True) else 0.0
     if employee.get("pf_applicable"):
         pf_gross_limit = float(employee.get("pf_gross_limit") or 0)
         pf = compute_pf(basic, pf_gross_limit, bool(employee.get("eps_applicable")), pay_period_bounds(year, month, calendar_month)[0])
@@ -1893,6 +1904,13 @@ def compute_monthly_summary(
         ded_pt = round(compute_pt(esic_gross_wages, state, employee.get("gender"), month), 2)
     lwf = compute_lwf(state, month) if employee.get("lwf_applicable") else {"ded_lwf": 0.0, "oth_lwf_wages": 0.0}
     ded_lwf = lwf["ded_lwf"]
+    # No earnings, no LWF (employee or employer): deducting it left total_payable below zero. Cycles before December
+    # 2026 are already paid and keep computing as they did.
+    lwf_skipped = None
+    has_earnings = basic + hra + conveyance + other_allowance + monthly_bonus + retention + incentive + ot_amount > 0
+    if ded_lwf and not has_earnings and (year, month) >= LWF_NEEDS_EARNINGS_FROM:
+        lwf_skipped = lwf
+        lwf, ded_lwf = {"ded_lwf": 0.0, "oth_lwf_wages": 0.0}, 0.0
 
     # Accounts can fix any of these by hand for this one month (see deduction_overrides.py).
     _ded, ded_overridden = _apply_ded_overrides(employee.get("id"), year, month, {
@@ -1902,15 +1920,6 @@ def compute_monthly_summary(
     ded_pf, ded_esic, ded_pt, ded_lwf = _ded["ded_pf"], _ded["ded_esic"], _ded["ded_pt"], _ded["ded_lwf"]
     monthly_tds, ded_standing_loan = _ded["ded_tds"], _ded["ded_standing_loan"]
 
-    # OT divisor always uses the full monthly rate, never the prorated actual
-    # (a partial-attendance month doesn't change what an hour of OT is worth).
-    rate_gross_for_ot = basic_rate + hra_rate + conveyance_rate
-    # Nimit-style per-employee override: divide by a fixed working-days/month
-    # figure instead of the calendar length of the pay period.
-    rate_divisor = float(employee.get("standard_working_days_per_month") or 0) or total_days
-    per_day_salary = rate_gross_for_ot / rate_divisor if rate_divisor else 0
-    per_hour_salary = per_day_salary / standard_hours if standard_hours else 0
-    ot_amount = per_hour_salary * total_ot_hours if employee.get("ot_applicable", True) else 0.0
     # Informational only — late-coming LOP is already reflected in the
     # reduced `paid_days` used to prorate Basic/HRA/Conveyance/Other
     # Allowance/Incentive above, so it must NOT also be subtracted from
@@ -1925,7 +1934,7 @@ def compute_monthly_summary(
     else:
         late_card = late_card_status(late_mark_count, period_end) if is_corporate else "none"
 
-    return {
+    result = {
         "employee_id": employee["id"],
         "employee_code": employee["employee_code"],
         "name": f"{employee['first_name']} {employee.get('last_name', '')}".strip(),
@@ -2030,3 +2039,6 @@ def compute_monthly_summary(
         ),
         "daily": daily,
     }
+    if lwf_skipped and "ded_lwf" not in (ded_overridden or ()):
+        result["lwf_skipped"] = lwf_skipped  # apply_arrears charges it if an arrear is this month's only earning
+    return result

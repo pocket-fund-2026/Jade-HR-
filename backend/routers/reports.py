@@ -10,6 +10,7 @@ from bonus import BONUS_MIN_RATE, compute_bonus
 from database import maybe_single_data, supabase
 from paging import ContextThreadPoolExecutor, fetch_all_paged
 from gratuity import compute_gratuity
+from pay_checks import drop_dummy_accounts
 from payroll import compute_attendance_for_range, compute_monthly_summary, fy_month_labels, pay_period_bounds
 from routers.leave import fetch_all_approved_leaves_by_employee, fetch_approved_leaves, paid_leave_balance_as_of
 from routers.payroll import (
@@ -187,7 +188,7 @@ def ctc_as_per_salary(
             .execute()
             .data
         )
-        employees = employees_future.result()
+        employees = drop_dummy_accounts(employees_future.result())
         structures = structures_future.result()
     latest_by_employee = {}
     for s in structures:
@@ -252,7 +253,7 @@ def arrear_details(
         .execute()
         .data
     )
-    employee_by_id = {e["id"]: e for e in employees}
+    employee_by_id = {e["id"]: e for e in drop_dummy_accounts(employees)}
 
     result = []
     for r in structure_rows:
@@ -425,7 +426,7 @@ def tds_projection_report(financial_year: str = Query(...), user: dict = Depends
         decl_future = pool.submit(
             lambda: supabase.table("hr_tax_declarations").select("*").eq("financial_year", financial_year).execute()
         )
-        employees = employees_future.result()
+        employees = drop_dummy_accounts(employees_future.result())
         decl_resp = decl_future.result()
     declarations = {d["employee_id"]: d for d in decl_resp.data}
     today = date.today()
@@ -489,7 +490,7 @@ def bonus_report(
     exactly once across an Apr-Mar FY) is each month's actual prorated Basic
     — the per-month columns on the Bonus sheet — and their sum is the
     uncapped calculation base compute_bonus uses (see bonus.py docstring)."""
-    employees = supabase.table("hr_employees").select("*").eq("is_active", True).execute().data
+    employees = drop_dummy_accounts(supabase.table("hr_employees").select("*").eq("is_active", True).execute().data)
     holidays = _fetch_holidays()
     month_labels = fy_month_labels(financial_year)
     paid_days_by_employee: dict[str, float] = defaultdict(float)
@@ -637,6 +638,7 @@ def attendance_final_sheet(
         profiles_future = pool.submit(_fetch_all_compliance_profiles)
         holidays_future = pool.submit(_fetch_holidays)
         employees, profiles, holidays = employees_future.result(), profiles_future.result(), holidays_future.result()
+    employees = drop_dummy_accounts(employees)
     summaries = _all_summaries_for_month(employees, profiles, holidays, year, month, keep_daily=True)
     rows = []
     for sm in summaries:
@@ -734,7 +736,7 @@ def gratuity_report(as_of: date | None = Query(None), user: dict = Depends(requi
             lambda: supabase.table("hr_employee_profile")
             .select("employee_id,gratuity_date,exit_date,reason_of_leaving,employee_status").execute()
         )
-        employees = employees_future.result()
+        employees = drop_dummy_accounts(employees_future.result())
         profile_resp = profile_future.result()
     profiles = {p["employee_id"]: p for p in profile_resp.data}
 

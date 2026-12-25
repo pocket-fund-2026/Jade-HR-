@@ -147,7 +147,7 @@ def salary_drops(before: dict, after: dict) -> list[str]:
     out = []
     for eid, b in before.items():
         a = after.get(eid)
-        if b["ctc"] <= 0:
+        if b["ctc"] <= 0 or b.get("code") in ("99001", "99002"):  # dummy accounts are not in the report
             continue
         if a is None:
             out.append(f"{b['name']} ({b['code']}): {b['ctc']:.0f} -> missing from report")

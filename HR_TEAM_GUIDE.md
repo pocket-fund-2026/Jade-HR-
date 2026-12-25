@@ -110,6 +110,14 @@ Click **Submit for Approval** to send that period to whoever signs off on HR's o
 
 ---
 
+### Check before paying
+
+The Payroll page shows a read-only list above the table: negative pay, salaried people with 0 paid days, people who punched but have no salary entered, and missing or invalid bank details (checked for people paid by bank transfer). Each name opens the employee. It covers everyone, whatever the location or search filter.
+
+- From the 23 Nov - 22 Dec 2026 cycle, LWF is not deducted (employee or employer) when the person has no earnings that month.
+- The test logins 99001 and 99002 are left out of payroll totals, exports and bank/statutory reports. Their records are unchanged.
+
+
 ## Employees
 
 *(on by default for HR)*

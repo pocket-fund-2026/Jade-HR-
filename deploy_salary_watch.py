@@ -38,7 +38,7 @@ def snapshot() -> dict:
 def drops(before: dict, after: dict) -> list[str]:
     out = []
     for eid, b in before.items():
-        if b["ctc"] <= 0:
+        if b["ctc"] <= 0 or b.get("code") in ("99001", "99002"):  # dummy accounts are not in the report
             continue
         a = after.get(eid)
         if a is None:

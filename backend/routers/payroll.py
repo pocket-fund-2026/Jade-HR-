@@ -10,10 +10,12 @@ from config import IST
 from database import absconded_ids, maybe_single_data, supabase
 from paging import ContextThreadPoolExecutor, fetch_all_paged
 from models import SalaryHoldUpdate
+from pay_checks import drop_dummy_accounts, pay_check_flags
 from payroll import (
     DISPUTE_FULL_DAY_EFFECTIVE,
     FLEXIBLE_TIME_SLOT, WEEKOFF_LOOKBACK_DAYS, compute_attendance_for_range, compute_monthly_summary,
     fy_label_for_month, pay_period_bounds,
+    MIDNIGHT_TAIL_CUTOFF, group_punches_by_day,
 )
 import pl_engine
 from routers.arrears import fetch_approved_arrears
@@ -533,10 +535,16 @@ def _summary_for_employee(
     # employee who hasn't filled in a declaration yet.
     declaration = declarations_by_employee.get(employee["id"]) or DEFAULT_DECLARATION
     monthly_tds = _monthly_tds(employee, year, month, declaration)
-    return compute_monthly_summary(
+    summary = compute_monthly_summary(
         employee, year, month, punches, overrides, leaves, holidays, monthly_tds,
         calendar_month=calendar_month, wfh_days=wfh_days,
     )
+    start, end = pay_period_bounds(year, month, calendar_month)
+    summary["punch_days"] = sum(  # for the "punches but no salary" check; `punches` also holds lookback days
+        1 for d, day in group_punches_by_day(punches).items()
+        if start <= d <= end and any(p.astimezone(IST).time() >= MIDNIGHT_TAIL_CUTOFF for p in day)
+    )
+    return summary
 
 
 def _failed_summary(employee: dict, year: int, month: int, exc: Exception) -> dict:
@@ -633,7 +641,7 @@ def payroll_for_month(
         profiles_by_employee = profiles_future.result()
         holidays = holidays_future.result()
 
-    employees = drop_left_before_cycle(employees, profiles_by_employee, year, month)
+    employees = drop_dummy_accounts(drop_left_before_cycle(employees, profiles_by_employee, year, month))
     if only_active:
         gone = {"inactive", "exited", "resigned", "terminated", "absconded", "left"}
         employees = [e for e in employees if str((profiles_by_employee.get(e["id"]) or {}).get("employee_status") or "").strip().lower() not in gone]
@@ -661,6 +669,7 @@ def payroll_for_month(
         for field in SALARY_STRUCTURE_PERIOD_FIELDS:
             if field != "earn_arrear":
                 summary[field] = round(period_items.get(field, 0), 2)
+        summary["pay_checks"] = pay_check_flags(summary)
     return summaries
 
 
@@ -686,7 +695,7 @@ def esic_report(
         holidays = holidays_future.result()
 
     summaries = _all_summaries_for_month(
-        employees, profiles_by_employee, holidays, year, month, calendar_month=True
+        drop_dummy_accounts(employees), profiles_by_employee, holidays, year, month, calendar_month=True
     )
     return [s for s in summaries if (s.get("esic_wages") or 0) > 0]
 
@@ -1110,7 +1119,7 @@ def payroll_for_range(
         )
         profiles_future = pool.submit(_fetch_all_compliance_profiles)
         holidays_future = pool.submit(_fetch_holidays)
-        employees = employees_future.result()
+        employees = drop_dummy_accounts(employees_future.result())
         profiles_by_employee = profiles_future.result()
         holidays = holidays_future.result()
 

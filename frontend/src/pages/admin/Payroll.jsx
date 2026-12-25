@@ -168,6 +168,46 @@ function CloseProgress({ year, month, rows, loading, failedCount }) {
   );
 }
 
+const PAY_CHECKS = [
+  { key: "negative_pay", label: "Negative pay" },
+  { key: "zero_paid_days", label: "Salaried, but 0 paid days" },
+  { key: "punches_no_salary", label: "Punches, but no salary entered" },
+  { key: "bank_details", label: "Bank details missing or invalid" },
+];
+
+// Read-only: what Accounts should look at before paying this month. Covers everyone, whatever the page filters say.
+function CheckBeforePaying({ rows, year, month }) {
+  const { can } = useAuth();
+  const groups = PAY_CHECKS.map((c) => ({
+    ...c,
+    people: rows.flatMap((r) => (r.pay_checks || []).filter((f) => f.key === c.key).map((f) => ({ ...r, detail: f.detail }))),
+  })).filter((g) => g.people.length);
+  if (!groups.length) return null;
+  const linkFor = (r) => (can("employees.view")
+    ? `/admin/employees/${r.employee_id}`
+    : `/admin/payroll/${r.employee_id}?year=${year}&month=${month}`);
+  return (
+    <section aria-label="Check before paying" className="bg-paper rounded-sm shadow-card border-t-2 border-rust-500 px-5 py-4 mb-6">
+      <p className="text-xs font-semibold text-ink/70 mb-2">Check before paying</p>
+      {groups.map((g) => (
+        <details key={g.key} className="border-t border-ink/[0.06] first-of-type:border-0 py-2">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">
+            {g.label} <span className="font-nums text-rust-500">({g.people.length})</span>
+          </summary>
+          <ul className="mt-2 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1">
+            {g.people.map((r) => (
+              <li key={r.employee_id} className="text-sm">
+                <Link to={linkFor(r)} className="text-jade-600 hover:text-jade-700 hover:underline">{r.name}</Link>
+                <span className="text-xs text-ink/70 font-nums"> {r.employee_code}{r.detail ? ` · ${r.detail}` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </section>
+  );
+}
+
 export default function Payroll() {
   const [params] = useSearchParams();
   const [year, month, setPeriod] = usePayMonth();
@@ -232,6 +272,8 @@ export default function Payroll() {
       </div>
 
       <CloseProgress year={year} month={month} rows={rows} loading={loading} failedCount={failedRows.length} />
+
+      {!loading && <CheckBeforePaying rows={rows} year={year} month={month} />}
 
       <div className="flex flex-wrap items-center gap-4 mb-4">
         <div className="relative">

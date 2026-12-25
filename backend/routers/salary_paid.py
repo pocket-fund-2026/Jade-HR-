@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from auth import require_permission
 from database import supabase
 from models import SalaryPaidUpdate
+from pay_checks import drop_dummy_accounts
 
 router = APIRouter(prefix="/api/reports/salary-paid", tags=["salary-paid"])
 
@@ -55,7 +56,7 @@ def salary_paid_status(
             pending_by_employee[r["employee_id"]] = pending_by_employee.get(r["employee_id"], 0) + 1
 
     result = []
-    for e in sorted(employees, key=lambda e: (e.get("location") or "", e["first_name"])):
+    for e in sorted(drop_dummy_accounts(employees), key=lambda e: (e.get("location") or "", e["first_name"])):
         status = paid_by_employee.get(e["id"])
         result.append({
             "employee_id": e["id"],
