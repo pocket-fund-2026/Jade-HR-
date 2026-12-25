@@ -61,7 +61,7 @@ const toggle = (setSelected, id) => () => setSelected((s) => (s.includes(id) ? s
 
 export default function NeedsYou() {
   const confirm = useConfirm();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const [data, setData] = useState(null);
   const [insights, setInsights] = useState({});
   const [insightError, setInsightError] = useState(false);
@@ -149,7 +149,10 @@ export default function NeedsYou() {
   };
 
   const confirmWfh = async (w, confirmed) => {
-    if (!confirmed && !(await confirm(`Mark ${w.who}'s work from home as NOT completed? Those days then follow the normal attendance rules.`, { danger: true, confirmLabel: "Not completed" }))) return;
+    const question = confirmed
+      ? `Mark ${w.who}'s work from home as completed? It is then paid as work from home.`
+      : `Mark ${w.who}'s work from home as NOT completed? Those days then follow the normal attendance rules.`;
+    if (!(await confirm(question, { danger: !confirmed, confirmLabel: confirmed ? "Completed" : "Not completed" }))) return;
     await act(async () => {
       try {
         await api.post(`/api/wfh-requests/${w.id}/confirm-completion`, { confirmed, note: "" });
@@ -248,8 +251,12 @@ export default function NeedsYou() {
         <Section title="Work-from-home completions to confirm" count={wfh.length}>
           {wfh.map((w) => (
             <Row key={w.id} title={w.who || "Employee"} detail={w.start_date ? `${formatDate(w.start_date)} to ${formatDate(w.end_date)}` : w.why}>
-              <button type="button" disabled={busy} onClick={() => confirmWfh(w, true)} className={PRIMARY}>Completed</button>
-              <button type="button" disabled={busy} onClick={() => confirmWfh(w, false)} className={OUTLINE}>Not completed</button>
+              {w.employee_id === user?.id ? <span className="text-xs text-ink/65">Your own: someone else confirms it</span> : (
+                <>
+                  <button type="button" disabled={busy} onClick={() => confirmWfh(w, true)} className={PRIMARY}>Completed</button>
+                  <button type="button" disabled={busy} onClick={() => confirmWfh(w, false)} className={OUTLINE}>Not completed</button>
+                </>
+              )}
             </Row>
           ))}
         </Section>

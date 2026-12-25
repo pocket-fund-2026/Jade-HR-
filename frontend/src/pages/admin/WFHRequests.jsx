@@ -96,7 +96,10 @@ function ConfirmCompletion({ request, onDone }) {
   const send = async (confirmed) => {
     const who = `${request.hr_employees?.first_name || ""} ${request.hr_employees?.last_name || ""}`.trim() || "this person";
     const dates = `${formatDate(request.start_date)}–${formatDate(request.end_date)}`;
-    if (!confirmed && !(await confirm(`Mark ${who}’s WFH for ${dates} as not completed? The day then falls back to the normal attendance rules.`, { danger: true, confirmLabel: "Not completed" }))) return;
+    const question = confirmed
+      ? `Mark ${who}’s WFH for ${dates} as completed? It is then paid as work from home.`
+      : `Mark ${who}’s WFH for ${dates} as not completed? The day then falls back to the normal attendance rules.`;
+    if (!(await confirm(question, { danger: !confirmed, confirmLabel: confirmed ? "Completed" : "Not completed" }))) return;
     setBusy(true);
     setError("");
     try {
@@ -104,7 +107,10 @@ function ConfirmCompletion({ request, onDone }) {
       notifyQueueChanged();
       onDone(`Marked ${who}’s WFH for ${dates} as ${confirmed ? "completed" : "not completed"}.`);
     } catch (err) {
-      setError(err.response?.data?.detail || "Could not save. Nothing changed, try again.");
+      const detail = err.response?.data?.detail;
+      // Someone else decided it first: reload so their decision shows.
+      if (err.response?.status === 409) onDone(`Nothing changed for ${who}. ${detail}`);
+      else setError(detail || "Could not save. Nothing changed, try again.");
     } finally {
       setBusy(false);
     }
@@ -131,7 +137,7 @@ const POLL_MS = 20000;
 const inputCls = "rounded-sm border border-ink/15 bg-paper px-4 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-jade-500";
 
 export default function WFHRequests() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const canApprove = can("leave.manage", "wfh.approve");
   const [tab, setTab] = useState("pending");
   const [requests, setRequests] = useState([]);
@@ -268,7 +274,7 @@ export default function WFHRequests() {
                       ) : (
                         <StampBadge status="pending">Awaiting confirmation</StampBadge>
                       )}
-                      {can("leave.manage") && awaitingConfirmation(r) && (
+                      {can("leave.manage") && awaitingConfirmation(r) && r.employee_id !== user?.id && (
                         <ConfirmCompletion request={r} onDone={(msg) => { setFlash(msg); load(true); }} />
                       )}
                     </td>

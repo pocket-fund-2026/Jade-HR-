@@ -153,12 +153,17 @@ def confirm_completion(
         raise HTTPException(status_code=409, detail="Only an approved WFH request can have its completion confirmed")
     if not (_is_reporting_manager_of(user["id"], request.data["employee_id"]) or user_can(user, "leave.manage")):
         raise HTTPException(status_code=403, detail="Only the employee's Reporting Manager or HR can confirm this")
+    already = "Someone has already confirmed this one. Reload to see what was saved."
+    if request.data.get("work_completed") is not None:
+        raise HTTPException(status_code=409, detail=already)
     updated = supabase.table("hr_wfh_requests").update({
         "work_completed": body.confirmed,
         "work_completed_confirmed_by": user["id"],
         "work_completed_confirmed_at": datetime.now().isoformat(),
         "completion_note": body.note,
-    }).eq("id", request_id).execute()
+    }).eq("id", request_id).is_("work_completed", "null").execute()
+    if not updated.data:  # decided between the read above and this write
+        raise HTTPException(status_code=409, detail=already)
     return updated.data[0]
 
 

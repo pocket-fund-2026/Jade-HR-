@@ -7,6 +7,7 @@ import { useConfirm } from "../../../components/ConfirmDialog.jsx";
 import MonthPicker, { usePayMonth } from "../../../components/MonthPicker.jsx";
 import ReportFilter, { useReportFilter } from "../../../components/ReportFilter.jsx";
 import api from "../../../lib/api.js";
+import { reasonsLeftOut } from "../../../lib/bankFile.js";
 import { formatDate } from "../../../lib/format.js";
 
 import EmptyState from "../../../components/EmptyState.jsx";
@@ -61,14 +62,42 @@ export default function SalaryPaidReport() {
   const paidCount = filter.filtered.filter((r) => r.paid).length;
   const monthName = new Date(year, month - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
 
+  // Only people the bank transfer file would carry, as payroll stands now. Everyone else is ticked one by one.
   // One at a time, stopping at the first failure, so it is always clear how far it got.
   const markShown = async () => {
-    const list = toMark;
+    setError("");
+    setMarking(true);
+    let payroll;
+    try {
+      payroll = (await api.get("/api/payroll", { params: { year, month } })).data;
+    } catch {
+      setError("Could not check these people against payroll, so nobody was marked. Try again.");
+      setMarking(false);
+      return;
+    }
+    setMarking(false);
+    if (shownPeriod.current !== period) return;
+    const payrollById = new Map(payroll.map((p) => [p.employee_id, p]));
+    const list = [];
+    const left = [];
+    for (const row of toMark) {
+      const pay = payrollById.get(row.employee_id);
+      const reasons = pay ? reasonsLeftOut(pay, false) : ["Not in payroll for this month"];
+      if (reasons.length) left.push(`${row.name} (${reasons.join("; ")})`);
+      else list.push(row);
+    }
+    if (!list.length) {
+      setError(`Nobody shown is in the bank transfer file, so nobody was marked. Tick these one by one once paid: ${left.join(", ")}.`);
+      return;
+    }
     const ok = await confirm(
-      `Mark ${list.length} ${list.length === 1 ? "person" : "people"} as paid for ${monthName}? People on salary hold are skipped.`,
+      <span className="block">
+        <span className="block">Mark {list.length} {list.length === 1 ? "person" : "people"} as paid for {monthName}? This is checked against payroll as it stands now, not against a file you downloaded earlier.</span>
+        {left.length > 0 && <span className="block max-h-48 overflow-y-auto mt-2 text-xs">Not marked ({left.length}): {left.join(", ")}.</span>}
+      </span>,
       { confirmLabel: "Mark as paid" },
     );
-    if (!ok) return;
+    if (!ok || shownPeriod.current !== period) return;
     setError("");
     setMarking(true);
     let done = 0;
@@ -113,7 +142,7 @@ export default function SalaryPaidReport() {
           disabled={loading || marking || !toMark.length}
           className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 transition-colors disabled:opacity-40"
         >
-          {marking ? "Marking…" : `Mark all shown as paid (${toMark.length})`}
+          {marking ? "Working…" : "Mark shown bank transfers as paid"}
         </button>
       </div>
 

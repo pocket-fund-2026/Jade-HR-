@@ -713,9 +713,11 @@ def create_leave_request(body: LeaveRequestCreate, user: dict = Depends(get_curr
     dup = find_recent_duplicate("hr_leave_requests", match)
     if dup:
         return dup  # double-submit: already filed (and approvers already emailed)
-    # One pending or approved request per date, whatever the leave type. Runs after the duplicate check so a
-    # double-click still gets the original request back instead of an error.
-    clash = (
+    # A half day is refused over any pending or approved request. Refusing overlaps for every leave type is a new
+    # filing rule, so it stays off until the owner asks for it (LEAVE_BLOCK_OVERLAP=on). Runs after the duplicate
+    # check so a double-click still gets the original request back instead of an error.
+    block_overlap = os.environ.get("LEAVE_BLOCK_OVERLAP", "").strip().lower() in ("on", "1", "true", "yes")
+    clash = (block_overlap or body.leave_type == "half_day") and (
         supabase.table("hr_leave_requests").select("id,start_date,end_date")
         .eq("employee_id", target["id"]).in_("status", ["pending", "approved"])
         .lte("start_date", row["end_date"]).gte("end_date", row["start_date"])

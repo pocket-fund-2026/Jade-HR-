@@ -14,7 +14,7 @@ const MONTH_NAMES = [
   "July", "August", "September", "October", "November", "December",
 ];
 
-async function exportExcel(rows, year, month) {
+async function exportExcel(rows, year, month, suffix) {
   const XLSX = await import("xlsx");
   const data = rows.map((r) => ({
     "Employee Code": r.employee_code,
@@ -39,7 +39,7 @@ async function exportExcel(rows, year, month) {
   const ws = XLSX.utils.json_to_sheet(data);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Payroll");
-  XLSX.writeFile(wb, `jade-hr-payroll-${MONTH_NAMES[month - 1]}-${year}.xlsx`);
+  XLSX.writeFile(wb, `jade-hr-payroll-${MONTH_NAMES[month - 1]}-${year}${suffix}.xlsx`);
 }
 
 // Location and search survive opening someone's Details and coming back (this tab only).
@@ -328,7 +328,12 @@ export default function Payroll() {
           </span>
         )}
         <div className="lg:ml-auto">
-          <ExportButton onExport={() => exportExcel(filtered, year, month)} disabled={!filtered.length} rowCount={filtered.length} />
+          <ExportButton
+            onExport={() => exportExcel(filtered, year, month, filtered.length < rows.length ? "-filtered" : "")}
+            disabled={!filtered.length}
+            rowCount={filtered.length}
+            label={filtered.length < rows.length ? `Export filtered (${filtered.length} of ${rows.length})` : undefined}
+          />
         </div>
       </div>
 

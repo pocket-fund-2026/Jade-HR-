@@ -1,4 +1,4 @@
-"""One pending or approved leave request per date, whatever the type (it used to be checked for half days only)."""
+"""Half days never overlap another request. Every other type only with LEAVE_BLOCK_OVERLAP on (off by default)."""
 from datetime import date, timedelta
 
 import pytest
@@ -39,6 +39,7 @@ def setup(monkeypatch):
     def run(*rows, duplicate=None):
         db = _DB(hr_leave_requests=list(rows))
         import auth
+        monkeypatch.setenv("LEAVE_BLOCK_OVERLAP", "on")
         monkeypatch.setattr(auth, "APPLICATIONS_OPEN", True)
         monkeypatch.setattr(applications_window, "window", lambda now=None: {"locked": False})
         monkeypatch.setattr(leave, "supabase", db)
@@ -101,3 +102,12 @@ def test_identical_double_submit_returns_the_first_row(setup):
     db = setup(first, duplicate=lambda table, match: first)
     assert _file()["id"] == "old"
     assert len(db.tables["hr_leave_requests"]) == 1
+
+
+def test_without_the_switch_only_half_days_are_checked(setup, monkeypatch):
+    db = setup(_existing(0, 2))
+    monkeypatch.delenv("LEAVE_BLOCK_OVERLAP")
+    _file(start=2, end=4)
+    assert len(db.tables["hr_leave_requests"]) == 2
+    with pytest.raises(HTTPException):
+        _file(leave_type="half_day", start=1, end=1, half_day_session="first")

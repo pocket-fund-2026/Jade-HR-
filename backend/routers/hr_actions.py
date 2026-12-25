@@ -173,17 +173,18 @@ def collect(today: date | None = None, user: dict | None = None) -> dict:
             items["aip"].append({"id": r["id"], **_person(e), "started": r.get("start_date"), "ends": r["end_date"],
                                  "notes": r.get("notes") or "", **rec})
 
+    failed = []
     try:
         wfh = (supabase.table("hr_wfh_requests")
                .select("*, hr_employees!hr_wfh_requests_employee_id_fkey(first_name,last_name,employee_code,is_active)")
                .eq("status", "approved").execute().data) or []
-        items["wfh"] = [{"id": w["id"], **_person(w.get("hr_employees")), "start_date": w.get("start_date"), "end_date": w["end_date"],
+        items["wfh"] = [{"id": w["id"], "employee_id": w.get("employee_id"), **_person(w.get("hr_employees")), "start_date": w.get("start_date"), "end_date": w["end_date"],
                          "why": "work from home finished, completion not confirmed"} for w in wfh
                         if w.get("work_completed") is None and w["end_date"] < today.isoformat()
                         and (w.get("hr_employees") or {}).get("is_active", True) and w.get("employee_id") not in absconded_ids()]
     except Exception:
         logger.exception("hr actions: wfh section failed")
-    failed = []
+        failed.append("wfh")
     if user:
         for name, permission, load in EXTRA_SECTIONS:
             if not user_can(user, permission):

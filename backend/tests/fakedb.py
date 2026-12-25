@@ -12,6 +12,7 @@ class _Q:
     def __init__(self, db, name): self.db, self.name = db, name; self.op = "select"; self.filters = []; self.payload = None; self.single = False; self.conflict = None
     def select(self, *a, **k): return self
     def eq(self, k, v): self.filters.append((k, v)); return self
+    def is_(self, k, v): self.filters.append((k, None if v == "null" else v)); return self
     def order(self, *a, **k): return self
     def limit(self, *a, **k): return self
     def maybe_single(self): self.single = True; return self

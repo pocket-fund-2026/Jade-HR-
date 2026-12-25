@@ -184,3 +184,10 @@ def test_disputes_go_to_approvers_never_to_the_filer(monkeypatch):
     # mgr gets d1 only: mgr's own dispute goes to boss, although mgr is also on file as its leave approver
     assert counts == {"m@x.com": 1, "boss@x.com": 1}
     assert set(bodies) == {"d1", "own"} and "SECRET" not in str(bodies)
+
+
+def test_broken_wfh_section_is_reported(monkeypatch):
+    monkeypatch.setattr(h, "supabase", _DB(TABLES, broken=("hr_wfh_requests",)))
+    monkeypatch.setattr(h, "user_can", lambda user, *keys: True)
+    d = h.collect(T, {"id": "hr"})
+    assert d["failed"] == ["wfh"] and d["items"]["wfh"] == []

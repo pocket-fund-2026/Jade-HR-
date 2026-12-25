@@ -157,7 +157,7 @@ function DueRow({ row, onChanged, checked, onCheck, locked }) {
   );
 }
 
-function UnsetRow({ row, onChanged, probationDate, onDate, checked, onCheck, locked }) {
+function UnsetRow({ row, onChanged, probationDate, typed, onDate, checked, onCheck, locked }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -178,7 +178,7 @@ function UnsetRow({ row, onChanged, probationDate, onDate, checked, onCheck, loc
   return (
     <tr className="border-b border-ink/[0.06] last:border-0">
       <td className="pl-5 py-3.5">
-        <input type="checkbox" className="accent-jade-600" checked={checked && !!probationDate} disabled={locked || !probationDate} onChange={onCheck} aria-label={`Select ${row.name}`} />
+        <input type="checkbox" className="accent-jade-600" checked={checked && typed} disabled={locked || !typed} onChange={onCheck} aria-label={`Select ${row.name}`} />
       </td>
       <td className="px-5 py-3.5">
         <Link to={`/admin/employees/${row.employee_id}`} className="text-ink font-medium hover:text-jade-600 transition-colors">
@@ -294,6 +294,7 @@ export default function Confirmations() {
   const [month, setMonth] = useState(todayIST().slice(0, 7));
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [flash, setFlash] = useState(null); // { text, letters: [people just confirmed] }
 
   const [reload, setReload] = useState(0);
@@ -307,6 +308,7 @@ export default function Confirmations() {
     const key = `${tab}|${month}`;
     if (shownKey.current !== key) setLoading(true);
     let live = true; // a slow answer for a tab already left is ignored
+    setLoadError("");
     api.get("/api/confirmations", { params: { status: tab, ...(tab === "month" ? { month } : {}) } })
       // Due list: most overdue / soonest first, whatever order the API used.
       .then(({ data }) => {
@@ -315,6 +317,14 @@ export default function Confirmations() {
         setRows(tab === "due"
           ? [...data].sort((a, b) => (a.days_remaining ?? 9999) - (b.days_remaining ?? 9999))
           : data);
+      })
+      // Never leave another list's rows under this tab: they could be saved as if they belonged here.
+      .catch(() => {
+        if (!live) return;
+        shownKey.current = "";
+        setRows([]);
+        setPicked(new Set());
+        setLoadError("Could not load this list.");
       })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -341,7 +351,7 @@ export default function Confirmations() {
   const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const dateFor = (r) => dates[r.employee_id] ?? suggestedEnd(r.date_of_joining);
   const selectable = tab === "due" ? rows.filter((r) => r.days_remaining <= 0)
-    : tab === "unset" ? rows.filter((r) => dateFor(r)) : [];
+    : tab === "unset" ? rows.filter((r) => dates[r.employee_id]) : []; // never a date nobody typed
   const chosen = selectable.filter((r) => picked.has(r.employee_id));
 
   // One save at a time, stopping at the first failure so nobody is left in doubt.
@@ -379,7 +389,7 @@ export default function Confirmations() {
   };
 
   const selectAll = (
-    <input type="checkbox" className="accent-jade-600" aria-label={tab === "due" ? "Select all due today or overdue" : "Select all with a date"}
+    <input type="checkbox" className="accent-jade-600" aria-label={tab === "due" ? "Select all due today or overdue" : "Select all with a date you entered"}
       checked={selectable.length > 0 && chosen.length === selectable.length} disabled={saving || !selectable.length}
       onChange={(e) => setPicked(e.target.checked ? new Set(selectable.map((r) => r.employee_id)) : new Set())} />
   );
@@ -405,7 +415,7 @@ export default function Confirmations() {
       </p>
 
       <SlidingTabs
-        tabs={TABS.map((t) => (t.key === tab && t.key !== "backfill" && !loading ? { ...t, label: `${t.label} · ${rows.length}` } : t))}
+        tabs={TABS.map((t) => (t.key === tab && t.key !== "backfill" && !loading && !loadError ? { ...t, label: `${t.label} · ${rows.length}` } : t))}
         value={tab}
         onChange={(t) => { if (!saving) { setTab(t); setFlash(null); } }}
         className="flex flex-wrap gap-1 mb-4"
@@ -450,6 +460,7 @@ export default function Confirmations() {
           Joiners in the last ~9 months (and anyone with no joining date) with no probation completion date recorded. Per the
           offer letter probation runs 90 <em>working</em> days (leave excluded), so the date shown is only a suggestion
           (joining date + {SUGGESTED_PROBATION_DAYS} days): check it and press save.
+          Only dates you have entered yourself can be ticked and saved together.
           Until a date is set here, nobody appears in "Due for confirmation" or on the Dashboard clock.
         </p>
       )}
@@ -476,6 +487,10 @@ export default function Confirmations() {
           <tbody>
             {loading ? (
               <tr><td className="px-5 py-12 text-ink/70 text-center text-sm" colSpan={headers.length}><span className="t-shimmer" data-text="Loading…">Loading…</span></td></tr>
+            ) : loadError ? (
+              <tr><td className="px-5 py-12 text-center text-sm text-rust-500" colSpan={headers.length} role="alert">
+                {loadError} <button type="button" onClick={() => setReload((n) => n + 1)} className="font-semibold underline">Retry</button>
+              </td></tr>
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={headers.length}>
@@ -528,7 +543,7 @@ export default function Confirmations() {
             ) : tab === "unset" ? (
               rows.map((r) => (
                 <UnsetRow key={r.employee_id} row={r} onChanged={onChanged} locked={saving}
-                  probationDate={dateFor(r)} onDate={(v) => setDates((d) => ({ ...d, [r.employee_id]: v }))}
+                  probationDate={dateFor(r)} typed={!!dates[r.employee_id]} onDate={(v) => setDates((d) => ({ ...d, [r.employee_id]: v }))}
                   checked={picked.has(r.employee_id)} onCheck={() => toggle(r.employee_id)} />
               ))
             ) : (

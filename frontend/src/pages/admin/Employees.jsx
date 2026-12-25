@@ -131,8 +131,8 @@ async function exportCompleteDetailsExcel() {
     for (const [key, label] of EXPORT_FULL_FIELDS) {
       let v = e[key];
       if (key === "reporting_to_id" || key === "leave_approver_id") v = v ? idToName[v] || v : "";
-      else if (typeof v === "boolean") v = v ? "Yes" : "No";
       else if (key === "is_active") v = statusLabel(e);
+      else if (typeof v === "boolean") v = v ? "Yes" : "No";
       else if (v == null) v = "";
       out[label] = v;
     }
