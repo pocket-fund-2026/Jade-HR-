@@ -1,10 +1,11 @@
 import { CalendarCheck, Check, CheckCircle2, FileText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import EmptyState from "../../components/EmptyState.jsx";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import api from "../../lib/api.js";
+import { useAuth } from "../../lib/auth.jsx";
 import { formatDate } from "../../lib/format.js";
 import SlidingTabs from "../../components/SlidingTabs.jsx";
 
@@ -34,6 +35,31 @@ function urgencyClass(days) {
   return "text-ink/60";
 }
 
+// Calendar date in India: toISOString() alone is still "yesterday" before 05:30.
+const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+// Same length as the backfill default. Only a suggestion: the offer letter sets the real date.
+const SUGGESTED_PROBATION_DAYS = 126;
+function suggestedEnd(joined) {
+  if (!joined) return "";
+  const d = new Date(`${joined}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return "";
+  d.setUTCDate(d.getUTCDate() + SUGGESTED_PROBATION_DAYS);
+  return d.toISOString().slice(0, 10);
+}
+
+const errorText = (err) => (typeof err.response?.data?.detail === "string" ? err.response.data.detail : "Could not save.");
+
+function PrepareLetter({ employeeId, label = "Prepare letter" }) {
+  const { can } = useAuth();
+  if (!can("letters.generate")) return null;
+  return (
+    <Link to={`/admin/letters?type=confirmation&employee=${employeeId}`} className="text-xs font-semibold text-jade-700 underline hover:text-jade-600 whitespace-nowrap">
+      {label}
+    </Link>
+  );
+}
+
 // Writes go through the employee profile endpoint the Employee page already
 // uses — same permission, same validation, no second write path to keep in
 // step with it.
@@ -41,10 +67,9 @@ function saveProfile(employeeId, patch) {
   return api.put(`/api/employees/${employeeId}/profile`, patch);
 }
 
-function DueRow({ row, onChanged }) {
+function ConfirmButton({ row, onChanged, disabled = false }) {
   const askConfirm = useConfirm();
   const [busy, setBusy] = useState(false);
-  const [extendTo, setExtendTo] = useState("");
   const [error, setError] = useState("");
 
   const confirm = async () => {
@@ -52,8 +77,8 @@ function DueRow({ row, onChanged }) {
     setBusy(true);
     setError("");
     try {
-      await saveProfile(row.employee_id, { confirmation_date: new Date().toISOString().slice(0, 10) });
-      onChanged(`Confirmed ${row.name}. Their confirmation letter is under Letters → Confirmation Letter.`);
+      await saveProfile(row.employee_id, { confirmation_date: todayIST() });
+      onChanged(`Confirmed ${row.name}.`, [row]);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not save. Nothing changed, try again.");
     } finally {
@@ -61,13 +86,32 @@ function DueRow({ row, onChanged }) {
     }
   };
 
+  return (
+    <>
+      <button
+        onClick={confirm}
+        disabled={busy || disabled}
+        className="flex items-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-jade-700 disabled:opacity-50 transition-colors whitespace-nowrap"
+      >
+        <Check size={13} /> Confirm employment
+      </button>
+      {error && <p role="alert" className="text-xs text-rust-500 mt-2 max-w-[14rem]">{error}</p>}
+    </>
+  );
+}
+
+function DueRow({ row, onChanged, checked, onCheck, locked }) {
+  const [busy, setBusy] = useState(false);
+  const [extendTo, setExtendTo] = useState("");
+  const [error, setError] = useState("");
+
   const extend = async () => {
     if (!extendTo) return;
     setBusy(true);
     setError("");
     try {
       await saveProfile(row.employee_id, { probation_completion_date: extendTo });
-      onChanged(`Extended ${row.name}’s probation to ${formatDate(extendTo)}.`);
+      onChanged(`Extended ${row.name}’s probation to ${formatDate(extendTo)}.`, [], 0);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not save. Nothing changed, try again.");
     } finally {
@@ -77,6 +121,11 @@ function DueRow({ row, onChanged }) {
 
   return (
     <tr className="border-b border-ink/[0.06] last:border-0 align-top">
+      <td className="pl-5 py-3.5">
+        {row.days_remaining <= 0 && (
+          <input type="checkbox" className="accent-jade-600" checked={checked} disabled={locked} onChange={onCheck} aria-label={`Select ${row.name}`} />
+        )}
+      </td>
       <td className="px-5 py-3.5">
         <Link to={`/admin/employees/${row.employee_id}`} className="text-ink font-medium hover:text-jade-600 transition-colors">
           {row.name}
@@ -101,21 +150,14 @@ function DueRow({ row, onChanged }) {
         </div>
       </td>
       <td className="px-5 py-3.5">
-        <button
-          onClick={confirm}
-          disabled={busy}
-          className="flex items-center gap-1.5 bg-jade-600 text-white px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-jade-700 disabled:opacity-50 transition-colors whitespace-nowrap"
-        >
-          <Check size={13} /> Confirm employment
-        </button>
+        <ConfirmButton row={row} onChanged={onChanged} disabled={busy || locked} />
         {error && <p role="alert" className="text-xs text-rust-500 mt-2 max-w-[14rem]">{error}</p>}
       </td>
     </tr>
   );
 }
 
-function UnsetRow({ row, onChanged }) {
-  const [probationDate, setProbationDate] = useState("");
+function UnsetRow({ row, onChanged, probationDate, onDate, checked, onCheck, locked }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -125,7 +167,7 @@ function UnsetRow({ row, onChanged }) {
     setError("");
     try {
       await saveProfile(row.employee_id, { probation_completion_date: probationDate });
-      onChanged(`Saved ${row.name}’s probation end as ${formatDate(probationDate)}.`);
+      onChanged(`Saved ${row.name}’s probation end as ${formatDate(probationDate)}.`, []);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not save. Nothing changed, try again.");
     } finally {
@@ -135,25 +177,35 @@ function UnsetRow({ row, onChanged }) {
 
   return (
     <tr className="border-b border-ink/[0.06] last:border-0">
+      <td className="pl-5 py-3.5">
+        <input type="checkbox" className="accent-jade-600" checked={checked && !!probationDate} disabled={locked || !probationDate} onChange={onCheck} aria-label={`Select ${row.name}`} />
+      </td>
       <td className="px-5 py-3.5">
         <Link to={`/admin/employees/${row.employee_id}`} className="text-ink font-medium hover:text-jade-600 transition-colors">
           {row.name}
         </Link>
         <div className="text-xs text-ink/70 font-nums">{row.employee_code} · {row.department || "—"}</div>
       </td>
-      <td className="px-5 py-3.5 font-nums text-ink/70">{formatDate(row.date_of_joining)}</td>
+      <td className="px-5 py-3.5 font-nums text-ink/70">
+        {row.date_of_joining ? formatDate(row.date_of_joining) : (
+          <Link to={`/admin/employees/${row.employee_id}`} className="text-xs font-semibold text-rust-500 underline">Joining date missing</Link>
+        )}
+      </td>
       <td className="px-5 py-3.5 text-ink/70">{row.employee_type || "—"}</td>
       <td className="px-5 py-3.5">
         <div className="flex items-center gap-1.5">
-          <input type="date" aria-label={`Probation completion date for ${row.name}`} value={probationDate} onChange={(e) => setProbationDate(e.target.value)} className={inputCls} />
+          <input type="date" aria-label={`Probation completion date for ${row.name}`} value={probationDate} disabled={locked} onChange={(e) => onDate(e.target.value)} className={inputCls} />
           <button
             onClick={save}
-            disabled={busy || !probationDate}
+            disabled={busy || locked || !probationDate}
             className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-xs font-semibold hover:bg-ledger-700 disabled:opacity-40 transition-colors whitespace-nowrap"
           >
             {busy ? "Saving…" : "Save probation date"}
           </button>
         </div>
+        {probationDate && probationDate === suggestedEnd(row.date_of_joining) && (
+          <p className="text-[11px] text-ochre-700 mt-1">suggested, check the offer letter</p>
+        )}
         {error && <p role="alert" className="text-xs text-rust-500 mt-2">{error}</p>}
       </td>
     </tr>
@@ -237,41 +289,106 @@ function BackfillPanel() {
 }
 
 export default function Confirmations() {
-  const [tab, setTab] = useState("month");
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const askConfirm = useConfirm();
+  const [tab, setTab] = useState("due");
+  const [month, setMonth] = useState(todayIST().slice(0, 7));
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [flash, setFlash] = useState("");
+  const [flash, setFlash] = useState(null); // { text, letters: [people just confirmed] }
 
-  const load = (silent) => {
-    if (silent !== true) setLoading(true);
+  const [reload, setReload] = useState(0);
+  const [picked, setPicked] = useState(new Set());
+  const [dates, setDates] = useState({}); // unset tab: dates HR changed; the rest show the suggestion
+  const [saving, setSaving] = useState(false);
+  const shownKey = useRef("");
+
+  useEffect(() => {
+    if (tab === "backfill") return undefined;
+    const key = `${tab}|${month}`;
+    if (shownKey.current !== key) setLoading(true);
+    let live = true; // a slow answer for a tab already left is ignored
     api.get("/api/confirmations", { params: { status: tab, ...(tab === "month" ? { month } : {}) } })
       // Due list: most overdue / soonest first, whatever order the API used.
-      .then(({ data }) => setRows(tab === "due"
-        ? [...data].sort((a, b) => (a.days_remaining ?? 9999) - (b.days_remaining ?? 9999))
-        : data))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => { if (tab !== "backfill") load(); }, [tab, month]);
+      .then(({ data }) => {
+        if (!live) return;
+        shownKey.current = key;
+        setRows(tab === "due"
+          ? [...data].sort((a, b) => (a.days_remaining ?? 9999) - (b.days_remaining ?? 9999))
+          : data);
+      })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [tab, month, reload]);
+  useEffect(() => { setPicked(new Set()); }, [tab, month]);
+  // A message with a "Prepare letter" link stays until the tab changes; others fade.
   useEffect(() => {
-    if (!flash) return undefined;
-    const t = setTimeout(() => setFlash(""), 8000);
+    if (!flash || flash.letters.length) return undefined;
+    const t = setTimeout(() => setFlash(null), 8000);
     return () => clearTimeout(t);
   }, [flash]);
-  const onChanged = (msg) => {
-    if (msg) {
-      const left = Math.max(0, rows.length - 1);
-      setFlash(`${msg} ${left ? `${left} left on this list.` : "This list is now clear."}`);
-    }
-    load(true);
+
+  // `confirmed` = people just confirmed; `saved` = how many rows leave this list.
+  const onChanged = (msg, confirmed = [], saved = 1) => {
+    const left = tab === "month"
+      ? Math.max(0, rows.filter((r) => !r.confirmation_date).length - confirmed.length)
+      : Math.max(0, rows.length - saved);
+    const tail = tab === "month" ? `${left} still awaiting this month.` : left ? `${left} left on this list.` : "This list is now clear.";
+    setFlash({ text: `${msg} ${tail}`, letters: confirmed });
+    setPicked(new Set());
+    setReload((n) => n + 1);
   };
+
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const dateFor = (r) => dates[r.employee_id] ?? suggestedEnd(r.date_of_joining);
+  const selectable = tab === "due" ? rows.filter((r) => r.days_remaining <= 0)
+    : tab === "unset" ? rows.filter((r) => dateFor(r)) : [];
+  const chosen = selectable.filter((r) => picked.has(r.employee_id));
+
+  // One save at a time, stopping at the first failure so nobody is left in doubt.
+  const saveEach = async (list, patchFor) => {
+    const done = [];
+    let failure = "";
+    setSaving(true);
+    setFlash(null);
+    for (const r of list) {
+      try {
+        await saveProfile(r.employee_id, patchFor(r));
+        done.push(r);
+      } catch (err) {
+        failure = `Stopped at ${r.name}: ${errorText(err)} ${list.length - done.length} not saved.`;
+        break;
+      }
+    }
+    setSaving(false);
+    return { done, failure };
+  };
+
+  const confirmSelected = async () => {
+    const list = chosen;
+    if (!(await askConfirm(`Confirm employment for ${list.length} ${list.length === 1 ? "person" : "people"}: ${list.map((r) => r.name).join(", ")}. Today (${formatDate(todayIST())}) is recorded as their confirmation date.`, { confirmLabel: "Confirm employment" }))) return;
+    const today = todayIST();
+    const { done, failure } = await saveEach(list, () => ({ confirmation_date: today }));
+    onChanged(`Confirmed ${done.length} of ${list.length}${done.length ? `: ${done.map((r) => r.name).join(", ")}` : ""}.${failure ? ` ${failure}` : ""}`, done, done.length);
+  };
+
+  const saveSelectedDates = async () => {
+    const list = chosen.map((r) => ({ ...r, end: dateFor(r) }));
+    if (!(await askConfirm(`Save probation end dates for ${list.length} ${list.length === 1 ? "person" : "people"}: ${list.map((r) => `${r.name} (${formatDate(r.end)})`).join(", ")}. Suggested dates should be checked against the offer letter first.`, { confirmLabel: "Save dates" }))) return;
+    const { done, failure } = await saveEach(list, (r) => ({ probation_completion_date: r.end }));
+    onChanged(`Saved ${done.length} of ${list.length} probation dates.${failure ? ` ${failure}` : ""}`, [], done.length);
+  };
+
+  const selectAll = (
+    <input type="checkbox" className="accent-jade-600" aria-label={tab === "due" ? "Select all due today or overdue" : "Select all with a date"}
+      checked={selectable.length > 0 && chosen.length === selectable.length} disabled={saving || !selectable.length}
+      onChange={(e) => setPicked(e.target.checked ? new Set(selectable.map((r) => r.employee_id)) : new Set())} />
+  );
 
   const headers = {
     month: ["Employee", "Department", "Joined", "Probation ends", "Status"],
-    due: ["Employee", "Joined", "Probation ends", "Extend probation", ""],
-    unset: ["Employee", "Joined", "Type", "Set probation completion date"],
-    confirmed: ["Employee", "Joined", "Probation ended", "Confirmed on"],
+    due: [selectAll, "Employee", "Joined", "Probation ends", "Extend probation", ""],
+    unset: [selectAll, "Employee", "Joined", "Type", "Set probation completion date"],
+    confirmed: ["Employee", "Joined", "Probation ended", "Confirmed on", "Letter"],
     backfill: [],
   }[tab];
 
@@ -290,13 +407,19 @@ export default function Confirmations() {
       <SlidingTabs
         tabs={TABS.map((t) => (t.key === tab && t.key !== "backfill" && !loading ? { ...t, label: `${t.label} · ${rows.length}` } : t))}
         value={tab}
-        onChange={(t) => { setTab(t); setFlash(""); }}
+        onChange={(t) => { if (!saving) { setTab(t); setFlash(null); } }}
         className="flex flex-wrap gap-1 mb-4"
       />
 
       {flash && (
         <p role="status" className="rise-in flex items-center gap-2 mb-4 rounded-sm border-l-2 border-jade-500 bg-jade-500/10 px-4 py-2.5 text-sm text-jade-700">
-          <CheckCircle2 size={15} className="flex-shrink-0" /> {flash}
+          <CheckCircle2 size={15} className="flex-shrink-0" />
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {flash.text}
+            {flash.letters.map((r) => (
+              <PrepareLetter key={r.employee_id} employeeId={r.employee_id} label={flash.letters.length > 1 ? `Prepare letter: ${r.name}` : "Prepare letter"} />
+            ))}
+          </span>
         </p>
       )}
 
@@ -317,17 +440,27 @@ export default function Confirmations() {
               }} className="border border-ink/15 text-ink/80 px-3 py-1.5 rounded-sm text-xs font-semibold hover:border-jade-500">Export CSV</button>
             </>
           )}
-          <p className="text-xs text-ink/70 max-w-xl">Team members whose probation period ends in this month, confirmed or not. Confirm or extend them from “Due for confirmation”.</p>
+          <p className="text-xs text-ink/70 max-w-xl">Team members whose probation period ends in this month, confirmed or not. Confirm here; extend probation from “Due for confirmation”.</p>
         </div>
       )}
 
       {tab === "unset" && (
         <p className="text-xs text-ink/70 bg-manila border-l-2 border-ochre-700 px-4 py-2.5 mb-4 flex items-start gap-2">
           <FileText size={13} className="mt-0.5 flex-shrink-0" />
-          Joiners in the last ~9 months with no probation completion date recorded. Per the offer letter probation
-          runs 90 <em>working</em> days (leave excluded), so the date is set per employee rather than calculated.
+          Joiners in the last ~9 months (and anyone with no joining date) with no probation completion date recorded. Per the
+          offer letter probation runs 90 <em>working</em> days (leave excluded), so the date shown is only a suggestion
+          (joining date + {SUGGESTED_PROBATION_DAYS} days): check it and press save.
           Until a date is set here, nobody appears in "Due for confirmation" or on the Dashboard clock.
         </p>
+      )}
+
+      {(tab === "due" || tab === "unset") && chosen.length > 0 && (
+        <div className="mb-3">
+          <button type="button" onClick={tab === "due" ? confirmSelected : saveSelectedDates} disabled={saving}
+            className="bg-ledger-800 text-manila px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold hover:bg-ledger-700 disabled:opacity-50 transition-colors">
+            {saving ? "Saving…" : tab === "due" ? `Confirm selected (${chosen.length})` : `Save selected dates (${chosen.length})`}
+          </button>
+        </div>
       )}
 
       {tab === "backfill" ? <BackfillPanel /> : (
@@ -378,14 +511,26 @@ export default function Confirmations() {
                   <td className="px-5 py-3.5">
                     {r.confirmation_date
                       ? <span className="text-jade-700 text-xs font-semibold">Confirmed {formatDate(r.confirmation_date)}</span>
-                      : <span className={`text-xs font-semibold ${urgencyClass(r.days_remaining)}`}>Awaiting · {daysLabel(r.days_remaining)}</span>}
+                      : (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className={`text-xs font-semibold ${urgencyClass(r.days_remaining)}`}>Awaiting · {daysLabel(r.days_remaining)}</span>
+                          <ConfirmButton row={r} onChanged={onChanged} />
+                        </div>
+                      )}
                   </td>
                 </tr>
               ))
             ) : tab === "due" ? (
-              rows.map((r) => <DueRow key={r.employee_id} row={r} onChanged={onChanged} />)
+              rows.map((r) => (
+                <DueRow key={r.employee_id} row={r} onChanged={onChanged} locked={saving}
+                  checked={picked.has(r.employee_id)} onCheck={() => toggle(r.employee_id)} />
+              ))
             ) : tab === "unset" ? (
-              rows.map((r) => <UnsetRow key={r.employee_id} row={r} onChanged={onChanged} />)
+              rows.map((r) => (
+                <UnsetRow key={r.employee_id} row={r} onChanged={onChanged} locked={saving}
+                  probationDate={dateFor(r)} onDate={(v) => setDates((d) => ({ ...d, [r.employee_id]: v }))}
+                  checked={picked.has(r.employee_id)} onCheck={() => toggle(r.employee_id)} />
+              ))
             ) : (
               rows.map((r) => (
                 <tr key={r.employee_id} className="border-b border-ink/[0.06] last:border-0">
@@ -398,6 +543,7 @@ export default function Confirmations() {
                   <td className="px-5 py-3.5 font-nums text-ink/70">{formatDate(r.date_of_joining)}</td>
                   <td className="px-5 py-3.5 font-nums text-ink/70">{formatDate(r.probation_completion_date)}</td>
                   <td className="px-5 py-3.5 font-nums text-jade-700">{formatDate(r.confirmation_date)}</td>
+                  <td className="px-5 py-3.5"><PrepareLetter employeeId={r.employee_id} /></td>
                 </tr>
               ))
             )}

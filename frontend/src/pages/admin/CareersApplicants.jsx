@@ -181,6 +181,9 @@ export default function CareersApplicants() {
     () => (status ? filtered : view === "auto" ? autoRejected : view === "rejected" ? (reasonFilter ? rejected.filter((a) => reasonsOf(a).includes(reasonFilter)) : rejected) : active),
     [filtered, status, view, reasonFilter]
   );
+  // Bulk actions and export only ever touch ticked rows that are on screen.
+  const ticked = visible.filter((a) => selected.has(a.id)).map((a) => a.id);
+  useEffect(() => { setSelected(new Set()); setBulkStatus(""); }, [view, reasonFilter]);
   const clearAll = () => { setSearchDraft(""); const next = new URLSearchParams(); if (searchParams.get("view")) next.set("view", searchParams.get("view")); setSearchParams(next); };
   const QUICK_KEYS = ["status", "verdict", "flag", "from", "to", "iv", "exp", "reloc", "sort", "dept", "source", "city", "asg", "rating", "work", "stage", "job_id", "q"];
   const isQuick = (qv) => {
@@ -227,13 +230,13 @@ export default function CareersApplicants() {
   const toggleAll = () => setSelected(allChecked ? new Set() : new Set(visible.map((a) => a.id)));
 
   const applyBulk = async (target, extra = {}) => {
-    if (!target || !selected.size) return;
-    if (target === "Rejected" && !extra.reason) { setRejectIds([...selected]); return; }
-    if (target !== "Rejected" && !confirm(`Move ${selected.size} applicant${selected.size === 1 ? "" : "s"} to "${target}"? Candidates are not emailed.`)) return;
+    if (!target || !ticked.length) return;
+    if (target === "Rejected" && !extra.reason) { setRejectIds(ticked); return; }
+    if (target !== "Rejected" && !confirm(`Move ${ticked.length} applicant${ticked.length === 1 ? "" : "s"} to "${target}"? Candidates are not emailed.`)) return;
     setBusy(true);
     setMessage("");
     try {
-      const { data } = await api.post("/api/careers/applications/bulk-status", { ids: [...selected], status: target, ...extra });
+      const { data } = await api.post("/api/careers/applications/bulk-status", { ids: ticked, status: target, ...extra });
       setMessage(`${data.changed} applicant${data.changed === 1 ? "" : "s"} moved to ${target}.`);
       setSelected(new Set());
       setBulkStatus("");
@@ -247,7 +250,7 @@ export default function CareersApplicants() {
   };
 
   const exportCsv = () => {
-    const rows = (selected.size ? visible.filter((a) => selected.has(a.id)) : visible).map((a) => [
+    const rows = (ticked.length ? visible.filter((a) => selected.has(a.id)) : visible).map((a) => [
       a.full_name, a.email, a.phone, a.city, a.job_title, a.status, VERDICT_LABEL[a.screen_verdict] || "", a.screen_reasons,
       a.education, a.course, a.experience_years ?? "", a.current_ctc, a.expected_ctc, a.willing_to_relocate, a.source, a.linkedin_url, a.portfolio_url,
       a.avg_rating ?? "", a.interview_count, a.created_at,
@@ -273,7 +276,7 @@ export default function CareersApplicants() {
           disabled={!visible.length}
           className="flex items-center gap-1.5 px-[1.5em] py-[0.625em] leading-tight rounded-sm text-sm font-semibold border border-ink/15 bg-paper text-ink hover:bg-manila/40 disabled:opacity-40"
         >
-          <Download size={14} /> Export CSV{selected.size ? ` (${selected.size})` : ""}
+          <Download size={14} /> Export CSV{ticked.length ? ` (${ticked.length})` : ""}
         </button>
       </div>
       <CareersNav />
@@ -381,9 +384,9 @@ export default function CareersApplicants() {
         {chips.length > 1 && <button type="button" onClick={clearAll} className="text-jade-700 font-semibold hover:underline ml-1">Clear all</button>}
       </div>
 
-      {selected.size > 0 && (
+      {ticked.length > 0 && (
         <div className="flex items-center gap-2 flex-wrap mb-4 px-4 py-2.5 bg-ink text-manila rounded-sm text-sm">
-          <span className="font-semibold mr-2">{selected.size} selected</span>
+          <span className="font-semibold mr-2">{ticked.length} selected</span>
           {BULK_ACTIONS.map((b) => (
             <button
               key={b.status}

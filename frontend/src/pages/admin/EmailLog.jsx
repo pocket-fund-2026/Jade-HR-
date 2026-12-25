@@ -1,7 +1,7 @@
 import MidTruncate from "../../components/MidTruncate.jsx";
 import EmptyState from "../../components/EmptyState.jsx";
 import { AlertTriangle, CheckCircle2, Mail, RefreshCw, Send } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import api from "../../lib/api.js";
 import { useAuth } from "../../lib/auth.jsx";
@@ -19,7 +19,49 @@ const KIND_LABELS = {
   loan_resolved: "Loan decision", salary_hold: "Salary hold", exit_initiated: "Exit started", letter: "Letter",
   school_outreach: "School outreach", school_outreach_test: "School outreach test",
   test: "Test email", general: "Other",
+  leave_resolved_no_email: "Leave decision (no email on file)",
+  leave_approval_notice: "Leave approval notice",
+  leave_reminder: "Leave approval reminder",
+  leave_reminder_hr: "Leave reminder to HR",
+  leave_escalation: "Leave escalation",
+  leave_weekly_summary: "Weekly leave summary",
+  dispute_for_approval: "Dispute for approval",
+  hr_actions: "HR actions",
+  hr_summary: "Daily HR summary",
+  aip: "AIP",
+  aip_notice: "AIP notice to employee",
+  aip_notice_hr: "AIP notice to HR",
+  aip_notice_manager: "AIP notice to manager",
+  dept_head_change: "Department head change",
+  new_joiner_login: "New joiner login",
+  onboarding_link: "Joining form link",
+  careers_onboarding_link: "Careers joining form link",
+  careers_offer_letter: "Careers offer letter",
+  careers_round2_notes: "Interview round 2 notes",
+  offer_approval: "Offer approval request",
+  offer_approval_failed: "Offer approval failed",
+  offer_candidate: "Offer to candidate",
+  offer_approved: "Offer approved",
+  offer_signed: "Offer signed copy",
+  offer_sync: "Offer signed, HR note",
+  offer_cancel: "Offer withdrawn",
+  offer_recall: "Offer recalled",
+  offer_people_changed: "Offer people changed",
+  exit_signoff_request: "Exit sign-off request",
+  access_revocation_notice: "Access removal notice",
+  access_revocation_left: "Access removal (left)",
+  access_revocation_roster: "Access removal (roster leavers)",
+  invoice: "Bills",
+  magic_link: "Sign-in link",
+  magic_link_no_email: "Sign-in link (no email on file)",
+  password_reset: "Password reset",
+  password_reset_no_email: "Password reset (no email on file)",
+  celebration_birthday: "Birthday greeting",
+  celebration_anniversary: "Work anniversary greeting",
 };
+const KIND_OPTIONS = Object.entries(KIND_LABELS).sort((a, b) => a[1].localeCompare(b[1]));
+// GET /api/email-log caps `limit` at 1000.
+const LIMIT_STEPS = [200, 500, 1000];
 
 const STATUS_STYLES = {
   sent: "bg-jade-50 text-jade-700",
@@ -63,14 +105,20 @@ export default function EmailLog() {
   const { user } = useAuth();
   const [health, setHealth] = useState(null);
   const [rows, setRows] = useState(null);
+  const [limit, setLimit] = useState(LIMIT_STEPS[0]);
+  const [loadedLimit, setLoadedLimit] = useState(LIMIT_STEPS[0]); // the limit the rows on screen came from
   const [filters, setFilters] = useState({ kind: "", status: "", q: "" });
   const [testTo, setTestTo] = useState(user?.email || "");
   const [testState, setTestState] = useState({ sending: false, msg: "", ok: false });
   const [checking, setChecking] = useState({});
 
+  const latest = useRef(0); // a slow answer to an older filter is ignored
   const loadRows = () => {
-    const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
-    api.get("/api/email-log", { params }).then(({ data }) => setRows(data)).catch(() => setRows([]));
+    const seq = ++latest.current;
+    const params = { ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), limit };
+    api.get("/api/email-log", { params })
+      .then(({ data }) => { if (seq === latest.current) { setRows(data); setLoadedLimit(params.limit); } })
+      .catch(() => { if (seq === latest.current) setRows([]); });
   };
 
   useEffect(() => {
@@ -81,7 +129,7 @@ export default function EmailLog() {
     const t = setTimeout(loadRows, filters.q ? 300 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters]);
+  }, [filters, limit]);
 
   const sendTest = async () => {
     setTestState({ sending: true, msg: "", ok: false });
@@ -172,7 +220,7 @@ export default function EmailLog() {
       <div className="flex flex-wrap gap-2 mb-3">
         <select aria-label="Filter by email type" value={filters.kind} onChange={(e) => setFilters((f) => ({ ...f, kind: e.target.value }))} className={inputCls}>
           <option value="">All email types</option>
-          {Object.entries(KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          {KIND_OPTIONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         <select aria-label="Filter by status" value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} className={inputCls}>
           <option value="">Any status</option>
@@ -180,6 +228,10 @@ export default function EmailLog() {
           <option value="failed">Failed</option>
           <option value="skipped">Skipped</option>
         </select>
+        <button type="button" aria-pressed={filters.status === "failed"} onClick={() => setFilters((f) => ({ ...f, status: f.status === "failed" ? "" : "failed" }))}
+          className={`rounded-sm border px-4 py-2 text-sm font-semibold ${filters.status === "failed" ? "bg-ledger-800 text-manila border-ledger-800" : "bg-paper border-ink/15 text-ink hover:border-jade-500"}`}>
+          Failed only
+        </button>
         <input aria-label="Search recipient or subject" value={filters.q} onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))} placeholder="Search recipient or subject…" className={`${inputCls} flex-1 min-w-[200px]`} />
       </div>
 
@@ -249,6 +301,15 @@ export default function EmailLog() {
           </table>
         )}
       </div>
+      {rows?.length >= loadedLimit && (
+        <div className="flex flex-wrap items-center gap-3 mt-3 text-xs text-ink/70">
+          <span>Showing the latest {rows.length}</span>
+          {loadedLimit < LIMIT_STEPS[LIMIT_STEPS.length - 1] ? (
+            <button type="button" onClick={() => setLimit(LIMIT_STEPS.find((n) => n > loadedLimit))}
+              className="border border-ink/15 bg-paper px-3 py-1.5 rounded-sm font-semibold text-ink hover:border-jade-500">Load more</button>
+          ) : <span>Narrow the filters to find older emails.</span>}
+        </div>
+      )}
     </div>
   );
 }

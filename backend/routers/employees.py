@@ -35,7 +35,7 @@ def _sanitize(employee: dict, can_view_salary: bool) -> dict:
     return employee
 
 
-LITE_FIELDS = "id,employee_code,first_name,last_name,is_active,department,designation,location,role,employee_category,is_intern,avatar_path"
+LITE_FIELDS = "id,employee_code,first_name,last_name,is_active,department,designation,location,role,employee_category,is_intern,avatar_path,absconded_at"
 
 
 @router.get("/email-suggestions")
@@ -56,10 +56,18 @@ def list_employees(lite: bool = False, include_inactive: bool = False, user: dic
     # "Deactivated"/"Master" views ask for them (include_inactive=true), because
     # that is where an inactive record is reactivated.
     if lite:
-        q = supabase.table("hr_employees").select(LITE_FIELDS)
-        if not include_inactive:
-            q = q.eq("is_active", True)
-        return attach_avatar_urls(q.order("first_name").execute().data)
+        def fetch(fields):
+            q = supabase.table("hr_employees").select(fields)
+            if not include_inactive:
+                q = q.eq("is_active", True)
+            return q.order("first_name").execute().data
+        try:
+            rows = fetch(LITE_FIELDS)
+        except Exception as e:
+            if "absconded_at" not in str(e):  # only a database without sql/101 falls back
+                raise
+            rows = fetch(LITE_FIELDS.replace(",absconded_at", ""))
+        return attach_avatar_urls(rows)
     q = supabase.table("hr_employees").select("*")
     if not include_inactive:
         q = q.eq("is_active", True)
